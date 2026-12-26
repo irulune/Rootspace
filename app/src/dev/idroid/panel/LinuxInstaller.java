@@ -428,14 +428,44 @@ final class LinuxInstaller {
             tryChmod(guestBridge.getPath(), 0755);
         }
 
-        // Disable pacman sandbox/Landlock checks that fail under unprivileged proot.
+        // Disable pacman 7+ Landlock/alpm sandbox checks that fail under unprivileged proot.
+        // Note: stock pacman.conf contains a commented "#DisableSandbox" line, so a plain
+        // contains() check would skip enabling it!
         File pacmanConf = new File(etc, "pacman.conf");
         if (pacmanConf.exists()) {
             String conf = new String(Files.readAllBytes(pacmanConf.toPath()), StandardCharsets.UTF_8);
-            if (!conf.contains("DisableSandbox")) {
-                conf = conf.replace("[options]", "[options]\nDisableSandbox");
-                Files.write(pacmanConf.toPath(), conf.getBytes(StandardCharsets.UTF_8));
+            String[] lines = conf.split("\n", -1);
+            StringBuilder out = new StringBuilder(conf.length() + 128);
+            for (String line : lines) {
+                String trimmed = line.trim();
+                if (trimmed.matches("^#?\\s*DisableSandbox(Filesystem|Syscalls)?\\b.*")) {
+                    continue;
+                }
+                if (trimmed.matches("^#?\\s*DownloadUser\\b.*")) {
+                    out.append("# ").append(trimmed.replaceFirst("^#\\s*", "")).append('\n');
+                    continue;
+                }
+                out.append(line).append('\n');
+                if (trimmed.equals("[options]")) {
+                    out.append("DisableSandbox\n");
+                }
             }
+            Files.write(pacmanConf.toPath(), out.toString().getBytes(StandardCharsets.UTF_8));
+        }
+
+        // Prepend verified HTTPS mirrors so pacman works without HTTP/TLS cert errors.
+        File mirrorlist = new File(etc, "pacman.d/mirrorlist");
+        mirrorlist.getParentFile().mkdirs();
+        String httpsMirrors =
+                "# Added by iDroid-Linux (verified HTTPS mirrors)\n"
+                + "Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo\n"
+                + "Server = https://ca.us.mirror.archlinuxarm.org/$arch/$repo\n"
+                + "Server = https://de3.mirror.archlinuxarm.org/$arch/$repo\n";
+        String existingMirrors = mirrorlist.exists()
+                ? new String(Files.readAllBytes(mirrorlist.toPath()), StandardCharsets.UTF_8) : "";
+        if (!existingMirrors.contains("mi.us.mirror.archlinuxarm.org")) {
+            Files.write(mirrorlist.toPath(),
+                    (httpsMirrors + "\n" + existingMirrors).getBytes(StandardCharsets.UTF_8));
         }
 
         writeSessionScript(new File(localBin, "idroid-linux-session"), env,

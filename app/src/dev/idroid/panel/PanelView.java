@@ -102,6 +102,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private final boolean homeView;
     private final boolean watch;
     private final boolean mac;
+    private final boolean linux;
     /** What the pen means here: an Apple Pencil on an iPad, a mouse on an iPhone or a Mac (PenState). */
     private final PenState pen;
     /** pen.mouse() and pen.pencil(), read on every sample. */
@@ -382,6 +383,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         watch = device == Device.WATCH;
         homeView = device == Device.HOMEVIEW;
         mac = device == Device.MAC;
+        linux = device.linux();
         // The iPad takes an Apple Pencil; the iPhone and the Mac take none, so a mouse.
         pen = new PenState(device == Device.PAD ? PenState.Target.PENCIL
                 : device == Device.PHONE || mac ? PenState.Target.MOUSE : PenState.Target.NONE);
@@ -616,7 +618,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     private int displayQuarterTurns(int width, int height) {
         int q = 0;
-        if (!watch && !mac && !homeView && remote == null && !portraitLocked) {
+        if (!watch && !mac && !linux && !homeView && remote == null && !portraitLocked) {
             Display d = getDisplay();
             int rot = d != null ? d.getRotation() : Surface.ROTATION_0;
             q = rot & 3;
