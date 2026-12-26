@@ -517,39 +517,37 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     struct IlfbHeader *hdr = (struct IlfbHeader *)dst_map;
     uint32_t *dst_px = (uint32_t *)(dst_map + ILFB_HEADER_SIZE);
 
-    int xfd = -1;
+    /* Xvfb creates the file before it writes the XWD header: wait until the header is complete
+     * (up to 30 s), or a large screen loses the race and nothing is ever mirrored. */
     struct stat xst;
     memset(&xst, 0, sizeof(xst));
-    for (int i = 0; i < 1000 && !g_stop; ++i) {
-        if (xfd < 0) xfd = open(xvfb_path, O_RDONLY | O_CLOEXEC);
-        if (xfd >= 0 && fstat(xfd, &xst) == 0 && xst.st_size >= 100) break;
+    uint8_t *xmap = NULL;
+    uint32_t src_w = 0, src_h = 0, bpp = 0, bpl = 0;
+    size_t pixel_off = 0;
+    for (int i = 0; i < 3000 && !g_stop; ++i) {
+        int xfd = open(xvfb_path, O_RDONLY | O_CLOEXEC);
+        if (xfd >= 0 && fstat(xfd, &xst) == 0 && xst.st_size >= 100) {
+            uint8_t *m = (uint8_t *)mmap(NULL, (size_t)xst.st_size, PROT_READ, MAP_SHARED, xfd, 0);
+            if (m != MAP_FAILED) {
+                src_w = read_be32(m + 16);
+                src_h = read_be32(m + 20);
+                bpp = read_be32(m + 44);
+                bpl = read_be32(m + 48);
+                pixel_off = (size_t)read_be32(m + 0) + (size_t)read_be32(m + 76) * 12u;
+                if (src_w != 0 && src_h != 0 && bpp == 32 && bpl >= src_w * 4u && pixel_off >= 100
+                        && pixel_off + (size_t)bpl * src_h <= (size_t)xst.st_size) {
+                    xmap = m;
+                } else {
+                    munmap(m, (size_t)xst.st_size);
+                }
+            }
+        }
+        if (xfd >= 0) close(xfd);
+        if (xmap) break;
         usleep(10000);
     }
-    if (xfd < 0 || xst.st_size < 100) {
-        perror("open Xvfb screen");
-        if (xfd >= 0) close(xfd);
-        munmap(dst_map, dst_sz);
-        return 1;
-    }
-    uint8_t *xmap = (uint8_t *)mmap(NULL, (size_t)xst.st_size, PROT_READ, MAP_SHARED, xfd, 0);
-    close(xfd);
-    if (xmap == MAP_FAILED) {
-        perror("mmap Xvfb screen");
-        munmap(dst_map, dst_sz);
-        return 1;
-    }
-
-    uint32_t hdr_size = read_be32(xmap + 0);
-    uint32_t src_w = read_be32(xmap + 16);
-    uint32_t src_h = read_be32(xmap + 20);
-    uint32_t bpp = read_be32(xmap + 44);
-    uint32_t bpl = read_be32(xmap + 48);
-    uint32_t ncolors = read_be32(xmap + 76);
-    size_t pixel_off = (size_t)hdr_size + (size_t)ncolors * 12u;
-
-    if (src_w == 0 || src_h == 0 || bpp != 32 || pixel_off >= (size_t)xst.st_size) {
+    if (!xmap) {
         fprintf(stderr, "rootspace-linux-bridge: unsupported Xvfb XWD %ux%u bpp=%u\n", src_w, src_h, bpp);
-        munmap(xmap, (size_t)xst.st_size);
         munmap(dst_map, dst_sz);
         return 1;
     }
