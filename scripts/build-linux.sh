@@ -62,9 +62,64 @@ if [ "${BUILD_PROOT:-1}" = "1" ] && command -v git >/dev/null 2>&1 && command -v
     if [ ! -d "$TALLOC_DIR" ]; then
       curl -fsSL "https://www.samba.org/ftp/talloc/talloc-$TALLOC_VER.tar.gz" | tar -xz -C "$SRC"
     fi
-    mkdir -p "$TALLOC_OUT/include" "$TALLOC_OUT/lib"
+    mkdir -p "$TALLOC_OUT/include" "$TALLOC_OUT/replace_inc" "$TALLOC_OUT/lib"
     cp "$TALLOC_DIR/talloc.h" "$TALLOC_OUT/include/"
-    "$CC" -O2 -fPIC -DHAVE_STRNLEN=1 -c "$TALLOC_DIR/talloc.c" -o "$OUT/talloc.o"
+    cat > "$TALLOC_OUT/replace_inc/replace.h" <<'EOF'
+#ifndef _IDROID_TALLOC_REPLACE_H
+#define _IDROID_TALLOC_REPLACE_H
+#define _GNU_SOURCE 1
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <stdarg.h>
+#include <string.h>
+#include <strings.h>
+#include <unistd.h>
+#include <errno.h>
+#include <limits.h>
+#include <sys/types.h>
+#ifndef MIN
+#define MIN(a,b) ((a)<(b)?(a):(b))
+#endif
+#ifndef MAX
+#define MAX(a,b) ((a)>(b)?(a):(b))
+#endif
+#ifndef __location__
+#define __TALLOC_STRING_LINE1__(s) #s
+#define __TALLOC_STRING_LINE2__(s) __TALLOC_STRING_LINE1__(s)
+#define __location__ __FILE__ ":" __TALLOC_STRING_LINE2__(__LINE__)
+#endif
+#ifndef HAVE_STRNLEN
+#define HAVE_STRNLEN 1
+#endif
+#ifndef HAVE_SYS_AUXV_H
+#define HAVE_SYS_AUXV_H 1
+#endif
+#ifndef HAVE_GETAUXVAL
+#define HAVE_GETAUXVAL 1
+#endif
+#ifndef HAVE_VA_COPY
+#define HAVE_VA_COPY 1
+#endif
+#ifndef HAVE_STRERROR_R
+#define HAVE_STRERROR_R 1
+#endif
+#ifndef HAVE_DECL_STRERROR_R
+#define HAVE_DECL_STRERROR_R 1
+#endif
+#ifndef TALLOC_BUILD_VERSION_MAJOR
+#define TALLOC_BUILD_VERSION_MAJOR 2
+#define TALLOC_BUILD_VERSION_MINOR 4
+#define TALLOC_BUILD_VERSION_RELEASE 2
+#endif
+#endif
+EOF
+    "$CC" -O2 -fPIC \
+      -I"$TALLOC_OUT/replace_inc" -I"$TALLOC_OUT/include" -I"$TALLOC_DIR" \
+      -DHAVE_STRNLEN=1 -DHAVE_CONSTRUCTOR_ATTRIBUTE=1 \
+      -DHAVE_DESTRUCTOR_ATTRIBUTE=1 -DHAVE_VA_COPY=1 \
+      -c "$TALLOC_DIR/talloc.c" -o "$OUT/talloc.o"
     "$AR" rcs "$TALLOC_OUT/lib/libtalloc.a" "$OUT/talloc.o"
     rm -f "$OUT/talloc.o"
   fi
@@ -76,17 +131,25 @@ if [ "${BUILD_PROOT:-1}" = "1" ] && command -v git >/dev/null 2>&1 && command -v
 
   echo "== Building libproot.so & libprootloader.so (Android NDK arm64)"
   make -C "$PROOT_DIR/src" clean >/dev/null 2>&1 || true
+  # Build loader first with clean freestanding flags, then proot with -fPIE and static talloc.
   make -C "$PROOT_DIR/src" -j"$(nproc 2>/dev/null || echo 4)" \
     CC="$CC" \
-    LD="$CC" \
     OBJCOPY="$TOOLCHAIN/llvm-objcopy" \
     OBJDUMP="$TOOLCHAIN/llvm-objdump" \
     STRIP="$STRIP" \
-    CPPFLAGS="-I$TALLOC_OUT/include -D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I. -I.. -DARG_MAX=131072" \
-    CFLAGS="-O2 -Wall -fPIE -Wno-deprecated-declarations -Wno-unused-function" \
-    LDFLAGS="-pie -L$TALLOC_OUT/lib -ltalloc -Wl,-z,noexecstack" \
+    V=1 \
+    loader/loader
+  CPPFLAGS="-I$TALLOC_OUT/include -D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -DARG_MAX=131072" \
+  CFLAGS="-O2 -Wall -fPIE -Wno-deprecated-declarations -Wno-unused-function" \
+  LDFLAGS="-pie -L$TALLOC_OUT/lib -ltalloc -Wl,-z,noexecstack" \
+  make -C "$PROOT_DIR/src" -j"$(nproc 2>/dev/null || echo 4)" \
+    CC="$CC" \
+    OBJCOPY="$TOOLCHAIN/llvm-objcopy" \
+    OBJDUMP="$TOOLCHAIN/llvm-objdump" \
+    STRIP="$STRIP" \
     PROOT_UNBUNDLE_LOADER="$OUT" \
-    proot loader
+    V=1 \
+    proot
   cp "$PROOT_DIR/src/proot" "$OUT/libproot.so"
   cp "$PROOT_DIR/src/loader/loader" "$OUT/libprootloader.so"
   "$STRIP" "$OUT/libproot.so" "$OUT/libprootloader.so" 2>/dev/null || true
