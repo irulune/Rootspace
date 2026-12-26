@@ -49,6 +49,10 @@ Native filled only 1280x1024 of 2560x1600: Xvfb 26.1 (what Arch ships) creates i
 1280x1024 before it reads `-screen`. The session now passes `-crtcs 1@WxH`. Reproduced and checked
 with `xrandr` on an Xvfb 26.1.0 build; not yet confirmed on device.
 
+2026-12-27: the 01:30 Xvfb failure was a doubled `\\n` in the session script; fixed. Added the Android
+keyboard (`LinuxKeyboard.java`; non-ASCII goes on HID page 0xFF10), a new key row and palette.
+Not yet tried on device.
+
 Next:
 1. Confirm the monitor size fix on device; get a stopwatch time at 1280x720 and the ZIP.
 2. `TIMING:` lines now give ms from boot to the script start and to the first picture (first
