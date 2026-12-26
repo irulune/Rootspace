@@ -30,7 +30,13 @@ import java.util.zip.GZIPInputStream;
  */
 final class LinuxInstaller {
     private static final String TAG = "iDroidLinux";
-    private static final String ARCH_URL = "https://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz";
+    // Official Arch Linux ARM HTTPS mirrors with valid TLS certificates.
+    // (os.archlinuxarm.org presents a cert only for archlinuxarm.org / www.archlinuxarm.org.)
+    private static final String[] ARCH_URLS = {
+            "https://mi.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
+            "https://ca.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
+            "https://de3.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
+    };
     private static final String ARCHIVE_NAME = "ArchLinuxARM-aarch64-latest.tar.gz";
     static final String MARKER = ".installed";
 
@@ -147,47 +153,90 @@ final class LinuxInstaller {
         }, "linux-installer").start();
     }
 
+    private static HttpURLConnection openWithRedirects(String urlStr, long existing) throws IOException {
+        String current = urlStr;
+        for (int hop = 0; hop < 6; hop++) {
+            HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(20000);
+            conn.setReadTimeout(30000);
+            conn.setRequestProperty("User-Agent", "iDroid-Linux/1.0");
+            if (existing > 0) {
+                conn.setRequestProperty("Range", "bytes=" + existing + "-");
+            }
+            int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307 || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.isEmpty()) {
+                    throw new IOException("Redirect without Location header");
+                }
+                current = new URL(new URL(current), loc).toString();
+                continue;
+            }
+            return conn;
+        }
+        throw new IOException("Too many redirects downloading Arch Linux ARM");
+    }
+
     private static void download(File dest) throws IOException {
         File part = new File(dest.getPath() + ".part");
-        long existing = part.exists() ? part.length() : 0L;
-
-        HttpURLConnection conn = (HttpURLConnection) new URL(ARCH_URL).openConnection();
-        conn.setInstanceFollowRedirects(true);
-        conn.setConnectTimeout(20000);
-        conn.setReadTimeout(30000);
-        conn.setRequestProperty("User-Agent", "iDroid-Linux/1.0");
-        if (existing > 0) {
-            conn.setRequestProperty("Range", "bytes=" + existing + "-");
-        }
-        int code = conn.getResponseCode();
-        boolean append = (code == HttpURLConnection.HTTP_PARTIAL && existing > 0);
-        if (!append && code != HttpURLConnection.HTTP_OK) {
-            throw new IOException("HTTP " + code + " downloading Arch Linux ARM");
-        }
-        long contentLen = conn.getContentLengthLong();
-        long total = append ? existing + Math.max(0L, contentLen) : Math.max(0L, contentLen);
-        status.total = total;
-        status.done = append ? existing : 0L;
-
-        byte[] buf = new byte[65536];
-        try (InputStream in = new BufferedInputStream(conn.getInputStream());
-             OutputStream out = new FileOutputStream(part, append)) {
-            int n;
-            while ((n = in.read(buf)) >= 0) {
-                if (stopRequested) return;
-                out.write(buf, 0, n);
-                status.done += n;
-                if (total > 0) {
-                    status.detail = (status.done * 100 / total) + "% downloaded";
+        IOException lastError = null;
+        for (String mirror : ARCH_URLS) {
+            if (stopRequested) return;
+            HttpURLConnection conn = null;
+            try {
+                String host = new URL(mirror).getHost();
+                status.detail = "Connecting to " + host;
+                long existing = part.exists() ? part.length() : 0L;
+                conn = openWithRedirects(mirror, existing);
+                int code = conn.getResponseCode();
+                if (code == 416 && existing > 0) {
+                    // Range past end (stale partial file from an older rolling image): restart cleanly.
+                    conn.disconnect();
+                    part.delete();
+                    existing = 0L;
+                    conn = openWithRedirects(mirror, 0L);
+                    code = conn.getResponseCode();
                 }
+                boolean append = (code == HttpURLConnection.HTTP_PARTIAL && existing > 0);
+                if (!append && code != HttpURLConnection.HTTP_OK) {
+                    throw new IOException("HTTP " + code + " from " + host);
+                }
+                long contentLen = conn.getContentLengthLong();
+                long total = append ? existing + Math.max(0L, contentLen) : Math.max(0L, contentLen);
+                status.total = total;
+                status.done = append ? existing : 0L;
+
+                byte[] buf = new byte[65536];
+                try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                     OutputStream out = new FileOutputStream(part, append)) {
+                    int n;
+                    while ((n = in.read(buf)) >= 0) {
+                        if (stopRequested) return;
+                        out.write(buf, 0, n);
+                        status.done += n;
+                        if (total > 0) {
+                            status.detail = (status.done * 100 / total) + "% downloaded (" + host + ")";
+                        }
+                    }
+                }
+                if (dest.exists()) dest.delete();
+                if (!part.renameTo(dest)) {
+                    throw new IOException("Cannot move downloaded archive into place");
+                }
+                return;
+            } catch (IOException e) {
+                Log.w(TAG, "Mirror failed: " + mirror, e);
+                lastError = e;
+            } finally {
+                if (conn != null) conn.disconnect();
             }
-        } finally {
-            conn.disconnect();
         }
-        if (dest.exists()) dest.delete();
-        if (!part.renameTo(dest)) {
-            throw new IOException("Cannot move downloaded archive into place");
-        }
+        throw lastError != null ? lastError : new IOException("All Arch Linux ARM mirrors failed");
     }
 
     private static final class CountingInputStream extends InputStream {

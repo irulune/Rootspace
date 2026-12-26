@@ -20,7 +20,7 @@
 ---
 
 > **iDroid-Linux fork:** Choose **Arch Linux ARM** on the welcome screen or in
-> **Settings → Device** to download the official `aarch64` rootfs (~680 MB) and automatically
+> **Settings → Device** to download the official `aarch64` rootfs (~790 MB) and automatically
 > install **Xfce 4**, **KDE Plasma**, **Sway**, or **Hyprland** via `pacman` on first boot. Runs natively on
 > your device's ARM64 CPU via PRoot + seccomp and renders straight into iDroid's display panel.
 > See [linux/README.md](linux/README.md) for architecture and build details.

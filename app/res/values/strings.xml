@@ -294,7 +294,7 @@
     <string name="settings_serial_restart_now">Restart</string>
     <string name="settings_device_busy">A firmware is being downloaded or installed. Pause it or let it finish first.</string>
     <string name="linux_setup_title">Arch Linux ARM</string>
-    <string name="linux_setup_body">Downloads the official Arch Linux ARM (aarch64) rootfs (~680 MB) and installs your chosen desktop environment via pacman on first boot. No root and no CPU emulation required.</string>
+    <string name="linux_setup_body">Downloads the official Arch Linux ARM (aarch64) rootfs (~790 MB) and installs your chosen desktop environment via pacman on first boot. No root and no CPU emulation required.</string>
     <string name="linux_de_title">Desktop environment</string>
     <string name="linux_res_title">Display resolution</string>
     <string name="linux_gpu_zink">Vulkan / Zink acceleration (experimental)</string>

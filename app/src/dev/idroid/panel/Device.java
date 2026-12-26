@@ -104,11 +104,11 @@ enum Device {
      * Supports Xfce 4, KDE Plasma, and Sway desktop environments installed on first boot via pacman.
      */
     LINUX_ARCH("ArchLinuxARM", "Arch Linux ARM", "Linux", "Arch Linux", "rolling", "aarch64", "linux/arch",
-            "https://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
-            680_000_000L,
+            "https://mi.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
+            829_367_415L,
             new String[] {"ArchLinuxARM-aarch64-latest.tar.gz"},
-            new long[] {680_000_000L},
-            new long[] {680_000_000L, 0L, 0L, 0L, 0L},
+            new long[] {829_367_415L},
+            new long[] {829_367_415L, 0L, 0L, 0L, 0L},
             6_000_000_000L, 16f / 9f, 1280);
 
     /** The model, as fwprep's `-device` takes it, and what the guide calls the device and its system. */
