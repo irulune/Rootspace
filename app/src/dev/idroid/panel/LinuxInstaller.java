@@ -407,25 +407,27 @@ final class LinuxInstaller {
         // Replace symlinked /etc/resolv.conf (systemd-resolved stub) with static DNS.
         File resolv = new File(etc, "resolv.conf");
         if (isSymlink(resolv)) resolv.delete();
-        Files.write(resolv.toPath(),
-                "nameserver 1.1.1.1\nnameserver 8.8.8.8\n".getBytes(StandardCharsets.UTF_8));
+        writeIfChanged(resolv, "nameserver 1.1.1.1\nnameserver 8.8.8.8\n");
 
-        Files.write(new File(etc, "hosts").toPath(),
-                "127.0.0.1 localhost idroid-linux\n::1 localhost ip6-localhost\n"
-                        .getBytes(StandardCharsets.UTF_8));
-        Files.write(new File(etc, "hostname").toPath(),
-                "idroid-linux\n".getBytes(StandardCharsets.UTF_8));
-        Files.write(new File(etc, "locale.conf").toPath(),
-                "LANG=C.UTF-8\n".getBytes(StandardCharsets.UTF_8));
+        writeIfChanged(new File(etc, "hosts"),
+                "127.0.0.1 localhost idroid-linux\n::1 localhost ip6-localhost\n");
+        writeIfChanged(new File(etc, "hostname"), "idroid-linux\n");
+        writeIfChanged(new File(etc, "locale.conf"), "LANG=C.UTF-8\n");
 
-        // Copy bundled guest-side glibc display/console bridge if shipped in nativeLibraryDir.
+        // Copy bundled guest-side glibc display/console bridge only when missing or updated.
         File localBin = new File(root, "usr/local/bin");
         localBin.mkdirs();
         File bundledBridge = new File(c.getApplicationInfo().nativeLibraryDir, "liblinuxbridge.so");
         File guestBridge = new File(localBin, "idroid-linux-bridge");
         if (bundledBridge.exists()) {
-            copyFile(bundledBridge, guestBridge);
-            tryChmod(guestBridge.getPath(), 0755);
+            long srcLen = bundledBridge.length();
+            long srcMtime = bundledBridge.lastModified();
+            if (!guestBridge.exists() || guestBridge.length() != srcLen
+                    || guestBridge.lastModified() != srcMtime) {
+                copyFile(bundledBridge, guestBridge);
+                tryChmod(guestBridge.getPath(), 0755);
+                guestBridge.setLastModified(srcMtime);
+            }
         }
 
         // Patch pacman.conf for rootless proot + fast parallel downloads:
@@ -458,15 +460,40 @@ final class LinuxInstaller {
                     out.append("DisableDownloadTimeout\n");
                 }
             }
-            Files.write(pacmanConf.toPath(), out.toString().getBytes(StandardCharsets.UTF_8));
+            String patched = out.toString();
+            if (!patched.equals(conf)) {
+                Files.write(pacmanConf.toPath(), patched.getBytes(StandardCharsets.UTF_8));
+            }
         }
 
-        // Probe official Arch Linux ARM mirrors in parallel and rank by measured latency
-        // from this device so downloads always hit the fastest nearby mirror.
-        writeRankedMirrorlist(new File(etc, "pacman.d/mirrorlist"));
+        // Probe official Arch Linux ARM mirrors only when the DE is not yet installed
+        // or the mirrorlist is missing/empty/stale (>24h), avoiding a 3-6s stall on every boot.
+        File mirrorlist = new File(etc, "pacman.d/mirrorlist");
+        File deMarker = new File(root, "var/lib/idroid/.de_" + env.id + "_ready");
+        if (shouldRankMirrors(mirrorlist, deMarker)) {
+            writeRankedMirrorlist(mirrorlist);
+        }
 
         writeSessionScript(new File(localBin, "idroid-linux-session"), env,
                 LinuxDesktop.resolution(c), LinuxDesktop.useVulkanZink(c));
+    }
+
+    private static final long MIRRORLIST_MAX_AGE_MS = 24L * 60L * 60L * 1000L;
+
+    private static boolean shouldRankMirrors(File mirrorlist, File deMarker) {
+        if (!mirrorlist.exists() || mirrorlist.length() == 0) return true;
+        if (deMarker.exists()) return false;
+        long age = System.currentTimeMillis() - mirrorlist.lastModified();
+        return age > MIRRORLIST_MAX_AGE_MS || age < 0;
+    }
+
+    private static void writeIfChanged(File file, String content) throws IOException {
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        if (file.exists() && file.length() == bytes.length) {
+            byte[] existing = Files.readAllBytes(file.toPath());
+            if (java.util.Arrays.equals(existing, bytes)) return;
+        }
+        Files.write(file.toPath(), bytes);
     }
 
     private static final String[] PROBE_MIRRORS = {
@@ -553,8 +580,18 @@ final class LinuxInstaller {
     static void writeSessionScript(File script, LinuxDesktop.Environment env,
                                    LinuxDesktop.Resolution res, boolean vulkanZink) throws IOException {
         String gpuEnv = vulkanZink
-                ? "export MESA_LOADER_DRIVER_OVERRIDE=zink\nexport GALLIUM_DRIVER=zink\nexport LIBGL_ALWAYS_SOFTWARE=0\n"
-                : "export LIBGL_ALWAYS_SOFTWARE=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\n";
+                ? "export MESA_LOADER_DRIVER_OVERRIDE=zink\n"
+                + "export GALLIUM_DRIVER=zink\n"
+                + "export LIBGL_ALWAYS_SOFTWARE=0\n"
+                + "export vblank_mode=0\n"
+                : "_CORES=$(nproc 2>/dev/null || echo 4)\n"
+                + "_LP=$(( _CORES / 2 ))\n"
+                + "[ \"$_LP\" -lt 2 ] && _LP=2\n"
+                + "[ \"$_LP\" -gt 4 ] && _LP=4\n"
+                + "export LP_NUM_THREADS=$_LP\n"
+                + "export vblank_mode=0\n"
+                + "export LIBGL_ALWAYS_SOFTWARE=1\n"
+                + "export WLR_RENDERER_ALLOW_SOFTWARE=1\n";
 
         String hyprSeed = env == LinuxDesktop.Environment.HYPRLAND
                 ? "if [ ! -f /root/.config/hypr/hyprland.conf ]; then\n"
@@ -646,11 +683,11 @@ final class LinuxInstaller {
                 + "\n"
                 + "echo \"[3/3] Starting Xvfb " + res.width + "x" + res.height + " and " + env.label + "...\"\n"
                 + "rm -f /run/idroid/Xvfb_screen0 /tmp/.X0-lock\n"
-                + "Xvfb :0 -screen 0 " + res.width + "x" + res.height + "x24 -fbdir /run/idroid -ac -nolisten tcp &\n"
+                + "Xvfb :0 -screen 0 " + res.width + "x" + res.height + "x24 -fbdir /run/idroid -ac -nolisten tcp -noreset +extension RANDR +extension MIT-SHM -dpi 96 &\n"
                 + "XVFB_PID=$!\n"
-                + "for _ in $(seq 1 50); do\n"
-                + "  [ -f /run/idroid/Xvfb_screen0 ] && break\n"
-                + "  sleep 0.1\n"
+                + "for _ in $(seq 1 250); do\n"
+                + "  [ -s /run/idroid/Xvfb_screen0 ] && break\n"
+                + "  sleep 0.02\n"
                 + "done\n"
                 + "\n"
                 + "if [ -n \"$CONSOLE_PID\" ]; then\n"
@@ -659,7 +696,7 @@ final class LinuxInstaller {
                 + "fi\n"
                 + "\n"
                 + "BRIDGE_PID=\n"
-                + "if [ -x \"$BRIDGE\" ] && [ -f /run/idroid/Xvfb_screen0 ]; then\n"
+                + "if [ -x \"$BRIDGE\" ] && [ -s /run/idroid/Xvfb_screen0 ]; then\n"
                 + "  \"$BRIDGE\" --xvfb /run/idroid/Xvfb_screen0 --display :0 --fb /run/idroid/fb0.raw --input-socket /run/idroid/input.sock &\n"
                 + "  BRIDGE_PID=$!\n"
                 + "fi\n"
@@ -673,7 +710,7 @@ final class LinuxInstaller {
                 + hyprSeed
                 + env.sessionCommand + "\n";
 
-        Files.write(script.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        writeIfChanged(script, content);
         tryChmod(script.getPath(), 0755);
     }
 

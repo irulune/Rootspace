@@ -53,13 +53,7 @@ final class LinuxRuntime {
             return Kernel.State.FAILED;
         }
 
-        // Refresh session script with currently selected DE / resolution / GPU setting.
-        try {
-            LinuxInstaller.configureRootfs(c, root, LinuxDesktop.environment(c));
-        } catch (IOException e) {
-            Log.w(TAG, "Failed to refresh Linux session config", e);
-        }
-
+        LinuxDesktop.Environment desktopEnv = LinuxDesktop.environment(c);
         LinuxDesktop.Resolution res = LinuxDesktop.resolution(c);
         File panelSock = PanelLink.socketPath(c);
         File fbFile = new File(runDir, "fb0.raw");
@@ -80,6 +74,7 @@ final class LinuxRuntime {
         dispCmd.add("--refresh");
         dispCmd.add("60");
 
+        // Start display relay first so panel.sock and fb0.raw are ready while rootfs config runs.
         try {
             displayProc = new ProcessBuilder(dispCmd)
                     .directory(home)
@@ -89,6 +84,13 @@ final class LinuxRuntime {
         } catch (IOException e) {
             Log.e(TAG, "Cannot start liblinuxdisplay.so", e);
             return Kernel.State.FAILED;
+        }
+
+        // Refresh session script with currently selected DE / resolution / GPU setting.
+        try {
+            LinuxInstaller.configureRootfs(c, root, desktopEnv);
+        } catch (IOException e) {
+            Log.w(TAG, "Failed to refresh Linux session config", e);
         }
 
         if (!prootExe.exists()) {
@@ -124,7 +126,9 @@ final class LinuxRuntime {
         Map<String, String> env = pb.environment();
         env.put("PROOT_TMP_DIR", tmpDir.getPath());
         if (loaderExe.exists()) env.put("PROOT_LOADER", loaderExe.getPath());
-        env.put("PROOT_NO_SECCOMP", "0");
+        // termux/proot disables seccomp whenever PROOT_NO_SECCOMP is present (even "0"),
+        // so keep it unset to enable native seccomp mode 2 syscall acceleration.
+        env.remove("PROOT_NO_SECCOMP");
         env.put("TERM", "xterm-256color");
 
         try {

@@ -34,24 +34,32 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "../idroid_linux_proto.h"
 #include "font8x16.h"
 
 static volatile sig_atomic_t g_stop = 0;
+static atomic_bool g_input_dirty = false;
 
 static void on_sig(int s) {
     (void)s;
     g_stop = 1;
 }
 
+static uint64_t monotonic_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
 static uint8_t *map_fb(const char *path, uint32_t *out_w, uint32_t *out_h, size_t *out_size) {
     int fd = -1;
-    for (int i = 0; i < 100 && !g_stop; ++i) {
+    for (int i = 0; i < 500 && !g_stop; ++i) {
         fd = open(path, O_RDWR | O_CLOEXEC);
         if (fd >= 0) break;
-        usleep(50000);
+        usleep(10000);
     }
     if (fd < 0) {
         perror("open fb0.raw");
@@ -113,6 +121,17 @@ static void draw_text(uint32_t *px, uint32_t w, uint32_t h,
     }
 }
 
+static inline uint32_t seq_begin(_Atomic uint32_t *seq) {
+    uint32_t cur = atomic_load_explicit(seq, memory_order_relaxed);
+    uint32_t odd = (cur & 1u) ? cur : (cur + 1u);
+    atomic_store_explicit(seq, odd, memory_order_release);
+    return odd;
+}
+
+static inline void seq_end(_Atomic uint32_t *seq, uint32_t odd) {
+    atomic_store_explicit(seq, odd + 1u, memory_order_release);
+}
+
 static int run_console(const char *fb_path, const char *log_path, const char *title) {
     uint32_t w = 0, h = 0;
     size_t sz = 0;
@@ -135,58 +154,84 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
     const int max_lines = ((int)h - header_h - 16) / line_h;
     const char spin[4] = { '|', '/', '-', '\\' };
     int tick = 0;
+    off_t last_size = -1;
+    time_t last_mtime_sec = 0;
+    long last_mtime_nsec = -1;
+    bool first = true;
 
     char *file_buf = (char *)malloc(65536);
     if (!file_buf) { munmap(m, sz); return 1; }
 
+    hdr->flags = 1u;
     while (!g_stop) {
-        fill_rect(px, w, h, 0, 0, (int)w, (int)h, bg);
-        fill_rect(px, w, h, 0, 0, (int)w, header_h, bar);
-        fill_rect(px, w, h, 0, header_h - 3, (int)w, 3, accent);
-
-        char hdr_line[160];
-        snprintf(hdr_line, sizeof(hdr_line), "[%c] %s", spin[tick & 3], title ? title : "ARCH LINUX ARM");
-        draw_text(px, w, h, pad_x, 12, hdr_line, accent, scale);
-
-        /* Read tail of log file */
-        int lfd = open(log_path, O_RDONLY | O_CLOEXEC);
-        size_t nread = 0;
-        if (lfd >= 0) {
-            struct stat lst;
-            if (fstat(lfd, &lst) == 0 && lst.st_size > 0) {
-                off_t start = lst.st_size > 65535 ? lst.st_size - 65535 : 0;
-                lseek(lfd, start, SEEK_SET);
-                ssize_t n = read(lfd, file_buf, 65535);
-                if (n > 0) nread = (size_t)n;
+        struct stat lst;
+        bool log_changed = first;
+        bool have_stat = (stat(log_path, &lst) == 0);
+        if (have_stat) {
+            if (lst.st_size != last_size ||
+                lst.st_mtim.tv_sec != last_mtime_sec ||
+                lst.st_mtim.tv_nsec != last_mtime_nsec) {
+                log_changed = true;
+                last_size = lst.st_size;
+                last_mtime_sec = lst.st_mtim.tv_sec;
+                last_mtime_nsec = lst.st_mtim.tv_nsec;
             }
-            close(lfd);
-        }
-        file_buf[nread] = '\0';
-
-        /* Split into last max_lines lines */
-        const char *lines[128];
-        int count = 0;
-        int cap = max_lines < 128 ? max_lines : 128;
-        char *p = file_buf;
-        while (*p && count < 128) {
-            lines[count++] = p;
-            char *nl = strchr(p, '\n');
-            if (!nl) break;
-            *nl = '\0';
-            p = nl + 1;
-        }
-        int start_idx = count > cap ? count - cap : 0;
-        int y = header_h + 12;
-        for (int i = start_idx; i < count; ++i) {
-            char clipped[256];
-            int len = max_cols < 255 ? max_cols : 255;
-            snprintf(clipped, (size_t)len + 1, "%s", lines[i]);
-            draw_text(px, w, h, pad_x, y, clipped, (i == count - 1) ? fg : dim, scale);
-            y += line_h;
         }
 
-        hdr->flags = 1u;
-        atomic_fetch_add_explicit((_Atomic uint32_t *)&hdr->seq, 1u, memory_order_release);
+        uint32_t odd = seq_begin((_Atomic uint32_t *)&hdr->seq);
+        if (log_changed) {
+            fill_rect(px, w, h, 0, 0, (int)w, (int)h, bg);
+            fill_rect(px, w, h, 0, 0, (int)w, header_h, bar);
+            fill_rect(px, w, h, 0, header_h - 3, (int)w, 3, accent);
+
+            char hdr_line[160];
+            snprintf(hdr_line, sizeof(hdr_line), "[%c] %s", spin[tick & 3], title ? title : "ARCH LINUX ARM");
+            draw_text(px, w, h, pad_x, 12, hdr_line, accent, scale);
+
+            /* Read tail of log file */
+            int lfd = open(log_path, O_RDONLY | O_CLOEXEC);
+            size_t nread = 0;
+            if (lfd >= 0) {
+                struct stat rst;
+                if (fstat(lfd, &rst) == 0 && rst.st_size > 0) {
+                    off_t start = rst.st_size > 65535 ? rst.st_size - 65535 : 0;
+                    lseek(lfd, start, SEEK_SET);
+                    ssize_t n = read(lfd, file_buf, 65535);
+                    if (n > 0) nread = (size_t)n;
+                }
+                close(lfd);
+            }
+            file_buf[nread] = '\0';
+
+            /* Split into last max_lines lines */
+            const char *lines[128];
+            int count = 0;
+            int cap = max_lines < 128 ? max_lines : 128;
+            char *p = file_buf;
+            while (*p && count < 128) {
+                lines[count++] = p;
+                char *nl = strchr(p, '\n');
+                if (!nl) break;
+                *nl = '\0';
+                p = nl + 1;
+            }
+            int start_idx = count > cap ? count - cap : 0;
+            int y = header_h + 12;
+            for (int i = start_idx; i < count; ++i) {
+                char clipped[256];
+                int len = max_cols < 255 ? max_cols : 255;
+                snprintf(clipped, (size_t)len + 1, "%s", lines[i]);
+                draw_text(px, w, h, pad_x, y, clipped, (i == count - 1) ? fg : dim, scale);
+                y += line_h;
+            }
+            first = false;
+        } else {
+            /* Update only the spinner glyph inside the header bar when log is idle. */
+            int sx = pad_x + 6 * scale;
+            fill_rect(px, w, h, sx, 12, 5 * scale, 7 * scale, bar);
+            draw_char(px, w, h, sx, 12, spin[tick & 3], accent, scale);
+        }
+        seq_end((_Atomic uint32_t *)&hdr->seq, odd);
         ++tick;
         usleep(250000);
     }
@@ -236,10 +281,10 @@ static bool load_x11(struct X11Api *api, const char *display_name) {
         return false;
     }
 
-    for (int i = 0; i < 50 && !g_stop; ++i) {
+    for (int i = 0; i < 250 && !g_stop; ++i) {
         api->dpy = api->XOpenDisplay(display_name);
         if (api->dpy) return true;
-        usleep(100000);
+        usleep(20000);
     }
     return false;
 }
@@ -425,6 +470,7 @@ static void *input_thread(void *arg) {
                     }
                 }
             }
+            atomic_store_explicit(&g_input_dirty, true, memory_order_release);
         }
         close(fd);
     }
@@ -437,6 +483,31 @@ static inline uint32_t read_be32(const uint8_t *p) {
            ((uint32_t)p[2] << 8)  | ((uint32_t)p[3]);
 }
 
+/* Fast BGRX -> RGBA8888 (LE 0xAABBGGRR) conversion using 64-bit SWAR (2 pixels/iter). */
+static inline void convert_bgrx_to_rgba_row(uint32_t *dst, const uint32_t *src, uint32_t count) {
+    uint32_t x = 0;
+    if ((((uintptr_t)dst | (uintptr_t)src) & 7u) == 0u) {
+        const uint64_t *s64 = (const uint64_t *)src;
+        uint64_t *d64 = (uint64_t *)dst;
+        uint32_t pairs = count >> 1;
+        for (uint32_t i = 0; i < pairs; ++i) {
+            uint64_t v = s64[i];
+            d64[i] = 0xFF000000FF000000ull |
+                     ((v & 0x00FF000000FF0000ull) >> 16) |
+                     (v & 0x0000FF000000FF00ull) |
+                     ((v & 0x000000FF000000FFull) << 16);
+        }
+        x = pairs << 1;
+    }
+    for (; x < count; ++x) {
+        uint32_t v = src[x];
+        dst[x] = 0xFF000000u |
+                 ((v & 0x00FF0000u) >> 16) |
+                 (v & 0x0000FF00u) |
+                 ((v & 0x000000FFu) << 16);
+    }
+}
+
 static int run_xvfb(const char *fb_path, const char *xvfb_path,
                     const char *input_socket, const char *display_name) {
     uint32_t dst_w = 0, dst_h = 0;
@@ -447,20 +518,16 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     uint32_t *dst_px = (uint32_t *)(dst_map + ILFB_HEADER_SIZE);
 
     int xfd = -1;
-    for (int i = 0; i < 100 && !g_stop; ++i) {
-        xfd = open(xvfb_path, O_RDONLY | O_CLOEXEC);
-        if (xfd >= 0) break;
-        usleep(100000);
-    }
-    if (xfd < 0) {
-        perror("open Xvfb screen");
-        munmap(dst_map, dst_sz);
-        return 1;
-    }
-
     struct stat xst;
-    if (fstat(xfd, &xst) != 0 || xst.st_size < 100) {
-        close(xfd);
+    memset(&xst, 0, sizeof(xst));
+    for (int i = 0; i < 1000 && !g_stop; ++i) {
+        if (xfd < 0) xfd = open(xvfb_path, O_RDONLY | O_CLOEXEC);
+        if (xfd >= 0 && fstat(xfd, &xst) == 0 && xst.st_size >= 100) break;
+        usleep(10000);
+    }
+    if (xfd < 0 || xst.st_size < 100) {
+        perror("open Xvfb screen");
+        if (xfd >= 0) close(xfd);
         munmap(dst_map, dst_sz);
         return 1;
     }
@@ -501,8 +568,10 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
 
     const uint32_t copy_w = src_w < dst_w ? src_w : dst_w;
     const uint32_t copy_h = src_h < dst_h ? src_h : dst_h;
-    uint32_t *prev = (uint32_t *)calloc((size_t)dst_w * (size_t)dst_h, 4u);
-    if (!prev) {
+    const size_t row_bytes = (size_t)copy_w * 4u;
+    const size_t row_stride = (row_bytes + 7u) & ~(size_t)7u; /* 8-byte aligned for SWAR */
+    uint8_t *prev_raw = (uint8_t *)malloc(row_stride * (size_t)copy_h);
+    if (!prev_raw) {
         g_stop = 1;
         if (have_in) pthread_join(in_th, NULL);
         munmap(xmap, (size_t)xst.st_size);
@@ -511,37 +580,53 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     }
 
     hdr->flags = 2u;
-    fprintf(stderr, "idroid-linux-bridge: mirroring Xvfb %ux%u -> %ux%u\n",
+    fprintf(stderr, "idroid-linux-bridge: mirroring Xvfb %ux%u -> %ux%u (SWAR+row-skip)\n",
             src_w, src_h, dst_w, dst_h);
 
+    const uint8_t *src_base = xmap + pixel_off;
+    bool first_frame = true;
+    uint64_t last_active_ns = monotonic_ns();
+    const uint64_t active_interval_us = 16666ull; /* 60 Hz */
+    const uint64_t idle_interval_us = 50000ull;   /* 20 Hz */
+
     while (!g_stop) {
+        uint64_t t0_ns = monotonic_ns();
         bool changed = false;
-        const uint8_t *src_base = xmap + pixel_off;
+        uint32_t odd = 0;
+
         for (uint32_t y = 0; y < copy_h; ++y) {
-            const uint32_t *srow = (const uint32_t *)(src_base + (size_t)y * bpl);
-            uint32_t *drow = dst_px + (size_t)y * dst_w;
-            uint32_t *prow = prev + (size_t)y * dst_w;
-            for (uint32_t x = 0; x < copy_w; ++x) {
-                /* Xvfb 32bpp is BGRX; convert to RGBA8888 (little-endian 0xAABBGGRR) */
-                uint32_t v = srow[x];
-                uint32_t rgba = 0xFF000000u |
-                                ((v & 0x00FF0000u) >> 16) |
-                                (v & 0x0000FF00u) |
-                                ((v & 0x000000FFu) << 16);
-                if (rgba != prow[x]) {
-                    prow[x] = rgba;
-                    drow[x] = rgba;
-                    changed = true;
-                }
+            const uint8_t *srow = src_base + (size_t)y * bpl;
+            uint8_t *prow = prev_raw + (size_t)y * row_stride;
+            if (!first_frame && memcmp(srow, prow, row_bytes) == 0) {
+                continue;
             }
+            if (!changed) {
+                odd = seq_begin((_Atomic uint32_t *)&hdr->seq);
+                changed = true;
+            }
+            memcpy(prow, srow, row_bytes);
+            convert_bgrx_to_rgba_row(dst_px + (size_t)y * dst_w, (const uint32_t *)prow, copy_w);
         }
+
         if (changed) {
-            atomic_fetch_add_explicit((_Atomic uint32_t *)&hdr->seq, 1u, memory_order_release);
+            seq_end((_Atomic uint32_t *)&hdr->seq, odd);
+            first_frame = false;
+            last_active_ns = t0_ns;
         }
-        usleep(16666); /* ~60 Hz */
+        if (atomic_exchange_explicit(&g_input_dirty, false, memory_order_acq_rel)) {
+            last_active_ns = t0_ns;
+        }
+
+        uint64_t elapsed_us = (monotonic_ns() - t0_ns) / 1000ull;
+        uint64_t target_us = ((t0_ns - last_active_ns) < 500000000ull)
+                ? active_interval_us
+                : idle_interval_us;
+        if (elapsed_us < target_us) {
+            usleep((useconds_t)(target_us - elapsed_us));
+        }
     }
 
-    free(prev);
+    free(prev_raw);
     if (have_in) pthread_join(in_th, NULL);
     munmap(xmap, (size_t)xst.st_size);
     munmap(dst_map, dst_sz);

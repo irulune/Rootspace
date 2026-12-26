@@ -24,6 +24,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
@@ -92,6 +93,43 @@ static bool write_all(int fd, const void *buf, size_t len) {
         off += (size_t)n;
     }
     return off == len;
+}
+
+static bool write_frame_iov(int fd, const void *hdr, size_t hdr_len,
+                            const void *px, size_t px_len) {
+    struct iovec iov[2] = {
+        { .iov_base = (void *)hdr, .iov_len = hdr_len },
+        { .iov_base = (void *)px,  .iov_len = px_len  },
+    };
+    int idx = 0;
+    while (idx < 2 && !g_stop) {
+        struct msghdr msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.msg_iov = &iov[idx];
+        msg.msg_iovlen = (size_t)(2 - idx);
+        ssize_t n = sendmsg(fd, &msg, MSG_NOSIGNAL);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                struct pollfd pfd = { .fd = fd, .events = POLLOUT };
+                int pr = poll(&pfd, 1, 200);
+                if (pr > 0) continue;
+                return false;
+            }
+            return false;
+        }
+        if (n == 0) return false;
+        size_t rem = (size_t)n;
+        while (idx < 2 && rem >= iov[idx].iov_len) {
+            rem -= iov[idx].iov_len;
+            idx++;
+        }
+        if (idx < 2 && rem > 0) {
+            iov[idx].iov_base = (uint8_t *)iov[idx].iov_base + rem;
+            iov[idx].iov_len -= rem;
+        }
+    }
+    return idx == 2;
 }
 
 static bool read_all(int fd, void *buf, size_t len) {
@@ -232,7 +270,7 @@ static bool init_fb(const char *path, uint32_t w, uint32_t h) {
     const uint32_t bg = 0xFF2A170Fu; /* little-endian R=0F G=17 B=2A A=FF */
     size_t count = (size_t)w * (size_t)h;
     for (size_t i = 0; i < count; ++i) px[i] = bg;
-    atomic_store_explicit((_Atomic uint32_t *)&hdr->seq, 1u, memory_order_release);
+    atomic_store_explicit((_Atomic uint32_t *)&hdr->seq, 2u, memory_order_release);
     g_fb_map = m;
     g_fb_map_size = total;
     return true;
@@ -373,6 +411,10 @@ static void *panel_reader_thread(void *arg) {
 }
 
 static void serve_panel_client(int fd) {
+    /* Enlarge Unix socket send buffer so full 720p/1080p frames avoid repeated stalls. */
+    int sndbuf = 4 * 1024 * 1024;
+    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf));
+
     uint32_t power[4] = { ID_POWER, 1u, g_refresh_hz, 0u };
     if (!write_all(fd, power, sizeof(power))) return;
 
@@ -382,6 +424,10 @@ static void serve_panel_client(int fd) {
 
     uint32_t last_seq = 0;
     const uint64_t frame_interval_us = 1000000ull / (g_refresh_hz > 0 ? g_refresh_hz : 60u);
+    const useconds_t active_poll_us = (useconds_t)(frame_interval_us / 2 < 4000 ? (frame_interval_us / 2 > 1000 ? frame_interval_us / 2 : 1000) : 4000);
+    const useconds_t idle_poll_us = 20000;
+    uint64_t last_frame_ns = monotonic_ns();
+
     struct IlfbHeader *hdr = (struct IlfbHeader *)g_fb_map;
     uint8_t *px_copy = (uint8_t *)malloc((size_t)g_width * (size_t)g_height * 4u);
     if (!px_copy) {
@@ -392,21 +438,28 @@ static void serve_panel_client(int fd) {
     }
 
     while (!g_stop && atomic_load(&ctx.alive)) {
-        uint32_t seq = atomic_load_explicit((_Atomic uint32_t *)&hdr->seq, memory_order_acquire);
-        if (seq != last_seq && hdr->magic == ILFB_MAGIC) {
+        uint64_t now_ns = monotonic_ns();
+        uint32_t seq1 = atomic_load_explicit((_Atomic uint32_t *)&hdr->seq, memory_order_acquire);
+        if (seq1 != last_seq && (seq1 & 1u) == 0u && hdr->magic == ILFB_MAGIC) {
             uint32_t w = hdr->width;
             uint32_t h = hdr->height;
             if (w == g_width && h == g_height) {
                 size_t bytes = (size_t)w * (size_t)h * 4u;
                 memcpy(px_copy, g_fb_map + ILFB_HEADER_SIZE, bytes);
-                uint32_t fh[4] = { ID_FRAME, w, h, seq };
-                if (!write_all(fd, fh, sizeof(fh)) || !write_all(fd, px_copy, bytes)) {
-                    break;
+                atomic_thread_fence(memory_order_acquire);
+                uint32_t seq2 = atomic_load_explicit((_Atomic uint32_t *)&hdr->seq, memory_order_acquire);
+                if (seq2 == seq1) {
+                    uint32_t fh[4] = { ID_FRAME, w, h, seq1 };
+                    if (!write_frame_iov(fd, fh, sizeof(fh), px_copy, bytes)) {
+                        break;
+                    }
+                    last_seq = seq1;
+                    last_frame_ns = now_ns;
                 }
-                last_seq = seq;
             }
         }
-        usleep((useconds_t)(frame_interval_us > 2000 ? frame_interval_us : 2000));
+        bool active = (now_ns - last_frame_ns) < 500000000ull;
+        usleep(active ? active_poll_us : idle_poll_us);
     }
 
     free(px_copy);

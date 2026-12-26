@@ -24,7 +24,7 @@ OUT=build/linux
 mkdir -p "$OUT"
 
 echo "== Building liblinuxdisplay.so (Android NDK arm64)"
-"$CC" -O2 -Wall -Wextra -std=c11 -fPIE -pie \
+"$CC" -O3 -march=armv8-a -fomit-frame-pointer -Wall -Wextra -std=c11 -fPIE -pie \
   -o "$OUT/liblinuxdisplay.so" \
   linux/display/idroid-linux-display.c \
   -pthread
@@ -33,14 +33,14 @@ echo "== Building liblinuxdisplay.so (Android NDK arm64)"
 # Guest-side bridge runs inside Arch Linux ARM (glibc) so dlopen("libX11.so.6") works.
 if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
   echo "== Building liblinuxbridge.so (glibc arm64)"
-  aarch64-linux-gnu-gcc -O2 -Wall -Wextra -std=c11 \
+  aarch64-linux-gnu-gcc -O3 -march=armv8-a -fomit-frame-pointer -Wall -Wextra -std=c11 \
     -o "$OUT/liblinuxbridge.so" \
     linux/guest/idroid-linux-bridge.c \
     -lpthread -ldl
   aarch64-linux-gnu-strip "$OUT/liblinuxbridge.so" 2>/dev/null || true
 elif [ "$(uname -m)" = "aarch64" ] && [ -f /lib/aarch64-linux-gnu/libc.so.6 ] && command -v gcc >/dev/null 2>&1; then
   echo "== Building liblinuxbridge.so (native glibc aarch64)"
-  gcc -O2 -Wall -Wextra -std=c11 \
+  gcc -O3 -march=armv8-a -fomit-frame-pointer -Wall -Wextra -std=c11 \
     -o "$OUT/liblinuxbridge.so" \
     linux/guest/idroid-linux-bridge.c \
     -lpthread -ldl
