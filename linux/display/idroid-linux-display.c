@@ -83,7 +83,7 @@ static bool write_all(int fd, const void *buf, size_t len) {
             if (errno == EINTR) continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
                 struct pollfd pfd = { .fd = fd, .events = POLLOUT };
-                int pr = poll(&pfd, 1, 200);
+                int pr = poll(&pfd, 1, 2000);
                 if (pr > 0) continue;
                 return false;
             }
@@ -112,7 +112,7 @@ static bool write_frame_iov(int fd, const void *hdr, size_t hdr_len,
             if (errno == EINTR) continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
                 struct pollfd pfd = { .fd = fd, .events = POLLOUT };
-                int pr = poll(&pfd, 1, 200);
+                int pr = poll(&pfd, 1, 2000);
                 if (pr > 0) continue;
                 return false;
             }
@@ -427,6 +427,7 @@ static void serve_panel_client(int fd) {
     const useconds_t active_poll_us = (useconds_t)(frame_interval_us / 2 < 4000 ? (frame_interval_us / 2 > 1000 ? frame_interval_us / 2 : 1000) : 4000);
     const useconds_t idle_poll_us = 20000;
     uint64_t last_frame_ns = monotonic_ns();
+    uint64_t odd_since_ns = 0;
 
     struct IlfbHeader *hdr = (struct IlfbHeader *)g_fb_map;
     uint8_t *px_copy = (uint8_t *)malloc((size_t)g_width * (size_t)g_height * 4u);
@@ -440,7 +441,15 @@ static void serve_panel_client(int fd) {
     while (!g_stop && atomic_load(&ctx.alive)) {
         uint64_t now_ns = monotonic_ns();
         uint32_t seq1 = atomic_load_explicit((_Atomic uint32_t *)&hdr->seq, memory_order_acquire);
-        if (seq1 != last_seq && (seq1 & 1u) == 0u && hdr->magic == ILFB_MAGIC) {
+        bool seq_odd = (seq1 & 1u) != 0u;
+        bool stuck_odd = false;
+        if (seq_odd) {
+            if (odd_since_ns == 0) odd_since_ns = now_ns;
+            else if ((now_ns - odd_since_ns) > 300000000ull) stuck_odd = true;
+        } else {
+            odd_since_ns = 0;
+        }
+        if (seq1 != last_seq && (!seq_odd || stuck_odd) && hdr->magic == ILFB_MAGIC) {
             uint32_t w = hdr->width;
             uint32_t h = hdr->height;
             if (w == g_width && h == g_height) {
@@ -455,6 +464,7 @@ static void serve_panel_client(int fd) {
                     }
                     last_seq = seq1;
                     last_frame_ns = now_ns;
+                    odd_since_ns = 0;
                 }
             }
         }

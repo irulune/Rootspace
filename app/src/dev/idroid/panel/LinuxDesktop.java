@@ -18,16 +18,16 @@ final class LinuxDesktop {
     enum Environment {
         XFCE("xfce", "Xfce 4", "Lightweight X11 desktop (recommended for phones)",
                 "xorg-server-xvfb xorg-xauth xfce4 xfce4-goodies xterm dbus mesa libxtst ttf-dejavu sudo",
-                "exec dbus-run-session startxfce4", false),
+                "dbus-run-session startxfce4", false),
         KDE("kde", "KDE Plasma", "Full-featured X11 desktop environment",
                 "xorg-server-xvfb xorg-xauth plasma-desktop konsole dolphin dbus mesa libxtst ttf-dejavu sudo",
-                "exec dbus-run-session startplasma-x11", false),
+                "dbus-run-session startplasma-x11", false),
         SWAY("sway", "Sway", "Tiling Wayland compositor (nested in Xvfb)",
                 "xorg-server-xvfb xorg-xauth sway foot wofi polkit dbus mesa libxtst ttf-dejavu sudo",
-                "export WLR_BACKENDS=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexec dbus-run-session sway", true),
-        HYPRLAND("hyprland", "Hyprland", "Dynamic tiling Wayland compositor (nested in Xvfb)",
-                "xorg-server-xvfb xorg-xauth hyprland foot wofi polkit dbus mesa libxtst ttf-dejavu sudo",
-                "export WLR_BACKENDS=x11\nexport AQ_BACKEND=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexport AQ_NO_HARDWARE_CURSORS=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\nexec dbus-run-session Hyprland", true);
+                "export WLR_BACKENDS=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\ndbus-run-session sway", true),
+        HYPRLAND("hyprland", "Hyprland", "Dynamic tiling Wayland compositor (nested via cage in Xvfb)",
+                "xorg-server-xvfb xorg-xauth hyprland cage foot wofi polkit dbus mesa libxtst ttf-dejavu sudo",
+                "export WLR_BACKENDS=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\nexport AQ_NO_MODIFIERS=1\nexport LIBGL_ALWAYS_SOFTWARE=1\nif command -v cage >/dev/null 2>&1; then\n  dbus-run-session cage -d -- Hyprland\nelse\n  echo \"ERROR: cage missing (needed to nest Hyprland inside Xvfb).\"\n  exit 1\nfi", true);
 
         final String id;
         final String label;

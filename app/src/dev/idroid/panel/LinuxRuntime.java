@@ -99,6 +99,9 @@ final class LinuxRuntime {
             return Kernel.State.RUNNING;
         }
 
+        File shmDir = new File(tmpDir, "shm");
+        shmDir.mkdirs();
+
         List<String> cmd = new ArrayList<>();
         cmd.add(prootExe.getPath());
         cmd.add("--link2symlink");
@@ -111,6 +114,8 @@ final class LinuxRuntime {
         cmd.add("/proc");
         cmd.add("-b");
         cmd.add("/sys");
+        cmd.add("-b");
+        cmd.add(shmDir.getPath() + ":/dev/shm");
         cmd.add("-b");
         cmd.add(runDir.getPath() + ":/run/idroid");
         cmd.add("-b");
