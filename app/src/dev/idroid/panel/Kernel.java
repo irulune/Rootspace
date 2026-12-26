@@ -84,12 +84,14 @@ final class Kernel {
 
     /** Is the firmware's root file system in place (scripts/demo.sh puts it there)? */
     static boolean hasFirmware(Context c) {
+        if (Device.current(c).linux()) return LinuxInstaller.isInstalled(c);
         return new File(home(c), "root/sbin/launchd").exists();
     }
 
-    /** Boots iOS unless it is running already (from this or an earlier app process). */
+    /** Boots iOS (or the native Linux desktop environment) unless it is running already. */
     static synchronized State boot(Context c) {
         if (shuttingDown) return State.FAILED;
+        if (Device.current(c).linux()) return LinuxRuntime.boot(c);
         if (WatchActivity.companion) {
             return WatchActivity.locked(c, () -> {
                 if (!WatchActivity.available(c) || !panelAnswers(new File(c.getFilesDir(), "panel.sock")))
@@ -609,6 +611,7 @@ final class Kernel {
         BackgroundService.stop();
         WifiLink.stop();
         ExitReport.finish();
+        LinuxRuntime.stop();
         killAll();
         stats = null;
         process = null;
@@ -1099,6 +1102,7 @@ final class Kernel {
 
     /** shutdown, but for the background service. `companion`: a companion watch ends with its phone. */
     private static void powerOff(Context c, boolean companion) {
+        LinuxRuntime.stop();
         WifiLink.stop();
         ExitReport.finish();
         TorchLink.turnOff();
@@ -1419,7 +1423,7 @@ final class Kernel {
             try {
                 if (others != watch && watchProcess(e) != watch) continue;
                 String exe = exePath(Os.readlink("/proc/" + pid + "/exe"));
-                if (exe.endsWith("/libikernel.so")) {
+                if (exe.endsWith("/libikernel.so") || LinuxRuntime.isLinuxExecutable(exe)) {
                     android.os.Process.killProcess(pid);
                 } else if (exe.endsWith("/" + Gpu.HOST)) {
                     hosts.add(pid);

@@ -2,23 +2,28 @@
   <img src="assets/idroid-logo.svg" alt="iDroid" width="96" height="96">
 </p>
 
-<h1 align="center">iDroid</h1>
+<h1 align="center">iDroid-Linux</h1>
 
 <p align="center">
-  Run unmodified iOS natively on Android, inside an ordinary app.<br>
-  Or iPadOS, macOS, watchOS, tvOS.<br>
+  Fork of <a href="https://github.com/tiann/iDroid">tiann/iDroid</a> adding native, rootless
+  <b>Arch Linux ARM</b> desktop environments (<b>Xfce 4</b>, <b>KDE Plasma</b>, <b>Sway</b>, <b>Hyprland</b>)<br>
+  alongside unmodified iOS, iPadOS, macOS, watchOS, and tvOS.<br>
   No flashing. No root. No CPU emulation.
 </p>
 
 <p align="center">
-  <a href="https://idroid.run/">Website</a> ·
-  <a href="https://github.com/tiann/iDroid/releases/latest">Download APK</a> ·
-  <a href="https://youtube.com/shorts/Af5EwiU-crM">Demo Video</a> ·
-  <a href="KNOWN-ISSUES.md">Known Issues</a> ·
-  <a href="https://github.com/tiann/iDroid/discussions">Discussions</a>
+  <a href="linux/README.md">Linux Runtime Docs</a> ·
+  <a href="https://idroid.run/">Upstream Website</a> ·
+  <a href="KNOWN-ISSUES.md">Known Issues</a>
 </p>
 
 ---
+
+> **iDroid-Linux fork:** Choose **Arch Linux ARM** on the welcome screen or in
+> **Settings → Device** to download the official `aarch64` rootfs (~680 MB) and automatically
+> install **Xfce 4**, **KDE Plasma**, **Sway**, or **Hyprland** via `pacman` on first boot. Runs natively on
+> your device's ARM64 CPU via PRoot + seccomp and renders straight into iDroid's display panel.
+> See [linux/README.md](linux/README.md) for architecture and build details.
 
 iDroid runs an unmodified iOS system on Android — up to the Home Screen and apps — natively
 on your phone's arm64 CPU, inside an ordinary app, without root or flashing. There is no CPU

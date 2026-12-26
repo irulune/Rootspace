@@ -463,10 +463,13 @@ public class MainActivity extends Activity {
         tv = device == Device.TV;
         watch = device == Device.WATCH;
         mac = device == Device.MAC;
+        boolean linux = device.linux();
         phone = device == Device.PHONE;
         lastDensityDpi = getResources().getConfiguration().densityDpi;
         if (mac) {
             syncGuestDisplay();
+        } else if (linux) {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         } else if (device == Device.HOMEVIEW) {
             // Rotate the host window with Android, respecting the user's rotation lock.
             setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER);
@@ -507,6 +510,7 @@ public class MainActivity extends Activity {
         performance = new PerformanceOverlay(this, panel);
         android.view.View content;
         if (watch) content = withWatchCase(panel);
+        else if (linux) content = new LinuxControls(this, panel, () -> link);
         else if (mac) {
             content = withMacControls(panel);
             macControls.reloadPrefs();

@@ -1,0 +1,97 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds the native Linux runtime components for Android arm64 into build/linux/:
+#   - liblinuxdisplay.so   Android host PanelLink <-> shared fb0.raw + input.sock relay
+#   - liblinuxbridge.so    Arch Linux ARM guest console + Xvfb/XTest bridge (glibc)
+#   - libproot.so          PRoot rootfs isolator (built from pinned termux/proot)
+#   - libprootloader.so    PRoot ELF loader companion
+#
+# Requires: Android NDK (ANDROID_HOME / ANDROID_NDK).
+# Optional: aarch64-linux-gnu-gcc (to build liblinuxbridge.so), git/make/python3 (for proot).
+set -e
+cd "$(dirname "$0")/.."
+
+SDK="${ANDROID_HOME:-$HOME/dev/env/android-sdk}"
+NDK="${ANDROID_NDK:-$SDK/ndk/29.0.14206865}"
+HOST_TAG="$(ls "$NDK/toolchains/llvm/prebuilt" | head -1)"
+TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
+CC="$TOOLCHAIN/aarch64-linux-android29-clang"
+AR="$TOOLCHAIN/llvm-ar"
+STRIP="$TOOLCHAIN/llvm-strip"
+
+OUT=build/linux
+mkdir -p "$OUT"
+
+echo "== Building liblinuxdisplay.so (Android NDK arm64)"
+"$CC" -O2 -Wall -Wextra -std=c11 -fPIE -pie \
+  -o "$OUT/liblinuxdisplay.so" \
+  linux/display/idroid-linux-display.c \
+  -pthread
+"$STRIP" "$OUT/liblinuxdisplay.so"
+
+# Guest-side bridge runs inside Arch Linux ARM (glibc) so dlopen("libX11.so.6") works.
+if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+  echo "== Building liblinuxbridge.so (glibc arm64)"
+  aarch64-linux-gnu-gcc -O2 -Wall -Wextra -std=c11 \
+    -o "$OUT/liblinuxbridge.so" \
+    linux/guest/idroid-linux-bridge.c \
+    -lpthread -ldl
+  aarch64-linux-gnu-strip "$OUT/liblinuxbridge.so" 2>/dev/null || true
+elif [ "$(uname -m)" = "aarch64" ] && [ -f /lib/aarch64-linux-gnu/libc.so.6 ] && command -v gcc >/dev/null 2>&1; then
+  echo "== Building liblinuxbridge.so (native glibc aarch64)"
+  gcc -O2 -Wall -Wextra -std=c11 \
+    -o "$OUT/liblinuxbridge.so" \
+    linux/guest/idroid-linux-bridge.c \
+    -lpthread -ldl
+else
+  echo "build-linux.sh: skipping liblinuxbridge.so (install gcc-aarch64-linux-gnu)"
+fi
+
+# PRoot + libtalloc (GPL-2.0-or-later, GPL-3.0 compatible) with seccomp acceleration.
+if [ "${BUILD_PROOT:-1}" = "1" ] && command -v git >/dev/null 2>&1 && command -v make >/dev/null 2>&1; then
+  SRC=work/src/linux
+  mkdir -p "$SRC"
+  TALLOC_VER="2.4.2"
+  TALLOC_DIR="$SRC/talloc-$TALLOC_VER"
+  TALLOC_OUT="$PWD/$OUT/talloc"
+  PROOT_DIR="$SRC/proot"
+
+  if [ ! -f "$TALLOC_OUT/lib/libtalloc.a" ]; then
+    echo "== Building libtalloc $TALLOC_VER (static arm64-v8a)"
+    if [ ! -d "$TALLOC_DIR" ]; then
+      curl -fsSL "https://www.samba.org/ftp/talloc/talloc-$TALLOC_VER.tar.gz" | tar -xz -C "$SRC"
+    fi
+    mkdir -p "$TALLOC_OUT/include" "$TALLOC_OUT/lib"
+    cp "$TALLOC_DIR/talloc.h" "$TALLOC_OUT/include/"
+    "$CC" -O2 -fPIC -DHAVE_STRNLEN=1 -c "$TALLOC_DIR/talloc.c" -o "$OUT/talloc.o"
+    "$AR" rcs "$TALLOC_OUT/lib/libtalloc.a" "$OUT/talloc.o"
+    rm -f "$OUT/talloc.o"
+  fi
+
+  if [ ! -d "$PROOT_DIR/.git" ]; then
+    echo "== Cloning termux/proot"
+    git clone --depth 1 https://github.com/termux/proot.git "$PROOT_DIR"
+  fi
+
+  echo "== Building libproot.so & libprootloader.so (Android NDK arm64)"
+  make -C "$PROOT_DIR/src" clean >/dev/null 2>&1 || true
+  make -C "$PROOT_DIR/src" -j"$(nproc 2>/dev/null || echo 4)" \
+    CC="$CC" \
+    LD="$CC" \
+    OBJCOPY="$TOOLCHAIN/llvm-objcopy" \
+    OBJDUMP="$TOOLCHAIN/llvm-objdump" \
+    STRIP="$STRIP" \
+    CPPFLAGS="-I$TALLOC_OUT/include -D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I. -I.. -DARG_MAX=131072" \
+    CFLAGS="-O2 -Wall -fPIE -Wno-deprecated-declarations -Wno-unused-function" \
+    LDFLAGS="-pie -L$TALLOC_OUT/lib -ltalloc -Wl,-z,noexecstack" \
+    PROOT_UNBUNDLE_LOADER="$OUT" \
+    proot loader
+  cp "$PROOT_DIR/src/proot" "$OUT/libproot.so"
+  cp "$PROOT_DIR/src/loader/loader" "$OUT/libprootloader.so"
+  "$STRIP" "$OUT/libproot.so" "$OUT/libprootloader.so" 2>/dev/null || true
+else
+  echo "build-linux.sh: skipping proot (set BUILD_PROOT=1 with git and make)"
+fi
+
+ls -lh "$OUT"/lib*.so 2>/dev/null || true

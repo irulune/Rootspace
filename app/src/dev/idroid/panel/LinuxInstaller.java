@@ -1,0 +1,626 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package dev.idroid.panel;
+
+import android.content.Context;
+import android.net.Uri;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.util.Log;
+
+import java.io.BufferedInputStream;
+import java.io.EOFException;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.zip.GZIPInputStream;
+
+/**
+ * Downloads and unpacks an official Arch Linux ARM (aarch64) rootfs tarball into
+ * files/linux/arch/root without root or external tar binaries, then writes DNS,
+ * host configuration, and the session bootstrap script that installs Xfce 4,
+ * KDE Plasma, Sway, or Hyprland via pacman on first boot.
+ */
+final class LinuxInstaller {
+    private static final String TAG = "iDroidLinux";
+    private static final String ARCH_URL = "https://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz";
+    private static final String ARCHIVE_NAME = "ArchLinuxARM-aarch64-latest.tar.gz";
+    static final String MARKER = ".installed";
+
+    enum Phase { IDLE, DOWNLOADING, EXTRACTING, CONFIGURING, DONE, FAILED }
+
+    static final class Status {
+        volatile Phase phase = Phase.IDLE;
+        volatile long done;
+        volatile long total;
+        volatile String detail = "";
+        volatile String error = "";
+    }
+
+    static final Status status = new Status();
+    private static volatile boolean running;
+    private static volatile boolean stopRequested;
+
+    private LinuxInstaller() { }
+
+    static boolean isRunning() {
+        return running;
+    }
+
+    static void stop() {
+        stopRequested = true;
+    }
+
+    static File archiveFile(Context c) {
+        File dir = new File(Device.LINUX_ARCH.home(c), "downloads");
+        dir.mkdirs();
+        return new File(dir, ARCHIVE_NAME);
+    }
+
+    static File rootDir(Context c) {
+        return new File(Device.LINUX_ARCH.home(c), "root");
+    }
+
+    static boolean isInstalled(Context c) {
+        File home = Device.LINUX_ARCH.home(c);
+        return new File(home, MARKER).exists() && new File(home, "root/usr/bin/pacman").exists();
+    }
+
+    static void startDownloadAndInstall(Context c) {
+        startInternal(c.getApplicationContext(), null);
+    }
+
+    static void startLocalInstall(Context c, Uri localTarball) {
+        startInternal(c.getApplicationContext(), localTarball);
+    }
+
+    private static synchronized void startInternal(Context app, Uri localUri) {
+        if (running) return;
+        running = true;
+        stopRequested = false;
+        status.phase = localUri == null ? Phase.DOWNLOADING : Phase.EXTRACTING;
+        status.done = 0;
+        status.total = 0;
+        status.detail = "";
+        status.error = "";
+
+        new Thread(() -> {
+            try {
+                File archive = archiveFile(app);
+                if (localUri == null) {
+                    download(archive);
+                }
+                if (stopRequested) {
+                    status.phase = Phase.IDLE;
+                    return;
+                }
+                File root = rootDir(app);
+                status.phase = Phase.EXTRACTING;
+                status.done = 0;
+                status.detail = "Preparing root filesystem";
+                if (root.exists()) deleteRecursive(root);
+                root.mkdirs();
+
+                if (localUri != null) {
+                    try (InputStream raw = app.getContentResolver().openInputStream(localUri)) {
+                        if (raw == null) throw new IOException("Cannot open selected archive");
+                        status.total = 0;
+                        extractTarGz(raw, root);
+                    }
+                } else {
+                    status.total = archive.length();
+                    try (InputStream raw = new CountingInputStream(new FileInputStream(archive))) {
+                        extractTarGz(raw, root);
+                    }
+                }
+
+                if (stopRequested) {
+                    status.phase = Phase.IDLE;
+                    return;
+                }
+
+                status.phase = Phase.CONFIGURING;
+                status.detail = "Configuring Arch Linux ARM";
+                configureRootfs(app, root, LinuxDesktop.environment(app));
+
+                Files.write(new File(Device.LINUX_ARCH.home(app), MARKER).toPath(),
+                        "ok\n".getBytes(StandardCharsets.UTF_8));
+                // Clean up tarball after successful extraction to reclaim storage.
+                if (localUri == null && archive.exists()) archive.delete();
+
+                status.phase = Phase.DONE;
+                status.detail = "Ready to start";
+            } catch (Exception e) {
+                Log.e(TAG, "Linux install failed", e);
+                status.error = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                status.phase = Phase.FAILED;
+            } finally {
+                running = false;
+            }
+        }, "linux-installer").start();
+    }
+
+    private static void download(File dest) throws IOException {
+        File part = new File(dest.getPath() + ".part");
+        long existing = part.exists() ? part.length() : 0L;
+
+        HttpURLConnection conn = (HttpURLConnection) new URL(ARCH_URL).openConnection();
+        conn.setInstanceFollowRedirects(true);
+        conn.setConnectTimeout(20000);
+        conn.setReadTimeout(30000);
+        conn.setRequestProperty("User-Agent", "iDroid-Linux/1.0");
+        if (existing > 0) {
+            conn.setRequestProperty("Range", "bytes=" + existing + "-");
+        }
+        int code = conn.getResponseCode();
+        boolean append = (code == HttpURLConnection.HTTP_PARTIAL && existing > 0);
+        if (!append && code != HttpURLConnection.HTTP_OK) {
+            throw new IOException("HTTP " + code + " downloading Arch Linux ARM");
+        }
+        long contentLen = conn.getContentLengthLong();
+        long total = append ? existing + Math.max(0L, contentLen) : Math.max(0L, contentLen);
+        status.total = total;
+        status.done = append ? existing : 0L;
+
+        byte[] buf = new byte[65536];
+        try (InputStream in = new BufferedInputStream(conn.getInputStream());
+             OutputStream out = new FileOutputStream(part, append)) {
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                if (stopRequested) return;
+                out.write(buf, 0, n);
+                status.done += n;
+                if (total > 0) {
+                    status.detail = (status.done * 100 / total) + "% downloaded";
+                }
+            }
+        } finally {
+            conn.disconnect();
+        }
+        if (dest.exists()) dest.delete();
+        if (!part.renameTo(dest)) {
+            throw new IOException("Cannot move downloaded archive into place");
+        }
+    }
+
+    private static final class CountingInputStream extends InputStream {
+        private final InputStream in;
+
+        CountingInputStream(InputStream in) {
+            this.in = in;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = in.read();
+            if (b >= 0) status.done++;
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int n = in.read(b, off, len);
+            if (n > 0) status.done += n;
+            return n;
+        }
+
+        @Override
+        public void close() throws IOException {
+            in.close();
+        }
+    }
+
+    /**
+     * Minimal POSIX ustar + GNU longname ('L'/'K') + PAX ('x') tar.gz extractor.
+     * Skips block/character device nodes (unprivileged Android forbids mknod).
+     */
+    private static void extractTarGz(InputStream raw, File destRoot) throws IOException {
+        String rootCanonical = destRoot.getCanonicalPath();
+        byte[] header = new byte[512];
+        byte[] buf = new byte[65536];
+        String pendingLongName = null;
+        String pendingLongLink = null;
+        long files = 0;
+
+        try (GZIPInputStream gz = new GZIPInputStream(new BufferedInputStream(raw, 65536))) {
+            while (!stopRequested) {
+                if (!readFullyOrEof(gz, header)) break;
+                if (isAllZero(header)) break;
+
+                String name = parseString(header, 0, 100);
+                String prefix = parseString(header, 345, 155);
+                if (!prefix.isEmpty()) name = prefix + "/" + name;
+                if (pendingLongName != null) {
+                    name = pendingLongName;
+                    pendingLongName = null;
+                }
+
+                long mode = parseOctal(header, 100, 8);
+                long size = parseOctal(header, 124, 12);
+                byte type = header[156];
+                String linkName = parseString(header, 157, 100);
+                if (pendingLongLink != null) {
+                    linkName = pendingLongLink;
+                    pendingLongLink = null;
+                }
+
+                // GNU long name / link extensions
+                if (type == 'L' || type == 'K') {
+                    byte[] data = readExactBytes(gz, size);
+                    skipPadding(gz, size);
+                    String str = stripNull(new String(data, StandardCharsets.UTF_8));
+                    if (type == 'L') pendingLongName = str;
+                    else pendingLongLink = str;
+                    continue;
+                }
+                // PAX extended header: extract path / linkpath if present
+                if (type == 'x' || type == 'g') {
+                    byte[] data = readExactBytes(gz, size);
+                    skipPadding(gz, size);
+                    if (type == 'x') {
+                        String pax = new String(data, StandardCharsets.UTF_8);
+                        String paxPath = findPaxValue(pax, "path");
+                        String paxLink = findPaxValue(pax, "linkpath");
+                        if (paxPath != null) pendingLongName = paxPath;
+                        if (paxLink != null) pendingLongLink = paxLink;
+                    }
+                    continue;
+                }
+
+                String rel = sanitizeRelPath(name);
+                if (rel.isEmpty() || type == '3' || type == '4' || type == '6') {
+                    skipFully(gz, size);
+                    skipPadding(gz, size);
+                    continue;
+                }
+
+                File outFile = new File(destRoot, rel);
+                // Prevent zip-slip outside rootfs directory.
+                if (!outFile.toPath().normalize().toString().startsWith(rootCanonical)) {
+                    skipFully(gz, size);
+                    skipPadding(gz, size);
+                    continue;
+                }
+
+                if (type == '5') {
+                    outFile.mkdirs();
+                    tryChmod(outFile.getPath(), (int) (mode & 0777) | 0700);
+                    skipFully(gz, size);
+                    skipPadding(gz, size);
+                } else if (type == '2') {
+                    File parent = outFile.getParentFile();
+                    if (parent != null) parent.mkdirs();
+                    if (outFile.exists() || isSymlink(outFile)) outFile.delete();
+                    try {
+                        Os.symlink(linkName, outFile.getPath());
+                    } catch (ErrnoException e) {
+                        Log.w(TAG, "symlink skipped: " + rel + " -> " + linkName);
+                    }
+                    skipFully(gz, size);
+                    skipPadding(gz, size);
+                } else if (type == '1') {
+                    File parent = outFile.getParentFile();
+                    if (parent != null) parent.mkdirs();
+                    File target = new File(destRoot, sanitizeRelPath(linkName));
+                    if (outFile.exists() || isSymlink(outFile)) outFile.delete();
+                    try {
+                        Os.link(target.getPath(), outFile.getPath());
+                    } catch (ErrnoException e) {
+                        if (target.isFile()) copyFile(target, outFile);
+                    }
+                    skipFully(gz, size);
+                    skipPadding(gz, size);
+                } else if (type == '0' || type == 0) {
+                    File parent = outFile.getParentFile();
+                    if (parent != null) parent.mkdirs();
+                    if (outFile.exists() || isSymlink(outFile)) outFile.delete();
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                        long remaining = size;
+                        while (remaining > 0) {
+                            int chunk = (int) Math.min(buf.length, remaining);
+                            int n = gz.read(buf, 0, chunk);
+                            if (n < 0) throw new EOFException("Truncated tar entry: " + rel);
+                            fos.write(buf, 0, n);
+                            remaining -= n;
+                        }
+                    }
+                    skipPadding(gz, size);
+                    int perm = (int) (mode & 0777);
+                    // Ensure owner read/write so unprivileged app can update/remove files later.
+                    if (perm != 0) tryChmod(outFile.getPath(), perm | 0600);
+                } else {
+                    skipFully(gz, size);
+                    skipPadding(gz, size);
+                }
+
+                if (++files % 250 == 0) {
+                    status.detail = "Extracted " + files + " files";
+                }
+            }
+        }
+    }
+
+    /** Writes DNS, host files, guest bridge binary, and session launcher script. */
+    static void configureRootfs(Context c, File root, LinuxDesktop.Environment env) throws IOException {
+        File etc = new File(root, "etc");
+        etc.mkdirs();
+        new File(root, "run/idroid").mkdirs();
+        new File(root, "tmp").mkdirs();
+        new File(root, "mnt/android").mkdirs();
+
+        // Replace symlinked /etc/resolv.conf (systemd-resolved stub) with static DNS.
+        File resolv = new File(etc, "resolv.conf");
+        if (isSymlink(resolv)) resolv.delete();
+        Files.write(resolv.toPath(),
+                "nameserver 1.1.1.1\nnameserver 8.8.8.8\n".getBytes(StandardCharsets.UTF_8));
+
+        Files.write(new File(etc, "hosts").toPath(),
+                "127.0.0.1 localhost idroid-linux\n::1 localhost ip6-localhost\n"
+                        .getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(etc, "hostname").toPath(),
+                "idroid-linux\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(etc, "locale.conf").toPath(),
+                "LANG=C.UTF-8\n".getBytes(StandardCharsets.UTF_8));
+
+        // Copy bundled guest-side glibc display/console bridge if shipped in nativeLibraryDir.
+        File localBin = new File(root, "usr/local/bin");
+        localBin.mkdirs();
+        File bundledBridge = new File(c.getApplicationInfo().nativeLibraryDir, "liblinuxbridge.so");
+        File guestBridge = new File(localBin, "idroid-linux-bridge");
+        if (bundledBridge.exists()) {
+            copyFile(bundledBridge, guestBridge);
+            tryChmod(guestBridge.getPath(), 0755);
+        }
+
+        // Disable pacman sandbox/Landlock checks that fail under unprivileged proot.
+        File pacmanConf = new File(etc, "pacman.conf");
+        if (pacmanConf.exists()) {
+            String conf = new String(Files.readAllBytes(pacmanConf.toPath()), StandardCharsets.UTF_8);
+            if (!conf.contains("DisableSandbox")) {
+                conf = conf.replace("[options]", "[options]\nDisableSandbox");
+                Files.write(pacmanConf.toPath(), conf.getBytes(StandardCharsets.UTF_8));
+            }
+        }
+
+        writeSessionScript(new File(localBin, "idroid-linux-session"), env,
+                LinuxDesktop.resolution(c), LinuxDesktop.useVulkanZink(c));
+    }
+
+    static void writeSessionScript(File script, LinuxDesktop.Environment env,
+                                   LinuxDesktop.Resolution res, boolean vulkanZink) throws IOException {
+        String gpuEnv = vulkanZink
+                ? "export MESA_LOADER_DRIVER_OVERRIDE=zink\nexport GALLIUM_DRIVER=zink\nexport LIBGL_ALWAYS_SOFTWARE=0\n"
+                : "export LIBGL_ALWAYS_SOFTWARE=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\n";
+
+        String hyprSeed = env == LinuxDesktop.Environment.HYPRLAND
+                ? "if [ ! -f /root/.config/hypr/hyprland.conf ]; then\n"
+                + "  mkdir -p /root/.config/hypr\n"
+                + "  cat > /root/.config/hypr/hyprland.conf <<'HYPRCONF'\n"
+                + "monitor=,preferred,auto,1\n"
+                + "general {\n"
+                + "  gaps_in = 4\n"
+                + "  gaps_out = 8\n"
+                + "  border_size = 2\n"
+                + "}\n"
+                + "decoration {\n"
+                + "  rounding = 6\n"
+                + "  blur { enabled = false }\n"
+                + "  shadow { enabled = false }\n"
+                + "}\n"
+                + "animations { enabled = false }\n"
+                + "misc { disable_hyprland_logo = true }\n"
+                + "$mod = SUPER\n"
+                + "bind = $mod, Return, exec, foot\n"
+                + "bind = $mod, Q, exec, foot\n"
+                + "bind = $mod, R, exec, wofi --show drun\n"
+                + "bind = $mod, C, killactive\n"
+                + "bind = $mod, M, exit\n"
+                + "bind = $mod, V, togglefloating\n"
+                + "bind = $mod, F, fullscreen\n"
+                + "HYPRCONF\n"
+                + "fi\n"
+                : "";
+
+        String content = "#!/bin/bash\n"
+                + "# SPDX-License-Identifier: GPL-3.0-or-later\n"
+                + "# Generated by iDroid-Linux.\n"
+                + "set -u\n"
+                + "export HOME=/root\n"
+                + "export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin\n"
+                + "export LANG=C.UTF-8\n"
+                + "export DISPLAY=:0\n"
+                + "export XDG_RUNTIME_DIR=/tmp/runtime-0\n"
+                + "export NO_AT_BRIDGE=1\n"
+                + gpuEnv
+                + "mkdir -p \"$XDG_RUNTIME_DIR\" /run/idroid\n"
+                + "chmod 700 \"$XDG_RUNTIME_DIR\"\n"
+                + "LOG=/run/idroid/session.log\n"
+                + ": > \"$LOG\"\n"
+                + "exec >> \"$LOG\" 2>&1\n"
+                + "\n"
+                + "BRIDGE=/usr/local/bin/idroid-linux-bridge\n"
+                + "CONSOLE_PID=\n"
+                + "if [ -x \"$BRIDGE\" ]; then\n"
+                + "  \"$BRIDGE\" --console \"$LOG\" --title \"ARCH LINUX ARM - " + env.label.toUpperCase() + "\" --fb /run/idroid/fb0.raw &\n"
+                + "  CONSOLE_PID=$!\n"
+                + "fi\n"
+                + "\n"
+                + "echo \"=== iDroid-Linux: Arch Linux ARM (" + env.label + ") ===\"\n"
+                + "if [ ! -f /var/lib/idroid/.keys_ready ]; then\n"
+                + "  echo \"[1/3] Initializing pacman keyring...\"\n"
+                + "  mkdir -p /var/lib/idroid\n"
+                + "  pacman-key --init || true\n"
+                + "  pacman-key --populate archlinuxarm || true\n"
+                + "  touch /var/lib/idroid/.keys_ready\n"
+                + "fi\n"
+                + "\n"
+                + "DE_MARKER=\"/var/lib/idroid/.de_" + env.id + "_ready\"\n"
+                + "if [ ! -f \"$DE_MARKER\" ]; then\n"
+                + "  echo \"[2/3] Installing " + env.label + " packages (first boot only)...\"\n"
+                + "  pacman -Sy --noconfirm --needed " + env.packages + " && touch \"$DE_MARKER\"\n"
+                + "fi\n"
+                + "\n"
+                + "if ! command -v Xvfb >/dev/null 2>&1; then\n"
+                + "  echo \"ERROR: Xvfb missing; check internet connection and retry.\"\n"
+                + "  sleep 60\n"
+                + "  exit 1\n"
+                + "fi\n"
+                + "\n"
+                + "echo \"[3/3] Starting Xvfb " + res.width + "x" + res.height + " and " + env.label + "...\"\n"
+                + "rm -f /run/idroid/Xvfb_screen0 /tmp/.X0-lock\n"
+                + "Xvfb :0 -screen 0 " + res.width + "x" + res.height + "x24 -fbdir /run/idroid -ac -nolisten tcp &\n"
+                + "XVFB_PID=$!\n"
+                + "for _ in $(seq 1 50); do\n"
+                + "  [ -f /run/idroid/Xvfb_screen0 ] && break\n"
+                + "  sleep 0.1\n"
+                + "done\n"
+                + "\n"
+                + "if [ -n \"$CONSOLE_PID\" ]; then\n"
+                + "  kill \"$CONSOLE_PID\" 2>/dev/null || true\n"
+                + "  wait \"$CONSOLE_PID\" 2>/dev/null || true\n"
+                + "fi\n"
+                + "\n"
+                + "BRIDGE_PID=\n"
+                + "if [ -x \"$BRIDGE\" ] && [ -f /run/idroid/Xvfb_screen0 ]; then\n"
+                + "  \"$BRIDGE\" --xvfb /run/idroid/Xvfb_screen0 --display :0 --fb /run/idroid/fb0.raw --input-socket /run/idroid/input.sock &\n"
+                + "  BRIDGE_PID=$!\n"
+                + "fi\n"
+                + "\n"
+                + "cleanup() {\n"
+                + "  [ -n \"$BRIDGE_PID\" ] && kill \"$BRIDGE_PID\" 2>/dev/null || true\n"
+                + "  kill \"$XVFB_PID\" 2>/dev/null || true\n"
+                + "}\n"
+                + "trap cleanup EXIT\n"
+                + "\n"
+                + hyprSeed
+                + env.sessionCommand + "\n";
+
+        Files.write(script.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        tryChmod(script.getPath(), 0755);
+    }
+
+    private static boolean readFullyOrEof(InputStream in, byte[] buf) throws IOException {
+        int off = 0;
+        while (off < buf.length) {
+            int n = in.read(buf, off, buf.length - off);
+            if (n < 0) {
+                if (off == 0) return false;
+                throw new EOFException("Unexpected EOF in tar header");
+            }
+            off += n;
+        }
+        return true;
+    }
+
+    private static byte[] readExactBytes(InputStream in, long len) throws IOException {
+        byte[] data = new byte[(int) len];
+        int off = 0;
+        while (off < data.length) {
+            int n = in.read(data, off, data.length - off);
+            if (n < 0) throw new EOFException("Unexpected EOF in tar metadata");
+            off += n;
+        }
+        return data;
+    }
+
+    private static void skipFully(InputStream in, long n) throws IOException {
+        byte[] scratch = new byte[4096];
+        while (n > 0) {
+            int want = (int) Math.min(scratch.length, n);
+            int got = in.read(scratch, 0, want);
+            if (got < 0) throw new EOFException("Unexpected EOF skipping tar entry");
+            n -= got;
+        }
+    }
+
+    private static void skipPadding(InputStream in, long size) throws IOException {
+        long rem = size % 512;
+        if (rem != 0) skipFully(in, 512 - rem);
+    }
+
+    private static boolean isAllZero(byte[] b) {
+        for (byte v : b) if (v != 0) return false;
+        return true;
+    }
+
+    private static String parseString(byte[] b, int off, int len) {
+        int end = off;
+        int limit = off + len;
+        while (end < limit && b[end] != 0) end++;
+        return new String(b, off, end - off, StandardCharsets.UTF_8);
+    }
+
+    private static long parseOctal(byte[] b, int off, int len) {
+        long v = 0;
+        int limit = off + len;
+        for (int i = off; i < limit; i++) {
+            byte c = b[i];
+            if (c == 0 || c == ' ') {
+                if (v > 0) break;
+                continue;
+            }
+            if (c < '0' || c > '7') break;
+            v = (v << 3) | (c - '0');
+        }
+        return v;
+    }
+
+    private static String findPaxValue(String pax, String key) {
+        String needle = " " + key + "=";
+        int at = pax.indexOf(needle);
+        if (at < 0) return null;
+        int start = at + needle.length();
+        int nl = pax.indexOf('\n', start);
+        return nl > start ? pax.substring(start, nl) : pax.substring(start);
+    }
+
+    private static String sanitizeRelPath(String raw) {
+        String s = raw.replace('\\', '/');
+        while (s.startsWith("./")) s = s.substring(2);
+        while (s.startsWith("/")) s = s.substring(1);
+        if (s.equals(".") || s.equals("..")) return "";
+        return s;
+    }
+
+    private static String stripNull(String s) {
+        int idx = s.indexOf('\0');
+        return idx >= 0 ? s.substring(0, idx) : s;
+    }
+
+    private static boolean isSymlink(File f) {
+        return Files.isSymbolicLink(f.toPath());
+    }
+
+    private static void tryChmod(String path, int mode) {
+        try {
+            Os.chmod(path, mode);
+        } catch (ErrnoException ignored) { }
+    }
+
+    private static void copyFile(File src, File dst) throws IOException {
+        try (InputStream in = new FileInputStream(src);
+             OutputStream out = new FileOutputStream(dst)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
+        }
+    }
+
+    static void deleteRecursive(File f) {
+        if (f == null) return;
+        if (!isSymlink(f) && f.isDirectory()) {
+            File[] children = f.listFiles();
+            if (children != null) {
+                for (File child : children) deleteRecursive(child);
+            }
+        }
+        f.delete();
+    }
+}

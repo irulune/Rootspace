@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package dev.idroid.panel;
+
+import android.content.Context;
+import android.util.Log;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Manages the native Arch Linux ARM runtime:
+ *   1. liblinuxdisplay.so  (PanelLink <-> /run/idroid/fb0.raw + input.sock)
+ *   2. libproot.so         (rootless arm64 rootfs launcher with seccomp fast-path)
+ */
+final class LinuxRuntime {
+    private static final String TAG = "iDroidLinux";
+    static final String DISPLAY_BIN = "liblinuxdisplay.so";
+    static final String PROOT_BIN = "libproot.so";
+    static final String PROOT_LOADER = "libprootloader.so";
+    static final String BRIDGE_BIN = "liblinuxbridge.so";
+
+    private static Process displayProc;
+    private static Process guestProc;
+
+    private LinuxRuntime() { }
+
+    static boolean isRunning() {
+        return (guestProc != null && guestProc.isAlive())
+                || (displayProc != null && displayProc.isAlive());
+    }
+
+    static synchronized Kernel.State boot(Context c) {
+        if (!LinuxInstaller.isInstalled(c)) return Kernel.State.NO_FIRMWARE;
+        if (isRunning()) return Kernel.State.RUNNING;
+
+        File home = Device.LINUX_ARCH.home(c);
+        File root = new File(home, "root");
+        File runDir = new File(home, "run");
+        File tmpDir = new File(home, "tmp");
+        runDir.mkdirs();
+        tmpDir.mkdirs();
+
+        String libDir = c.getApplicationInfo().nativeLibraryDir;
+        File displayExe = new File(libDir, DISPLAY_BIN);
+        File prootExe = new File(libDir, PROOT_BIN);
+        File loaderExe = new File(libDir, PROOT_LOADER);
+        if (!displayExe.exists()) {
+            Log.e(TAG, "Missing " + displayExe);
+            return Kernel.State.FAILED;
+        }
+
+        // Refresh session script with currently selected DE / resolution / GPU setting.
+        try {
+            LinuxInstaller.configureRootfs(c, root, LinuxDesktop.environment(c));
+        } catch (IOException e) {
+            Log.w(TAG, "Failed to refresh Linux session config", e);
+        }
+
+        LinuxDesktop.Resolution res = LinuxDesktop.resolution(c);
+        File panelSock = PanelLink.socketPath(c);
+        File fbFile = new File(runDir, "fb0.raw");
+        File inputSock = new File(runDir, "input.sock");
+
+        List<String> dispCmd = new ArrayList<>();
+        dispCmd.add(displayExe.getPath());
+        dispCmd.add("--panel-socket");
+        dispCmd.add(panelSock.getPath());
+        dispCmd.add("--fb");
+        dispCmd.add(fbFile.getPath());
+        dispCmd.add("--input-socket");
+        dispCmd.add(inputSock.getPath());
+        dispCmd.add("--width");
+        dispCmd.add(String.valueOf(res.width));
+        dispCmd.add("--height");
+        dispCmd.add(String.valueOf(res.height));
+        dispCmd.add("--refresh");
+        dispCmd.add("60");
+
+        try {
+            displayProc = new ProcessBuilder(dispCmd)
+                    .directory(home)
+                    .redirectErrorStream(true)
+                    .redirectOutput(new File(home, "linux-display.log"))
+                    .start();
+        } catch (IOException e) {
+            Log.e(TAG, "Cannot start liblinuxdisplay.so", e);
+            return Kernel.State.FAILED;
+        }
+
+        if (!prootExe.exists()) {
+            // Keep display daemon running so the user gets a clear message instead of a crash loop.
+            Log.e(TAG, "Missing " + prootExe + " (rebuild APK with scripts/build-linux.sh)");
+            return Kernel.State.RUNNING;
+        }
+
+        List<String> cmd = new ArrayList<>();
+        cmd.add(prootExe.getPath());
+        cmd.add("--link2symlink");
+        cmd.add("-0");
+        cmd.add("-r");
+        cmd.add(root.getPath());
+        cmd.add("-b");
+        cmd.add("/dev");
+        cmd.add("-b");
+        cmd.add("/proc");
+        cmd.add("-b");
+        cmd.add("/sys");
+        cmd.add("-b");
+        cmd.add(runDir.getPath() + ":/run/idroid");
+        cmd.add("-b");
+        cmd.add(tmpDir.getPath() + ":/tmp");
+        cmd.add("-w");
+        cmd.add("/root");
+        cmd.add("/usr/local/bin/idroid-linux-session");
+
+        ProcessBuilder pb = new ProcessBuilder(cmd)
+                .directory(home)
+                .redirectErrorStream(true)
+                .redirectOutput(new File(home, "linux-guest.log"));
+        Map<String, String> env = pb.environment();
+        env.put("PROOT_TMP_DIR", tmpDir.getPath());
+        if (loaderExe.exists()) env.put("PROOT_LOADER", loaderExe.getPath());
+        env.put("PROOT_NO_SECCOMP", "0");
+        env.put("TERM", "xterm-256color");
+
+        try {
+            guestProc = pb.start();
+            Log.i(TAG, "Started Arch Linux ARM (" + LinuxDesktop.environment(c).label + ")");
+            return Kernel.State.RUNNING;
+        } catch (IOException e) {
+            Log.e(TAG, "Cannot start libproot.so", e);
+            stop();
+            return Kernel.State.FAILED;
+        }
+    }
+
+    static synchronized void stop() {
+        if (guestProc != null) {
+            guestProc.destroy();
+            guestProc = null;
+        }
+        if (displayProc != null) {
+            displayProc.destroy();
+            displayProc = null;
+        }
+    }
+
+    /** Sends a single HID key tap into the guest session (used by LinuxControls toolbar). */
+    static void sendKeyTap(PanelLink link, int hidUsage) {
+        if (link == null) return;
+        link.keyPair(PanelLink.PAGE_KEYBOARD, hidUsage, true, hidUsage, false);
+    }
+
+    /** True when an executable name belongs to the native Linux runtime (for Kernel.killAll). */
+    static boolean isLinuxExecutable(String exe) {
+        return exe.endsWith("/" + DISPLAY_BIN)
+                || exe.endsWith("/" + PROOT_BIN)
+                || exe.endsWith("/" + PROOT_LOADER)
+                || exe.endsWith("/" + BRIDGE_BIN);
+    }
+}

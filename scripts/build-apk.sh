@@ -93,8 +93,18 @@ CC="$NDK/toolchains/llvm/prebuilt/$(ls "$NDK/toolchains/llvm/prebuilt" | head -1
 "$CC" -O2 -Wall -Wextra -fPIE -pie -o "$O/lib/arm64-v8a/libidroidrelay.so" tools/display-relay.c
 # The keyboard's taker (app/jni/keygrab.c), run as the shell user or root (KeyboardCapture.java).
 "$CC" -O2 -Wall -Wextra -fPIE -pie -o "$O/lib/arm64-v8a/libidroidkeygrab.so" app/jni/keygrab.c
+# Native Linux runtime host display/input relay (linux/display/idroid-linux-display.c).
+"$CC" -O2 -Wall -Wextra -std=c11 -fPIE -pie -o "$O/lib/arm64-v8a/liblinuxdisplay.so" \
+  linux/display/idroid-linux-display.c -pthread
+LINUX_LIBS="lib/arm64-v8a/liblinuxdisplay.so"
+for lbin in liblinuxbridge.so libproot.so libprootloader.so; do
+  if [ -f "build/linux/$lbin" ]; then
+    cp "build/linux/$lbin" "$O/lib/arm64-v8a/$lbin"
+    LINUX_LIBS="$LINUX_LIBS lib/arm64-v8a/$lbin"
+  fi
+done
 (cd "$O" && zip -q base.apk lib/arm64-v8a/libikernel.so lib/arm64-v8a/libidroidpanel.so lib/arm64-v8a/libidroidrelay.so \
-  lib/arm64-v8a/libidroidkeygrab.so)
+  lib/arm64-v8a/libidroidkeygrab.so $LINUX_LIBS)
 # Hardware rendering, where it is built (scripts/build-gpu.sh; gpu/README.md): the GPU's
 # host, its library and the library's compile helper, programs named as libraries like
 # ikernel, without their debug information; and iOS's side, the Metal bundle, as assets

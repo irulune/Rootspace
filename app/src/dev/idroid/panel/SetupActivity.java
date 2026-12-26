@@ -228,6 +228,7 @@ public final class SetupActivity extends Activity {
         // firmware's step (Settings, after a system is deleted) has the GPU answer first,
         // and comes back here where it can draw.
         if (step == Step.FIRMWARE && !shownCleaning && !DownloadService.running() && !Kernel.hasFirmware(this)
+                && !Device.current(this).linux()
                 && !cpuAllowed() && !Boolean.FALSE.equals(cpuRendering())) {
             step = Step.GPU;
             firmwareNext = true;
@@ -355,18 +356,20 @@ public final class SetupActivity extends Activity {
         boolean ok = true;
 
         Setup.CpuCheck cpu = Setup.checkCpu();
-        String missing = cpu.missingRequired;
+        boolean isLinux = Device.current(this).linux();
+        String missing = isLinux && cpu.missingRequired != null && !cpu.missingRequired.isEmpty()
+                ? null : cpu.missingRequired;
         ok &= missing == null;
         if (missing != null) {
             item(R.string.device_cpu, missing.isEmpty() ? getString(R.string.device_cpu_not64)
                     : getString(R.string.device_cpu_bad, missing), RED);
-        } else if (cpu.emulated != null) {
+        } else if (!isLinux && cpu.emulated != null) {
             item(R.string.device_cpu, getString(R.string.device_cpu_emulated, cpu.emulated), AMBER);
         } else {
             item(R.string.device_cpu, getString(R.string.device_cpu_ok), GREEN);
         }
 
-        boolean kernel = Setup.kernelOk(cpu.pauth);
+        boolean kernel = isLinux || Setup.kernelOk(cpu.pauth);
         ok &= kernel;
         String release = Setup.kernelRelease();
         String shortRelease = release.split("-")[0];
@@ -437,6 +440,9 @@ public final class SetupActivity extends Activity {
     }
 
     private java.util.List<Step> steps() {
+        if (Device.current(this).linux()) {
+            return java.util.Arrays.asList(Step.WELCOME, Step.DEVICE, Step.BACKGROUND, Step.FIRMWARE, Step.FIRST_BOOT);
+        }
         return java.util.Arrays.asList(Step.values());
     }
 
@@ -752,6 +758,10 @@ public final class SetupActivity extends Activity {
 
     /** What the firmware step looks like, other than its numbers: rebuilt when this changes. */
     private String firmwareShape() {
+        if (Device.current(this).linux()) {
+            return "linux/" + LinuxInstaller.isInstalled(this) + "/" + LinuxInstaller.isRunning()
+                    + "/" + LinuxInstaller.status.phase + "/" + LinuxDesktop.environment(this).id;
+        }
         FirmwareDownload.Status s = FirmwareDownload.status;
         return Kernel.hasFirmware(this) + "/" + FirmwareDownload.downloaded(this) + "/" + DownloadService.running()
                 + "/" + (s.phase == FirmwareDownload.Phase.FAILED) + "/" + DownloadService.installing()
@@ -790,7 +800,87 @@ public final class SetupActivity extends Activity {
         }
     }
 
+    private void linuxFirmware() {
+        title.setText(R.string.linux_setup_title);
+        firmwareShape = firmwareShape();
+        if (LinuxInstaller.isInstalled(this)) {
+            item(R.string.linux_setup_title, getString(R.string.linux_installed), GREEN);
+            linuxDesktopPicker();
+            return;
+        }
+        next.setEnabled(false);
+        text(body, getString(R.string.linux_setup_body), 16, WHITE);
+        linuxDesktopPicker();
+        if (LinuxInstaller.status.phase == LinuxInstaller.Phase.FAILED) {
+            text(body, LinuxInstaller.status.error, 15, RED);
+        }
+        if (LinuxInstaller.isRunning()) {
+            progress = ui.progress(body, dp(20));
+            progressText = text(body, "", 15, WHITE);
+            progressDetail = text(body, "", 14, GREY);
+            updateProgress();
+            button(body, getString(R.string.linux_cancel_btn), v -> LinuxInstaller.stop());
+            return;
+        }
+        button(body, getString(R.string.linux_install_btn), v -> {
+            LinuxInstaller.startDownloadAndInstall(this);
+            main.postDelayed(this::render, 100);
+        });
+        button(body, getString(R.string.linux_local_btn), v -> {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(pick, 43);
+        });
+    }
+
+    private void linuxDesktopPicker() {
+        TextView hdr = text(body, getString(R.string.linux_de_title), 13, GREY);
+        hdr.setPadding(0, dp(12), 0, dp(4));
+        LinuxDesktop.Environment current = LinuxDesktop.environment(this);
+        for (LinuxDesktop.Environment env : LinuxDesktop.Environment.values()) {
+            boolean selected = env == current;
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(16), dp(10), dp(16), dp(10));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(CARD);
+            bg.setCornerRadius(dp(12));
+            if (selected) bg.setStroke(dp(2), GREEN);
+            row.setBackground(bg);
+            LinearLayout words = new LinearLayout(this);
+            words.setOrientation(LinearLayout.VERTICAL);
+            TextView name = new TextView(this);
+            name.setText(env.label);
+            name.setTextColor(WHITE);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            words.addView(name);
+            TextView desc = new TextView(this);
+            desc.setText(env.description);
+            desc.setTextColor(GREY);
+            desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            words.addView(desc);
+            row.addView(words, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            TextView mark = new TextView(this);
+            mark.setText(selected ? "✓" : "");
+            mark.setTextColor(GREEN);
+            mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            row.addView(mark);
+            row.setOnClickListener(v -> {
+                if (!LinuxInstaller.isRunning()) {
+                    LinuxDesktop.setEnvironment(this, env);
+                    render();
+                }
+            });
+            body.addView(row, wrap(dp(6)));
+        }
+    }
+
     private void firmware() {
+        if (Device.current(this).linux()) {
+            linuxFirmware();
+            return;
+        }
         title.setText(words(getText(R.string.firmware_title)));
         firmwareShape = firmwareShape();
         if (Kernel.hasFirmware(this)) {
@@ -902,6 +992,12 @@ public final class SetupActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == 43 && result == RESULT_OK && data != null && data.getData() != null
+                && Device.current(this).linux() && !LinuxInstaller.isRunning()) {
+            LinuxInstaller.startLocalInstall(this, data.getData());
+            main.postDelayed(this::render, 100);
+            return;
+        }
         if (request == 42 && result == RESULT_OK && data != null && data.getData() != null
                 && !DownloadService.running() && !Kernel.hasFirmware(this)
                 && !FirmwareDownload.downloaded(this) && FirmwareDownload.have(this) == 0
@@ -913,6 +1009,20 @@ public final class SetupActivity extends Activity {
 
     private void updateProgress() {
         if (progress == null) return;
+        if (Device.current(this).linux()) {
+            LinuxInstaller.Status ls = LinuxInstaller.status;
+            if (ls.total > 0) {
+                progress.setIndeterminate(false);
+                progress.setProgress((int) (ls.done * 1000 / ls.total));
+                progressText.setText(getString(R.string.firmware_progress, Setup.bytes(ls.done), Setup.bytes(ls.total)));
+            } else {
+                progress.setIndeterminate(true);
+                progressText.setText(ls.phase.name());
+            }
+            progressDetail.setText(ls.detail);
+            progressDetail.setTextColor(ls.phase == LinuxInstaller.Phase.FAILED ? RED : GREY);
+            return;
+        }
         if (DownloadService.installing() || FirmwareDownload.downloaded(this) || DownloadService.localRunning()) {
             FirmwareInstall.Status i = FirmwareInstall.status;
             boolean on = DownloadService.installing();
@@ -951,7 +1061,23 @@ public final class SetupActivity extends Activity {
 
     private void firstBoot() {
         title.setText(words(getText(R.string.first_boot_title)));
-        boolean mac = Device.current(this) == Device.MAC;
+        Device cur = Device.current(this);
+        if (cur.linux()) {
+            LinuxDesktop.Environment env = LinuxDesktop.environment(this);
+            text(body, android.text.Html.fromHtml(getString(R.string.linux_first_boot_body, env.label),
+                    android.text.Html.FROM_HTML_MODE_COMPACT), 16, WHITE);
+            boolean ready = Kernel.hasFirmware(this);
+            if (!ready) text(body, getString(R.string.first_boot_no_firmware), 15, RED);
+            next.setText(R.string.linux_start_btn);
+            next.setEnabled(ready);
+            next.setOnClickListener(v -> {
+                Setup.markDone(this);
+                startActivity(new Intent(this, MainActivity.class));
+                finish();
+            });
+            return;
+        }
+        boolean mac = cur == Device.MAC;
         text(body, getText(mac ? R.string.first_boot_body_mac : R.string.first_boot_body), 16, WHITE);
         boolean firmware = Kernel.hasFirmware(this);
         if (!firmware) text(body, getString(R.string.first_boot_no_firmware), 15, RED);

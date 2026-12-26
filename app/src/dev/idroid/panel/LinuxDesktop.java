@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package dev.idroid.panel;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/**
+ * Supported Arch Linux ARM desktop environments and runtime display preferences.
+ * Stored under shared preferences "linux" so settings survive rootfs reinstalls.
+ */
+final class LinuxDesktop {
+    private static final String PREFS = "linux";
+    private static final String KEY_DE = "desktop_env";
+    private static final String KEY_RES = "resolution";
+    private static final String KEY_GPU = "vulkan_zink";
+
+    enum Environment {
+        XFCE("xfce", "Xfce 4", "Lightweight X11 desktop (recommended for phones)",
+                "xorg-server-xvfb xorg-xauth xfce4 xfce4-goodies xterm dbus mesa libxtst ttf-dejavu sudo",
+                "exec dbus-run-session startxfce4", false),
+        KDE("kde", "KDE Plasma", "Full-featured X11 desktop environment",
+                "xorg-server-xvfb xorg-xauth plasma-desktop konsole dolphin dbus mesa libxtst ttf-dejavu sudo",
+                "exec dbus-run-session startplasma-x11", false),
+        SWAY("sway", "Sway", "Tiling Wayland compositor (nested in Xvfb)",
+                "xorg-server-xvfb xorg-xauth sway foot wofi polkit dbus mesa libxtst ttf-dejavu sudo",
+                "export WLR_BACKENDS=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexec dbus-run-session sway", true),
+        HYPRLAND("hyprland", "Hyprland", "Dynamic tiling Wayland compositor (nested in Xvfb)",
+                "xorg-server-xvfb xorg-xauth hyprland foot wofi polkit dbus mesa libxtst ttf-dejavu sudo",
+                "export WLR_BACKENDS=x11\nexport AQ_BACKEND=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexport AQ_NO_HARDWARE_CURSORS=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\nexec dbus-run-session Hyprland", true);
+
+        final String id;
+        final String label;
+        final String description;
+        final String packages;
+        final String sessionCommand;
+        final boolean wayland;
+
+        Environment(String id, String label, String description,
+                    String packages, String sessionCommand, boolean wayland) {
+            this.id = id;
+            this.label = label;
+            this.description = description;
+            this.packages = packages;
+            this.sessionCommand = sessionCommand;
+            this.wayland = wayland;
+        }
+
+        static Environment fromId(String id) {
+            if (id != null) {
+                for (Environment e : values()) {
+                    if (e.id.equals(id)) return e;
+                }
+            }
+            return XFCE;
+        }
+    }
+
+    enum Resolution {
+        HD("1280x720", 1280, 720, "1280×720 (HD, fast)"),
+        HD_PLUS("1600x900", 1600, 900, "1600×900 (Balanced)"),
+        FHD("1920x1080", 1920, 1080, "1920×1080 (Full HD)");
+
+        final String id;
+        final int width;
+        final int height;
+        final String label;
+
+        Resolution(String id, int width, int height, String label) {
+            this.id = id;
+            this.width = width;
+            this.height = height;
+            this.label = label;
+        }
+
+        static Resolution fromId(String id) {
+            if (id != null) {
+                for (Resolution r : values()) {
+                    if (r.id.equals(id)) return r;
+                }
+            }
+            return HD;
+        }
+    }
+
+    private LinuxDesktop() { }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    static Environment environment(Context c) {
+        return Environment.fromId(prefs(c).getString(KEY_DE, Environment.XFCE.id));
+    }
+
+    static void setEnvironment(Context c, Environment env) {
+        prefs(c).edit().putString(KEY_DE, env.id).apply();
+    }
+
+    static Resolution resolution(Context c) {
+        return Resolution.fromId(prefs(c).getString(KEY_RES, Resolution.HD.id));
+    }
+
+    static void setResolution(Context c, Resolution res) {
+        prefs(c).edit().putString(KEY_RES, res.id).apply();
+    }
+
+    static boolean useVulkanZink(Context c) {
+        return prefs(c).getBoolean(KEY_GPU, false);
+    }
+
+    static void setVulkanZink(Context c, boolean enabled) {
+        prefs(c).edit().putBoolean(KEY_GPU, enabled).apply();
+    }
+}

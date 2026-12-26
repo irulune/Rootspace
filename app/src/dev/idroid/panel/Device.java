@@ -98,7 +98,18 @@ enum Device {
             new String[] {"e5684ea174d0f327dbd3b8ecb297520eb0aa24f6d6d0a79facce1273800e80b3.aea"},
             new long[] {4966055936L},
             new long[] {11_990_000_000L, 0L, 10_000_000L, 10_000_000L, 300_000_000L},
-            26_000_000_000L, 16f / 9f, 3840);
+            26_000_000_000L, 16f / 9f, 3840),
+    /**
+     * Arch Linux ARM (aarch64) rootfs running natively via PRoot + shared-memory PanelLink bridge.
+     * Supports Xfce 4, KDE Plasma, and Sway desktop environments installed on first boot via pacman.
+     */
+    LINUX_ARCH("ArchLinuxARM", "Arch Linux ARM", "Linux", "Arch Linux", "rolling", "aarch64", "linux/arch",
+            "https://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
+            680_000_000L,
+            new String[] {"ArchLinuxARM-aarch64-latest.tar.gz"},
+            new long[] {680_000_000L},
+            new long[] {680_000_000L, 0L, 0L, 0L, 0L},
+            6_000_000_000L, 16f / 9f, 1280);
 
     /** The model, as fwprep's `-device` takes it, and what the guide calls the device and its system. */
     final String model, name, kind, system, version, build;
@@ -170,6 +181,11 @@ enum Device {
         return ios() || this == MAC;
     }
 
+    /** Whether the device runs a native Linux rootfs (Arch Linux ARM) instead of an Apple OS. */
+    boolean linux() {
+        return this == LINUX_ARCH;
+    }
+
     /** Whether the firmware is an OTA update, the one member being all of it, and not an IPSW. */
     boolean ota() {
         return this == TV;
@@ -197,15 +213,17 @@ enum Device {
 
     /**
      * The devices in the order the guide and Settings list them: the phone, then the others
-     * from the nearest to it to the furthest.
+     * from the nearest to it to the furthest, plus native Arch Linux ARM.
      */
     static Device[] listed() {
-        return new Device[] {PHONE, PAD, MAC, WATCH, TV, HOMEVIEW};
+        return new Device[] {PHONE, PAD, MAC, WATCH, TV, HOMEVIEW, LINUX_ARCH};
     }
 
-    /** Whether this device's firmware is installed (Kernel.hasFirmware, for any device; makes no directory). */
+    /** Whether this device's firmware (or Linux rootfs) is installed. */
     boolean installed(Context c) {
         File home = subdirectory == null ? c.getFilesDir() : new File(c.getFilesDir(), subdirectory);
+        if (linux()) return new File(home, LinuxInstaller.MARKER).exists()
+                && new File(home, "root/usr/bin/pacman").exists();
         return new File(home, "root/sbin/launchd").exists();
     }
 

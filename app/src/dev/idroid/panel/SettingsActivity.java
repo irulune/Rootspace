@@ -1467,7 +1467,54 @@ public final class SettingsActivity extends Activity {
             String detail = d.system + " " + d.version + (now ? " · " + getString(R.string.settings_device_current) : "");
             row(g, d.name, detail, v -> { if (!now) switchTo(d); });
         }
-        if ((current == Device.PHONE && current.installed(this)) || current == Device.WATCH) g = group(null);
+        if ((current == Device.PHONE && current.installed(this)) || current == Device.WATCH || current.linux()) g = group(null);
+        if (current.linux()) {
+            LinuxDesktop.Environment env = LinuxDesktop.environment(this);
+            row(g, getString(R.string.linux_de_title), env.label + " · " + env.description, v -> {
+                LinuxDesktop.Environment[] envs = LinuxDesktop.Environment.values();
+                String[] labels = new String[envs.length];
+                int checked = 0;
+                for (int i = 0; i < envs.length; i++) {
+                    labels[i] = envs[i].label + " — " + envs[i].description;
+                    if (envs[i] == env) checked = i;
+                }
+                Dialogs.builder(this)
+                        .setTitle(R.string.linux_de_title)
+                        .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                            LinuxDesktop.setEnvironment(this, envs[which]);
+                            dialog.dismiss();
+                            render();
+                        })
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show();
+            });
+            LinuxDesktop.Resolution res = LinuxDesktop.resolution(this);
+            row(g, getString(R.string.linux_res_title), res.label, v -> {
+                LinuxDesktop.Resolution[] all = LinuxDesktop.Resolution.values();
+                String[] labels = new String[all.length];
+                int checked = 0;
+                for (int i = 0; i < all.length; i++) {
+                    labels[i] = all[i].label;
+                    if (all[i] == res) checked = i;
+                }
+                Dialogs.builder(this)
+                        .setTitle(R.string.linux_res_title)
+                        .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                            LinuxDesktop.setResolution(this, all[which]);
+                            dialog.dismiss();
+                            render();
+                        })
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show();
+            });
+            boolean zink = LinuxDesktop.useVulkanZink(this);
+            ui.switchRow(g, getString(R.string.linux_gpu_zink),
+                    getString(zink ? R.string.linux_gpu_zink_on : R.string.linux_gpu_zink_off), zink,
+                    (button, checked) -> {
+                        LinuxDesktop.setVulkanZink(this, checked);
+                        button.post(this::render);
+                    });
+        }
         if (current == Device.PHONE && current.installed(this))
             row(g, getString(R.string.safe_start), getString(R.string.safe_detail), v -> safeStart());
         if (current == Device.WATCH) {
