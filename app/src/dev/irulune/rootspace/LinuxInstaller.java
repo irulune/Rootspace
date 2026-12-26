@@ -653,6 +653,8 @@ final class LinuxInstaller {
                 + "<property name=\"use_compositing\" type=\"bool\" value=\"false\"/></property></channel>' > \"$_XF/xfwm4.xml\"\n"
                 + "fi\n"
                 // No system bus or power hardware here: skip autostarts that cannot work.
+                // The app's setting decides the screen size: a saved Xfce mode (1280x1024) would shrink it.
+                + "rm -f /root/.config/xfce4/xfconf/xfce-perchannel-xml/displays.xml\n"
                 + "mkdir -p /root/.config/autostart\n"
                 + "for _A in xfce4-screensaver xfce4-power-manager polkit-gnome-authentication-agent-1; do\n"
                 + "  [ -f \"/root/.config/autostart/$_A.desktop\" ] || printf '[Desktop Entry]\\nHidden=true\\n' > \"/root/.config/autostart/$_A.desktop\"\n"
