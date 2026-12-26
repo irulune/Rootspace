@@ -47,6 +47,11 @@ at once (`unsupported Xvfb XWD 0x0 bpp=0`), so what reached the screen is unclea
 
 Seen on device: the desktop now appears, but at Native it filled only 1280x1024 of 2560x1600.
 `displays.xml` is now removed at each start (not yet confirmed).
+Checked 2026-12-27 on Debian 13 (Xvfb 21.1, xfce4-settings 4.20, not on device): Xvfb at
+2560x1600 offers only that mode, and a saved 1280x1024 `displays.xml` did not shrink it. So that
+removal is probably not the fix. In the next device ZIP, read `run/session.log` for
+`[3/3] Starting Xvfb WxH` and `mirroring Xvfb AxB -> CxD`: if A x B is not W x H, look at how
+Xvfb starts; if all match the screen, look inside the X session (panel and desktop geometry).
 
 Next:
 1. Bridge now waits for the XWD header. Confirm the fix on device; get a stopwatch time at 1280x720 and the ZIP.
