@@ -3,6 +3,16 @@
 Read this before reporting. Please don't open a new issue for what is listed here; if you have
 something new about one, add it with your logs to the issue named.
 
+## Arch Linux ARM desktops
+
+**Xfce 4** is being tested right now.
+
+**Hyprland is completely broken** (not fixed yet). The backend of Hyprland 0.57+ (Aquamarine) requires
+`zwp_linux_dmabuf_v1` backed by a real Linux DRM device (`/dev/dri/renderD*` or `/dev/dri/card*`), and
+the app sandbox exposes none. See the protocol check in
+[`aquamarine/src/backend/Wayland.cpp`](https://github.com/hyprwm/aquamarine/blob/main/src/backend/Wayland.cpp#L147).
+Use Xfce 4, KDE Plasma or Sway instead.
+
 ## Bluetooth stays off in macOS
 
 iDroid does not start its Bluetooth bridge for macOS. Granting Nearby devices access on
