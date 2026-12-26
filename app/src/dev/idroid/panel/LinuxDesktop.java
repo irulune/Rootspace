@@ -27,7 +27,7 @@ final class LinuxDesktop {
                 "export WLR_BACKENDS=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\ndbus-run-session sway", true),
         HYPRLAND("hyprland", "Hyprland", "Dynamic tiling Wayland compositor (nested via cage in Xvfb)",
                 "xorg-server-xvfb xorg-xauth hyprland cage foot wofi polkit dbus mesa libxtst ttf-dejavu sudo",
-                "export WLR_BACKENDS=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\nexport AQ_NO_MODIFIERS=1\nexport LIBGL_ALWAYS_SOFTWARE=1\nif command -v cage >/dev/null 2>&1; then\n  dbus-run-session cage -d -- Hyprland\nelse\n  echo \"ERROR: cage missing (needed to nest Hyprland inside Xvfb).\"\n  exit 1\nfi", true);
+                "export WLR_BACKENDS=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\nexport AQ_NO_MODIFIERS=1\nexport LIBGL_ALWAYS_SOFTWARE=1\nexport XDG_SESSION_TYPE=wayland\nexport XDG_CURRENT_DESKTOP=Hyprland\nif command -v cage >/dev/null 2>&1; then\n  dbus-run-session cage -d -- Hyprland --i-am-really-stupid\nelse\n  echo \"ERROR: cage missing (needed to nest Hyprland inside Xvfb).\"\n  exit 1\nfi", true);
 
         final String id;
         final String label;
