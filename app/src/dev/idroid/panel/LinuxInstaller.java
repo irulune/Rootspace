@@ -428,48 +428,126 @@ final class LinuxInstaller {
             tryChmod(guestBridge.getPath(), 0755);
         }
 
-        // Disable pacman 7+ Landlock/alpm sandbox checks that fail under unprivileged proot.
-        // Note: stock pacman.conf contains a commented "#DisableSandbox" line, so a plain
-        // contains() check would skip enabling it!
+        // Patch pacman.conf for rootless proot + fast parallel downloads:
+        // - DisableSandbox (uncommenting stock #DisableSandbox)
+        // - Comment out DownloadUser = alpm
+        // - ParallelDownloads = 8
+        // - DisableDownloadTimeout (avoids aborting large packages on mobile networks)
         File pacmanConf = new File(etc, "pacman.conf");
         if (pacmanConf.exists()) {
             String conf = new String(Files.readAllBytes(pacmanConf.toPath()), StandardCharsets.UTF_8);
             String[] lines = conf.split("\n", -1);
-            StringBuilder out = new StringBuilder(conf.length() + 128);
-            for (String line : lines) {
+            StringBuilder out = new StringBuilder(conf.length() + 256);
+            for (int i = 0; i < lines.length; i++) {
+                String line = lines[i];
                 String trimmed = line.trim();
-                if (trimmed.matches("^#?\\s*DisableSandbox(Filesystem|Syscalls)?\\b.*")) {
+                if (trimmed.matches("^#?\\s*DisableSandbox(Filesystem|Syscalls)?\\b.*")
+                        || trimmed.matches("^#?\\s*ParallelDownloads\\b.*")
+                        || trimmed.matches("^#?\\s*DisableDownloadTimeout\\b.*")) {
                     continue;
                 }
                 if (trimmed.matches("^#?\\s*DownloadUser\\b.*")) {
                     out.append("# ").append(trimmed.replaceFirst("^#\\s*", "")).append('\n');
                     continue;
                 }
-                out.append(line).append('\n');
+                out.append(line);
+                if (i + 1 < lines.length) out.append('\n');
                 if (trimmed.equals("[options]")) {
                     out.append("DisableSandbox\n");
+                    out.append("ParallelDownloads = 8\n");
+                    out.append("DisableDownloadTimeout\n");
                 }
             }
             Files.write(pacmanConf.toPath(), out.toString().getBytes(StandardCharsets.UTF_8));
         }
 
-        // Prepend verified HTTPS mirrors so pacman works without HTTP/TLS cert errors.
-        File mirrorlist = new File(etc, "pacman.d/mirrorlist");
-        mirrorlist.getParentFile().mkdirs();
-        String httpsMirrors =
-                "# Added by iDroid-Linux (verified HTTPS mirrors)\n"
-                + "Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo\n"
-                + "Server = https://ca.us.mirror.archlinuxarm.org/$arch/$repo\n"
-                + "Server = https://de3.mirror.archlinuxarm.org/$arch/$repo\n";
-        String existingMirrors = mirrorlist.exists()
-                ? new String(Files.readAllBytes(mirrorlist.toPath()), StandardCharsets.UTF_8) : "";
-        if (!existingMirrors.contains("mi.us.mirror.archlinuxarm.org")) {
-            Files.write(mirrorlist.toPath(),
-                    (httpsMirrors + "\n" + existingMirrors).getBytes(StandardCharsets.UTF_8));
-        }
+        // Probe official Arch Linux ARM mirrors in parallel and rank by measured latency
+        // from this device so downloads always hit the fastest nearby mirror.
+        writeRankedMirrorlist(new File(etc, "pacman.d/mirrorlist"));
 
         writeSessionScript(new File(localBin, "idroid-linux-session"), env,
                 LinuxDesktop.resolution(c), LinuxDesktop.useVulkanZink(c));
+    }
+
+    private static final String[] PROBE_MIRRORS = {
+            "https://mi.us.mirror.archlinuxarm.org",
+            "https://ca.us.mirror.archlinuxarm.org",
+            "https://de3.mirror.archlinuxarm.org",
+            "http://tw.mirror.archlinuxarm.org",
+            "http://tw2.mirror.archlinuxarm.org",
+            "http://hu.mirror.archlinuxarm.org",
+            "http://dk.mirror.archlinuxarm.org",
+            "http://de4.mirror.archlinuxarm.org",
+            "http://de.mirror.archlinuxarm.org",
+            "http://fr.mirror.archlinuxarm.org",
+            "http://gr.mirror.archlinuxarm.org",
+            "http://va.us.mirror.archlinuxarm.org",
+            "http://fl.us.mirror.archlinuxarm.org",
+            "http://mirror.archlinuxarm.org",
+    };
+
+    private static void writeRankedMirrorlist(File mirrorlist) throws IOException {
+        mirrorlist.getParentFile().mkdirs();
+        final java.util.List<String> ranked = new java.util.ArrayList<>();
+        try {
+            java.util.List<java.util.concurrent.Future<Object[]>> futures = new java.util.ArrayList<>();
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+            try {
+                for (final String base : PROBE_MIRRORS) {
+                    futures.add(pool.submit(() -> {
+                        HttpURLConnection conn = null;
+                        try {
+                            long t0 = System.nanoTime();
+                            conn = (HttpURLConnection) new URL(base + "/aarch64/core/core.db").openConnection();
+                            conn.setRequestMethod("HEAD");
+                            conn.setInstanceFollowRedirects(true);
+                            conn.setConnectTimeout(2000);
+                            conn.setReadTimeout(2000);
+                            conn.setRequestProperty("User-Agent", "iDroid-Linux/1.0");
+                            int code = conn.getResponseCode();
+                            long ms = (System.nanoTime() - t0) / 1_000_000L;
+                            if (code == 200) return new Object[] { base, ms };
+                        } catch (Exception ignored) {
+                        } finally {
+                            if (conn != null) conn.disconnect();
+                        }
+                        return null;
+                    }));
+                }
+                java.util.List<Object[]> ok = new java.util.ArrayList<>();
+                for (java.util.concurrent.Future<Object[]> f : futures) {
+                    try {
+                        Object[] r = f.get(3000, java.util.concurrent.TimeUnit.MILLISECONDS);
+                        if (r != null) ok.add(r);
+                    } catch (Exception ignored) { }
+                }
+                java.util.Collections.sort(ok, (a, b) -> Long.compare((Long) a[1], (Long) b[1]));
+                for (int i = 0; i < ok.size() && i < 6; i++) {
+                    String base = (String) ok.get(i)[0];
+                    long ms = (Long) ok.get(i)[1];
+                    Log.i(TAG, "Mirror #" + (i + 1) + ": " + base + " (" + ms + " ms)");
+                    ranked.add("# " + ms + " ms\nServer = " + base + "/$arch/$repo");
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Mirror ranking skipped, using fallback list", t);
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("# Ranked by iDroid-Linux (fastest nearby Arch Linux ARM mirrors)\n");
+        if (ranked.isEmpty()) {
+            sb.append("Server = https://de3.mirror.archlinuxarm.org/$arch/$repo\n");
+            sb.append("Server = https://ca.us.mirror.archlinuxarm.org/$arch/$repo\n");
+            sb.append("Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo\n");
+            sb.append("Server = http://mirror.archlinuxarm.org/$arch/$repo\n");
+        } else {
+            for (String line : ranked) sb.append(line).append('\n');
+            // Keep GeoIP redirector last as fallback.
+            sb.append("Server = http://mirror.archlinuxarm.org/$arch/$repo\n");
+        }
+        Files.write(mirrorlist.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     static void writeSessionScript(File script, LinuxDesktop.Environment env,
@@ -532,6 +610,7 @@ final class LinuxInstaller {
                 + "fi\n"
                 + "\n"
                 + "echo \"=== iDroid-Linux: Arch Linux ARM (" + env.label + ") ===\"\n"
+                + "echo \"Top mirror: $(grep -m1 '^Server' /etc/pacman.d/mirrorlist 2>/dev/null || echo default)\"\n"
                 + "if [ ! -f /var/lib/idroid/.keys_ready ]; then\n"
                 + "  echo \"[1/3] Initializing pacman keyring...\"\n"
                 + "  mkdir -p /var/lib/idroid\n"
@@ -542,8 +621,9 @@ final class LinuxInstaller {
                 + "\n"
                 + "DE_MARKER=\"/var/lib/idroid/.de_" + env.id + "_ready\"\n"
                 + "if [ ! -f \"$DE_MARKER\" ]; then\n"
-                + "  echo \"[2/3] Installing " + env.label + " packages (first boot only)...\"\n"
-                + "  pacman -Sy --noconfirm --needed " + env.packages + " && touch \"$DE_MARKER\"\n"
+                + "  echo \"[2/3] Refreshing databases and installing " + env.label + " (parallel=8)...\"\n"
+                + "  rm -f /var/lib/pacman/sync/*.db\n"
+                + "  pacman -Syy --noconfirm --needed " + env.packages + " && touch \"$DE_MARKER\"\n"
                 + "fi\n"
                 + "\n"
                 + "if ! command -v Xvfb >/dev/null 2>&1; then\n"
