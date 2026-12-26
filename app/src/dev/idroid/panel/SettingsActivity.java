@@ -1472,17 +1472,14 @@ public final class SettingsActivity extends Activity {
             LinuxDesktop.Environment env = LinuxDesktop.environment(this);
             row(g, getString(R.string.linux_de_title), env.label + " · " + env.description, v -> {
                 LinuxDesktop.Environment[] envs = LinuxDesktop.Environment.values();
-                String[] labels = new String[envs.length];
-                int checked = 0;
+                CharSequence[] labels = new CharSequence[envs.length];
                 for (int i = 0; i < envs.length; i++) {
-                    labels[i] = envs[i].label + " — " + envs[i].description;
-                    if (envs[i] == env) checked = i;
+                    labels[i] = (envs[i] == env ? "✓ " : "") + envs[i].label + " — " + envs[i].description;
                 }
                 Dialogs.builder(this)
                         .setTitle(R.string.linux_de_title)
-                        .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                        .setItems(labels, (dialog, which) -> {
                             LinuxDesktop.setEnvironment(this, envs[which]);
-                            dialog.dismiss();
                             render();
                         })
                         .setNegativeButton(android.R.string.cancel, null)
@@ -1491,17 +1488,14 @@ public final class SettingsActivity extends Activity {
             LinuxDesktop.Resolution res = LinuxDesktop.resolution(this);
             row(g, getString(R.string.linux_res_title), res.label, v -> {
                 LinuxDesktop.Resolution[] all = LinuxDesktop.Resolution.values();
-                String[] labels = new String[all.length];
-                int checked = 0;
+                CharSequence[] labels = new CharSequence[all.length];
                 for (int i = 0; i < all.length; i++) {
-                    labels[i] = all[i].label;
-                    if (all[i] == res) checked = i;
+                    labels[i] = (all[i] == res ? "✓ " : "") + all[i].label;
                 }
                 Dialogs.builder(this)
                         .setTitle(R.string.linux_res_title)
-                        .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                        .setItems(labels, (dialog, which) -> {
                             LinuxDesktop.setResolution(this, all[which]);
-                            dialog.dismiss();
                             render();
                         })
                         .setNegativeButton(android.R.string.cancel, null)
