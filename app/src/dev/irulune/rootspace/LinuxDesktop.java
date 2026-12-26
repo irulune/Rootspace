@@ -59,11 +59,13 @@ final class LinuxDesktop {
     enum Resolution {
         HD("1280x720", 1280, 720, "1280×720 (HD, fast)"),
         HD_PLUS("1600x900", 1600, 900, "1600×900 (Balanced)"),
-        FHD("1920x1080", 1920, 1080, "1920×1080 (Full HD)");
+        FHD("1920x1080", 1920, 1080, "1920×1080 (Full HD)"),
+        /** The screen's own size, filled in by resolution(). */
+        NATIVE("native", 1280, 720, "Native (screen resolution, slower)");
 
         final String id;
-        final int width;
-        final int height;
+        int width;
+        int height;
         final String label;
 
         Resolution(String id, int width, int height, String label) {
@@ -98,7 +100,17 @@ final class LinuxDesktop {
     }
 
     static Resolution resolution(Context c) {
-        return Resolution.fromId(prefs(c).getString(KEY_RES, Resolution.HD.id));
+        Resolution res = Resolution.fromId(prefs(c).getString(KEY_RES, Resolution.HD.id));
+        if (res == Resolution.NATIVE) {
+            android.view.Display.Mode mode = c.getSystemService(android.hardware.display.DisplayManager.class)
+                    .getDisplay(android.view.Display.DEFAULT_DISPLAY).getMode();
+            int w = mode.getPhysicalWidth();
+            int h = mode.getPhysicalHeight();
+            // Landscape, even, and within the framebuffer's 4096 limit (rootspace_linux_proto.h).
+            res.width = Math.min(Math.max(w, h), 4096) & ~1;
+            res.height = Math.min(Math.min(w, h), 4096) & ~1;
+        }
+        return res;
     }
 
     static void setResolution(Context c, Resolution res) {
