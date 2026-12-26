@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package dev.idroid.panel;
+package dev.irulune.rootspace;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -44,7 +44,7 @@ public class LogcatCoverageTest {
             if (!Arrays.equals(entry(in, "logcat.txt"), Arrays.copyOfRange(raw, omitted, raw.length)))
                 throw new AssertionError("raw tail changed");
             String info = new String(entry(in, "logcat-coverage.txt"), StandardCharsets.UTF_8);
-            if (!info.contains("Bytes omitted by iDroid: " + omitted + "\n")
+            if (!info.contains("Bytes omitted by Rootspace: " + omitted + "\n")
                     || !info.contains("Read completed: " + !fail + "\n")
                     || !info.contains("local): " + range + "\n")) throw new AssertionError(info);
             if (entry(in, "after")[0] != 2 || in.getNextEntry() != null) throw new AssertionError();

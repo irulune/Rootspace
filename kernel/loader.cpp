@@ -39,7 +39,7 @@
 #include "trap.h"
 #include "vm.h"
 
-namespace idroid::loader {
+namespace rootspace::loader {
 
 SharedCache g_cache;
 uint32_t g_platform = 2;  // PLATFORM_IOS by default; updated from LC_BUILD_VERSION
@@ -308,8 +308,8 @@ void restore_metal_compositor() {
 // before fwprep kept it) stays as it is, drawn on the CPU. Where the window server is kept
 // from the GPU (--gpu-not backboardd: a GPU that draws for the apps alone), the words are
 // those of fwprep's second file, which has all but the window server's (appsRestoreFile).
-// With software compositing, idroid-cpu supplies this cache's fallbacks;
-// for a phone process without Metal, idroid-cpu-apps supplies app fallbacks. idroid-always is
+// With software compositing, rootspace-cpu supplies this cache's fallbacks;
+// for a phone process without Metal, rootspace-cpu-apps supplies app fallbacks. rootspace-always is
 // for what a system needs with a GPU too (HEVC has no encoder: a wallpaper is saved as PNG).
 // Their terminators keep a short read from installing a partial overlay.
 void apply_cache_words(const char* host_dir, const char* file) {
@@ -324,8 +324,8 @@ void apply_cache_words(const char* host_dir, const char* file) {
   ssize_t n = read(fd, text, sizeof text - 1);
   close(fd);
   if (n < 38 || n == sizeof(text) - 1 || memchr(text, 0, n)) return;
-  if (strcmp(file, "idroid-cpu") == 0 || strcmp(file, "idroid-cpu-apps") == 0 ||
-      strcmp(file, "idroid-always") == 0) {
+  if (strcmp(file, "rootspace-cpu") == 0 || strcmp(file, "rootspace-cpu-apps") == 0 ||
+      strcmp(file, "rootspace-always") == 0) {
     if (memcmp(text + n - 4, "end\n", 4) != 0) return;
     n -= 4;
   }
@@ -476,7 +476,7 @@ uint64_t alloc_trampoline_near(uint64_t lo, uint64_t hi, uint64_t len, uint64_t 
 // Builds a userspace fast-svc trampoline page at `tramp` (size `tramp_len`) for `sites`.
 // Layout:
 //   +0x00..+0x17: shared 6-insn dispatcher (saves x15, loads pc_table[i] into fast_uc.pc, br host)
-//   +0x18..+0x1F: .quad &idroid_fast_svc_entry
+//   +0x18..+0x1F: .quad &rootspace_fast_svc_entry
 //   +0x20..      : N * 16-byte per-site thunks (mrs x17,tpidr_el0; str x16,[x17,#72]; movz x16,#i; b +0)
 //   +pc_table_off: N * 8-byte return PCs (sites[i] + 4)
 bool emit_svc_trampoline(uint64_t tramp, uint64_t tramp_len, const std::vector<uint64_t>& sites) {
@@ -502,7 +502,7 @@ bool emit_svc_trampoline(uint64_t tramp, uint64_t tramp_len, const std::vector<u
   w[3] = 0xF9000000u | ((kOffFastPc / 8) << 10) | (17u << 5) | 16u;  // str x16, [x17, #TH_FAST_PC]
   w[4] = 0x58000000u | (2u << 5) | 16u;  // ldr x16, [pc, #8] (+0x18)
   w[5] = 0xD61F0200u;  // br x16
-  uint64_t host_entry = reinterpret_cast<uint64_t>(&idroid_fast_svc_entry);
+  uint64_t host_entry = reinterpret_cast<uint64_t>(&rootspace_fast_svc_entry);
   memcpy(reinterpret_cast<void*>(tramp + 0x18), &host_entry, 8);
 
   for (size_t i = 0; i < sites.size(); ++i) {
@@ -624,7 +624,7 @@ bool emit_host_reads(TSDSites& sites, uint32_t off) {
 bool read_tsd_index(int dir, int map, TSDSites& sites) {
   const vm::Range r = g_exec_maps[map];
   char name[40];
-  snprintf(name, sizeof name, "idroid-tsd-%llx", (unsigned long long)r.lo);
+  snprintf(name, sizeof name, "rootspace-tsd-%llx", (unsigned long long)r.lo);
   int fd = openat(dir, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
   if (fd < 0) return false;
   struct stat st;
@@ -1060,15 +1060,15 @@ void map_shared_cache(const char* guest_dir) {
     // looks before it writes). macOS has no CPU-only QuartzCore patches to undo.
     if (identity::ios()) restore_metal_compositor();
     else if (!identity::mac())
-      apply_cache_words(host, gpu::kept_from("backboardd") ? "idroid-restore-apps" : "idroid-restore");
+      apply_cache_words(host, gpu::kept_from("backboardd") ? "rootspace-restore-apps" : "rootspace-restore");
   }
   // Even GPU-backed extensions send their snapshots to the CPU window server.
   if (identity::ios() && (!gpu::present() || gpu::kept_from("backboardd"))) {
-    apply_cache_words(host, "idroid-cpu");
+    apply_cache_words(host, "rootspace-cpu");
   }
-  if (identity::ios()) apply_cache_words(host, "idroid-always");
+  if (identity::ios()) apply_cache_words(host, "rootspace-always");
   g_cache_cpu_apps = needs_cpu_apps();
-  if (g_cache_cpu_apps) apply_cache_words(host, "idroid-cpu-apps");
+  if (g_cache_cpu_apps) apply_cache_words(host, "rootspace-cpu-apps");
   if (identity::phone()) set_counter_rate();
   std::vector<vm::Range> tsd_text;
   std::vector<TSDSites> cpu_reads;
@@ -1076,7 +1076,7 @@ void map_shared_cache(const char* guest_dir) {
   make_dynamic_region(guest_dir);
   {
     char soft_stamp[path::kMax];
-    if (path::resolve("/System/Library/Caches/idroid/soft-pacga.version", true, soft_stamp) == 0 &&
+    if (path::resolve("/System/Library/Caches/rootspace/soft-pacga.version", true, soft_stamp) == 0 &&
         access(soft_stamp, R_OK) == 0) {
       isa_compat::set_soft_pacga(true);
     }
@@ -1725,4 +1725,4 @@ uint64_t build_stack(const Image& exe, const char* guest_path, int argc, const c
   return sp;
 }
 
-}  // namespace idroid::loader
+}  // namespace rootspace::loader

@@ -13,7 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define CAMERA_ZOOM_DEVICE "/dev/idroid-camera-zoom"
+#define CAMERA_ZOOM_DEVICE "/dev/irulune/rootspace-camera-zoom"
 
 // fwprep publishes separate Camera2 streams. A physical wide stream already
 // starts at 1x, even when a separate ultra wide stream is available.
@@ -21,7 +21,7 @@ static BOOL separateWideStream(NSArray *devices) {
   BOOL wide = NO;
   for (NSDictionary *device in devices) {
     if ([device[@"uniqueName"] isEqual:@"Back Dual Wide Camera"]) return NO;
-    if ([device[@"uniqueName"] isEqual:@"Back Camera"] && [device[@"iDroidStream"] isEqual:@5])
+    if ([device[@"uniqueName"] isEqual:@"Back Camera"] && [device[@"RootspaceStream"] isEqual:@5])
       wide = YES;
   }
   return wide;
@@ -132,7 +132,7 @@ static int activeRampTailRetries = 0;
 static dispatch_queue_t getRampQueue(void) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    rampQueue = dispatch_queue_create("dev.idroid.camera.ramp", DISPATCH_QUEUE_SERIAL);
+    rampQueue = dispatch_queue_create("dev.irulune.rootspace.camera.ramp", DISPATCH_QUEUE_SERIAL);
   });
   return rampQueue;
 }
@@ -644,7 +644,7 @@ static void hookedCancelVideoZoomRamp(id self, SEL cmd) {
 }
 
 // Forward rear camera zoom changes in Camera.app to Android's Camera2 CONTROL_ZOOM_RATIO
-// via /dev/idroid-camera-zoom so multi-lens devices switch physical sensors optically
+// via /dev/irulune/rootspace-camera-zoom so multi-lens devices switch physical sensors optically
 // instead of digitally cropping the 1x wide stream inside iOS.
 static void installHardwareZoomForwarding(void) {
   if (hooksInstalled) return;

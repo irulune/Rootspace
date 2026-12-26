@@ -23,7 +23,7 @@ static BOOL transfer(int fd, void *buffer, size_t size, BOOL sending) {
 NSDictionary *folderRequest(NSString *op, NSArray *path, NSURL *target, NSProgress *progress, NSError **error) {
   NSError *__autoreleasing ignored = nil;
   if (!error) error = &ignored;
-  int fd = open("/dev/idroid-folder", O_RDWR | O_CLOEXEC);
+  int fd = open("/dev/irulune/rootspace-folder", O_RDWR | O_CLOEXEC);
   NSDictionary *reply = nil;
   int output = -1;
   @try {

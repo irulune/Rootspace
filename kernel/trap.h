@@ -14,11 +14,11 @@
 
 #include "fsevents.h"
 
-namespace idroid {
+namespace rootspace {
 struct ThreadHost;
 }
 
-namespace idroid::trap {
+namespace rootspace::trap {
 
 struct Ctx {
   ucontext_t* uc;
@@ -269,4 +269,4 @@ Sys fsetattrlist_fd(int fd, uint64_t alist, uint64_t buf, size_t size, uint64_t 
 const char* bsd_name(int num);
 const char* mach_name(int num);
 
-}  // namespace idroid::trap
+}  // namespace rootspace::trap

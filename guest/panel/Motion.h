@@ -25,5 +25,5 @@ static inline double motionTime(const MotionSample *s, int type, double uptime) 
 }
 static inline bool readMotion(MotionSample *s) {
   size_t size = sizeof *s;
-  return !sysctlbyname("net.idroid.motion", s, &size, NULL, 0) && size == sizeof *s;
+  return !sysctlbyname("net.rootspace.motion", s, &size, NULL, 0) && size == sizeof *s;
 }

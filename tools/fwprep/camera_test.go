@@ -109,7 +109,7 @@ func TestCameraInstallAndUpgrade(t *testing.T) {
 	if !bytes.Equal(chosen, read(pref)) {
 		t.Fatal("upgrade replaced user preferences")
 	}
-	if !bytes.Equal(original, read(profilePath+".idroid-original")) {
+	if !bytes.Equal(original, read(profilePath+".rootspace-original")) {
 		t.Fatal("upgrade replaced source profile")
 	}
 	if string(read(filepath.Join(root, "System/Library/MediaCapture/ISP.mediacapture"))) != "updated" {
@@ -178,7 +178,7 @@ func TestCameraUltraWide(t *testing.T) {
 	}
 	streams := map[string]uint64{}
 	for _, d := range got.AVCaptureDevices {
-		streams[d["uniqueName"].(string)] = d["iDroidStream"].(uint64)
+		streams[d["uniqueName"].(string)] = d["RootspaceStream"].(uint64)
 	}
 	if len(streams) != 3 || streams["Back Camera"] != 5 || streams["Back Ultra Wide Camera"] != 6 || streams["Front Camera"] != 7 {
 		t.Fatalf("streams = %v", streams)
@@ -292,7 +292,7 @@ func TestCameraPadProfile(t *testing.T) {
 		var found []string
 		for _, entry := range profile["AVCaptureDevices"].([]any) {
 			d := entry.(map[string]any)
-			found = append(found, fmt.Sprint(d["uniqueName"], "=", d["iDroidStream"]))
+			found = append(found, fmt.Sprint(d["uniqueName"], "=", d["RootspaceStream"]))
 		}
 		if got := strings.Join(found, ","); got != "Back Camera=5,Front Camera=7" {
 			t.Fatalf("boot %d: devices %s", boot, got)

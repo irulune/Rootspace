@@ -15,9 +15,9 @@
 
 namespace {
 
-using idroid::vm::kPage;
-using idroid::vm::private_file_tail;
-using idroid::vm::Range;
+using rootspace::vm::kPage;
+using rootspace::vm::private_file_tail;
+using rootspace::vm::Range;
 
 int failures = 0;
 
@@ -89,10 +89,10 @@ void test_live_private_mmap_tail() {
     return;
   }
 
-  char path[] = "/data/local/tmp/idroid-mmaptail.XXXXXX";
+  char path[] = "/data/local/tmp/rootspace-mmaptail.XXXXXX";
   int fd = mkstemp(path);
   if (fd < 0) {
-    char fallback[] = "/tmp/idroid-mmaptail.XXXXXX";
+    char fallback[] = "/tmp/rootspace-mmaptail.XXXXXX";
     fd = mkstemp(fallback);
     if (fd >= 0) unlink(fallback);
   } else {

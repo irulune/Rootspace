@@ -9,7 +9,7 @@ Mac. With RVG_COMMITTED_METALLIBS=1 a Mac takes the committed metallibs as a Lin
 checked against the digests of their sources, and watches nothing of Xcode's (whose paths are
 new on each CI runner and built the library again every run).
 
-iDroid: 6cbc991 (#101) 57ef88b (#329)
+Rootspace: 6cbc991 (#101) 57ef88b (#329)
 Upstream-Status: Pending
 Signed-off-by: suiyuan <69583108+FollowVocal@users.noreply.github.com>
 Signed-off-by: weishu <twsxtd@gmail.com>
@@ -27,7 +27,7 @@ index 9ab87cb7808f8da447651bceeb163ed8eb30c736..ef89f711f6b3f6b53620d04d5b44c741
      let dir = std::env::var_os("RVG_METALLIB_DIR");
 -    if !cfg!(target_os = "macos") {
 -        let dir = dir.map_or_else(|| manifest.join(COMMITTED), PathBuf::from);
-+    // iDroid: a Mac without Apple's Metal compiler takes the committed metallibs as any other host
++    // Rootspace: a Mac without Apple's Metal compiler takes the committed metallibs as any other host
 +    // does, whose record `copy_checked` holds to these sources, and `RVG_COMMITTED_METALLIBS` asks
 +    // for them by hand on a Mac that has one. An export is a build of Apple's compiler for the
 +    // record's sake, so neither answers it: the exporter would otherwise report success with

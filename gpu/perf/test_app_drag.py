@@ -10,7 +10,7 @@ SCRIPT = Path(__file__).with_name("app-drag.sh")
 
 
 class AppDragTest(unittest.TestCase):
-    def measure(self, after, before="", layer="iDroid panel#42"):
+    def measure(self, after, before="", layer="Rootspace panel#42"):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             # Run the device heredoc locally. The first swipe changes the snapshot.
@@ -20,7 +20,7 @@ class AppDragTest(unittest.TestCase):
                 "input": "touch dragged",
                 "dumpsys": """
 case "$1 $2" in
-    "window ") echo 'mCurrentFocus=dev.idroid.panel/.MainActivity';;
+    "window ") echo 'mCurrentFocus=dev.irulune.rootspace/.MainActivity';;
     "SurfaceFlinger --list") echo "$LAYER";;
     "SurfaceFlinger --latency")
         echo 10000000

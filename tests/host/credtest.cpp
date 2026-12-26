@@ -10,7 +10,7 @@
 
 #include "../../kernel/cred.h"
 
-using namespace idroid;
+using namespace rootspace;
 
 static int failures;
 

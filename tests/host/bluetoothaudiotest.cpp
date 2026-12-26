@@ -24,9 +24,9 @@
 #include "../../kernel/trap.h"
 #include "../../kernel/vm.h"
 
-namespace idroid {
+namespace rootspace {
 bool thread_ending() { return false; }
-extern "C" int idroid_guest_write(void* dst, const void* src, size_t n) {
+extern "C" int rootspace_guest_write(void* dst, const void* src, size_t n) {
   memcpy(dst, src, n);
   return 0;
 }
@@ -60,12 +60,12 @@ int map_anon(uint64_t* addr, uint64_t size, uint64_t, uint32_t, int prot) {
 }
 int deallocate(uint64_t addr, uint64_t size) { return munmap(reinterpret_cast<void*>(addr), size); }
 }
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
-using namespace idroid::gen;
-namespace audio = idroid::bluetooth::audio;
-namespace d = idroid::darwin;
+using namespace rootspace;
+using namespace rootspace::gen;
+namespace audio = rootspace::bluetooth::audio;
+namespace d = rootspace::darwin;
 using Id = std::array<uint8_t, 16>;
 constexpr const char* server = "/usr/sbin/bluetoothd";
 constexpr const char* client = "/usr/libexec/audiomxd";

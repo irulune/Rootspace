@@ -6,7 +6,7 @@
 #include <stdlib.h>
 static void *testSymbol(void *, const char *);
 #define dlsym testSymbol
-#define IDROID_FTVC_ENCODER
+#define ROOTSPACE_FTVC_ENCODER
 #import "../../guest/camera/encoder.m"
 #undef dlsym
 
@@ -77,7 +77,7 @@ static int accessChecks;
 static const char *testProgName(void) { return activeProg; }
 
 static int displayAccess(const char *path, int mode) {
-  assert(!strcmp(path, "/dev/idroid-carplay-encoder"));
+  assert(!strcmp(path, "/dev/irulune/rootspace-carplay-encoder"));
   assert(mode == (R_OK | W_OK));
   ++accessChecks;
   if (carPlayAllowed) return 0;
@@ -86,7 +86,7 @@ static int displayAccess(const char *path, int mode) {
 }
 
 static int displayDevice(const char *path, int flags) {
-  assert(!strcmp(path, "/dev/idroid-carplay-encoder"));
+  assert(!strcmp(path, "/dev/irulune/rootspace-carplay-encoder"));
   assert(flags == (O_RDWR | O_CLOEXEC));
   unsigned unused;
   return openStream(18, 16, &unused);
@@ -216,7 +216,7 @@ static void frame(CFTypeRef object, bool full, NSDictionary *options, bool sync)
 
 int main(void) {
   @autoreleasepool {
-    assert(idroidRegisterFtvcEncoder(NULL) == kVTParameterErr);
+    assert(rootspaceRegisterFtvcEncoder(NULL) == kVTParameterErr);
 #ifdef TEST_INTEGRATED_FTVC
     // Non-airplayd processes never register ftvc; avconferenced gets HEVC only.
     carPlayAllowed = true;
@@ -226,7 +226,7 @@ int main(void) {
     activeProg = "avconferenced";
     H264H7EncoderRegister();
     assert(hevcRegistrations == 1 && !registrations && !factory && !accessChecks);
-    // airplayd refused the device (/dev/idroid-carplay-encoder absent) registers nothing.
+    // airplayd refused the device (/dev/irulune/rootspace-carplay-encoder absent) registers nothing.
     carPlayAllowed = false;
     activeProg = "airplayd";
     H264H7EncoderRegister();
@@ -237,14 +237,14 @@ int main(void) {
     assert(hevcRegistrations == 1 && factory && registrations == 1 && accessChecks == 2);
     H264H7EncoderRegister();
     assert(hevcRegistrations == 1 && registrations == 1 && accessChecks == 3);
-    assert(!idroidRegisterCarPlayDisplay() && registrations == 1);
-    assert(!idroidRegisterFtvcEncoder(openCarPlayStream) && registrations == 1);
+    assert(!rootspaceRegisterCarPlayDisplay() && registrations == 1);
+    assert(!rootspaceRegisterFtvcEncoder(openCarPlayStream) && registrations == 1);
 #else
     assert(!factory && !registrations);
-    assert(!idroidRegisterFtvcEncoder(openStream));
-    assert(!idroidRegisterFtvcEncoder(openStream) && registrations == 1);
+    assert(!rootspaceRegisterFtvcEncoder(openStream));
+    assert(!rootspaceRegisterFtvcEncoder(openStream) && registrations == 1);
 #endif
-    assert(idroidRegisterFtvcEncoder(unavailable) == kVTParameterErr && registrations == 1);
+    assert(rootspaceRegisterFtvcEncoder(unavailable) == kVTParameterErr && registrations == 1);
     CFTypeRef object = NULL;
     assert(factory(kCMVideoCodecType_H264, NULL, &object) == kVTParameterErr && !object);
     assert(factory(kCMVideoCodecType_HEVC, NULL, &object) == kVTParameterErr && !object);

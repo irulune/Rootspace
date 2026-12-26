@@ -29,7 +29,7 @@ the libraries go into the released-library cache. `stop` ends it early, `progres
 it got, and a create that ended the process while being made is quarantined at the next start:
 its marker is written and cleared inside the admitted entry, so a clean exit never leaves one.
 
-Upstream-Status: Inappropriate [iDroid's app data directory and replay trigger]
+Upstream-Status: Inappropriate [Rootspace's app data directory and replay trigger]
 Signed-off-by: gru <109289031+sillygru@users.noreply.github.com>
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Signed-off-by: weishu <twsxtd@gmail.com>

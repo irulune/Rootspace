@@ -8,7 +8,7 @@
 #pragma once
 #include <cstdint>
 
-namespace idroid::cred {
+namespace rootspace::cred {
 
 // (uid_t)-1 and (gid_t)-1: this id of setreuid/setregid is not changed.
 inline constexpr uint32_t kNone = 0xffffffffu;
@@ -33,4 +33,4 @@ bool set_ids(Ids& ids, Which which, uint32_t a, uint32_t b, bool privileged);
 // real id stays. Bits not set leave the effective id unchanged, but saved still follows it.
 void exec_setid(Ids& ids, uint32_t file_id, bool setid_bit);
 
-}  // namespace idroid::cred
+}  // namespace rootspace::cred

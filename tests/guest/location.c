@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// net.idroid.location (kernel/sensors.h): the host's raw location fix is for the program
+// net.rootspace.location (kernel/sensors.h): the host's raw location fix is for the program
 // entitled to it (guest/location) and no other. Run unentitled, as `location`: a read by
 // name and by OID is refused (EPERM), and so is a write; then it starts `location-reader`
-// (this program, signed with dev.idroid.location.read by scripts/build-guest.sh), whose
+// (this program, signed with dev.irulune.rootspace.location.read by scripts/build-guest.sh), whose
 // reads get through: ENOENT before the host's first fix, else the 52-byte value.
 #include <errno.h>
 #include <spawn.h>
@@ -17,7 +17,7 @@
 
 extern char** environ;
 
-static const char kName[] = "net.idroid.location";
+static const char kName[] = "net.rootspace.location";
 
 static int fail(const char* what) {
   printf("location: %s (errno %d)\n", what, errno);

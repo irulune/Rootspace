@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Builds the Android app (app/) into build/apk/idroid.apk with the SDK's command line
+# Builds the Android app (app/) into build/apk/rootspace.apk with the SDK's command line
 # tools (no Gradle). The app carries ikernel (build/android/ikernel, scripts/build.sh) as
 # a native library: the one place in a package an app may execute a file from.
 # Debuggable, so that run-as can put the firmware into its data directory.
@@ -88,14 +88,14 @@ cp build/android/ikernel "$O/lib/arm64-v8a/libikernel.so"
 # runs as the app's (tools/display-relay.c), a program named as a library so that it is unpacked.
 NDK="${ANDROID_NDK:-$SDK/ndk/29.0.14206865}"
 CC="$NDK/toolchains/llvm/prebuilt/$(ls "$NDK/toolchains/llvm/prebuilt" | head -1)/bin/aarch64-linux-android29-clang"
-"$CC" -O2 -Wall -Wextra -shared -fPIC -o "$O/lib/arm64-v8a/libidroidpanel.so" app/jni/display.c app/jni/video.c \
+"$CC" -O2 -Wall -Wextra -shared -fPIC -o "$O/lib/arm64-v8a/librootspacepanel.so" app/jni/display.c app/jni/video.c \
   -landroid -lnativewindow -llog -ldl
-"$CC" -O2 -Wall -Wextra -fPIE -pie -o "$O/lib/arm64-v8a/libidroidrelay.so" tools/display-relay.c
+"$CC" -O2 -Wall -Wextra -fPIE -pie -o "$O/lib/arm64-v8a/librootspacerelay.so" tools/display-relay.c
 # The keyboard's taker (app/jni/keygrab.c), run as the shell user or root (KeyboardCapture.java).
-"$CC" -O2 -Wall -Wextra -fPIE -pie -o "$O/lib/arm64-v8a/libidroidkeygrab.so" app/jni/keygrab.c
-# Native Linux runtime host display/input relay (linux/display/idroid-linux-display.c).
+"$CC" -O2 -Wall -Wextra -fPIE -pie -o "$O/lib/arm64-v8a/librootspacekeygrab.so" app/jni/keygrab.c
+# Native Linux runtime host display/input relay (linux/display/rootspace-linux-display.c).
 "$CC" -O2 -Wall -Wextra -std=c11 -fPIE -pie -o "$O/lib/arm64-v8a/liblinuxdisplay.so" \
-  linux/display/idroid-linux-display.c -pthread
+  linux/display/rootspace-linux-display.c -pthread
 LINUX_LIBS="lib/arm64-v8a/liblinuxdisplay.so"
 for lbin in liblinuxbridge.so libproot.so libprootloader.so; do
   if [ -f "build/linux/$lbin" ]; then
@@ -103,8 +103,8 @@ for lbin in liblinuxbridge.so libproot.so libprootloader.so; do
     LINUX_LIBS="$LINUX_LIBS lib/arm64-v8a/$lbin"
   fi
 done
-(cd "$O" && zip -q base.apk lib/arm64-v8a/libikernel.so lib/arm64-v8a/libidroidpanel.so lib/arm64-v8a/libidroidrelay.so \
-  lib/arm64-v8a/libidroidkeygrab.so $LINUX_LIBS)
+(cd "$O" && zip -q base.apk lib/arm64-v8a/libikernel.so lib/arm64-v8a/librootspacepanel.so lib/arm64-v8a/librootspacerelay.so \
+  lib/arm64-v8a/librootspacekeygrab.so $LINUX_LIBS)
 # Hardware rendering, where it is built (scripts/build-gpu.sh; gpu/README.md): the GPU's
 # host, its library and the library's compile helper, programs named as libraries like
 # ikernel, without their debug information; and iOS's side, the Metal bundle, as assets
@@ -135,7 +135,7 @@ if [ -f build/gpu/host/bin/gpu-host ] && { [ -d build/gpu/bundle/reims-graphics.
   (cd "$O" && zip -q -r base.apk lib/arm64-v8a/libgpuhost.so lib/arm64-v8a/libreims_vgpu.so \
     lib/arm64-v8a/libreims_vgpu_compile.so $GPU_ASSETS)
   # The Vulkan adapter works with the system driver even in builds without Mesa.
-  if [ -f build/gpu/driver/libidroid_vulkan.so ]; then
+  if [ -f build/gpu/driver/librootspace_vulkan.so ]; then
     cp build/gpu/driver/*.so "$O/lib/arm64-v8a/"
     DRIVER_LIBS="$(cd build/gpu/driver && ls *.so | sed 's|^|lib/arm64-v8a/|')"
     (cd "$O" && zip -q base.apk $DRIVER_LIBS)
@@ -186,7 +186,7 @@ if [ -f "$O/lib/arm64-v8a/libreims_vgpu.so" ]; then
   (cd "$O" && zip -q base.apk assets/NOTICES.txt)
 fi
 # Both the standalone shim and a full driver build carry license notices.
-if [ -f "$O/lib/arm64-v8a/libidroid_vulkan.so" ]; then
+if [ -f "$O/lib/arm64-v8a/librootspace_vulkan.so" ]; then
   mkdir -p "$O/assets"
   cat build/gpu/driver/LICENSES.txt >> "$O/assets/NOTICES.txt"
   (cd "$O" && zip -q base.apk assets/NOTICES.txt)
@@ -213,9 +213,9 @@ else
 fi
 # The speaker's driver (scripts/build-audio.sh), which the app puts into the root at every boot
 # (app/src/.../GuestFiles.java).
-if [ -f build/guest-audio/iDroidAudio.driver/iDroidAudio ]; then
+if [ -f build/guest-audio/RootspaceAudio.driver/RootspaceAudio ]; then
   mkdir -p "$O/assets/audio"
-  cp -R build/guest-audio/iDroidAudio.driver "$O/assets/audio/"
+  cp -R build/guest-audio/RootspaceAudio.driver "$O/assets/audio/"
   (cd "$O" && zip -q -r base.apk assets/audio)
 else
   echo "build-apk.sh: no build/guest-audio: iOS will have no sound device"
@@ -230,21 +230,21 @@ else
   # The release workflow treats this prefix as an error; local partial builds may continue.
   echo "build-apk.sh: no complete gamepad plug-in; run scripts/build-gamepad.sh for controller feedback"
 fi
-if [ -f build/guest-audio-mac/iDroidAudio.driver/Contents/MacOS/iDroidAudio ]; then
+if [ -f build/guest-audio-mac/RootspaceAudio.driver/Contents/MacOS/RootspaceAudio ]; then
   mkdir -p "$O/assets/audio-mac"
-  cp -R build/guest-audio-mac/iDroidAudio.driver "$O/assets/audio-mac/"
+  cp -R build/guest-audio-mac/RootspaceAudio.driver "$O/assets/audio-mac/"
   (cd "$O" && zip -q -r base.apk assets/audio-mac)
 else
   echo "build-apk.sh: no build/guest-audio-mac: macOS will have no sound device"
 fi
 # GuestFiles installs the bundled daemons in /usr/libexec and registers their jobs.
 mkdir -p "$O/assets/daemons"
-for daemon in build/guest-installer/idroid-installd build/guest-installer/idroid-pkgclient \
-              build/camera/idroid-camera-zoom.dylib \
-              build/guest-installer/idroid-map-snapshot.dylib build/guest-installer/idroid-sensors.dylib \
-              build/guest-installer/idroid-airdrop.dylib \
-              build/guest-installer/idroid-status-bar.dylib \
-              build/guest-dns/idroid-dns build/guest-location/idroid-location; do
+for daemon in build/guest-installer/rootspace-installd build/guest-installer/rootspace-pkgclient \
+              build/camera/rootspace-camera-zoom.dylib \
+              build/guest-installer/rootspace-map-snapshot.dylib build/guest-installer/rootspace-sensors.dylib \
+              build/guest-installer/rootspace-airdrop.dylib \
+              build/guest-installer/rootspace-status-bar.dylib \
+              build/guest-dns/rootspace-dns build/guest-location/rootspace-location; do
   if [ -f "$daemon" ]; then
     cp "$daemon" "$O/assets/daemons/"
   else
@@ -252,34 +252,34 @@ for daemon in build/guest-installer/idroid-installd build/guest-installer/idroid
   fi
 done
 (cd "$O" && zip -q -r base.apk assets/daemons)
-if [ -f build/guest-cellular/idroid-cellular ]; then
+if [ -f build/guest-cellular/rootspace-cellular ]; then
   mkdir -p "$O/assets/cellular"
-  cp build/guest-cellular/idroid-cellular "$O/assets/cellular/"
+  cp build/guest-cellular/rootspace-cellular "$O/assets/cellular/"
   (cd "$O" && zip -q -r base.apk assets/cellular)
 else
-  echo "build-apk.sh: no build/guest-cellular/idroid-cellular"
+  echo "build-apk.sh: no build/guest-cellular/rootspace-cellular"
 fi
 clock=build/guest-stopwatch
-if [ -s "$clock/native-clock-phone/idroid-stopwatch.dylib" ] &&
-   [ -s "$clock/native-clock-watch/idroid-stopwatch.dylib" ]; then
+if [ -s "$clock/native-clock-phone/rootspace-stopwatch.dylib" ] &&
+   [ -s "$clock/native-clock-watch/rootspace-stopwatch.dylib" ]; then
   for side in phone watch; do
     mkdir -p "$O/assets/native-clock-$side"
-    cp "$clock/native-clock-$side/idroid-stopwatch.dylib" "$O/assets/native-clock-$side/"
+    cp "$clock/native-clock-$side/rootspace-stopwatch.dylib" "$O/assets/native-clock-$side/"
   done
-  (cd "$O" && zip -q base.apk assets/native-clock-phone/idroid-stopwatch.dylib assets/native-clock-watch/idroid-stopwatch.dylib)
+  (cd "$O" && zip -q base.apk assets/native-clock-phone/rootspace-stopwatch.dylib assets/native-clock-watch/rootspace-stopwatch.dylib)
 else
   echo "build-apk.sh: no complete stopwatch pair; run scripts/build-installer.sh for companion sync"
 fi
 mkdir -p "$O/assets/daemons-mac"
-if [ -f build/guest-dns/idroid-dns-mac ]; then
-  cp build/guest-dns/idroid-dns-mac "$O/assets/daemons-mac/idroid-dns"
+if [ -f build/guest-dns/rootspace-dns-mac ]; then
+  cp build/guest-dns/rootspace-dns-mac "$O/assets/daemons-mac/rootspace-dns"
 else
-  echo "build-apk.sh: no build/guest-dns/idroid-dns-mac"
+  echo "build-apk.sh: no build/guest-dns/rootspace-dns-mac"
 fi
-if [ -f build/guest-installer/idroid-mac-input ]; then
-  cp build/guest-installer/idroid-mac-input "$O/assets/daemons-mac/"
+if [ -f build/guest-installer/rootspace-mac-input ]; then
+  cp build/guest-installer/rootspace-mac-input "$O/assets/daemons-mac/"
 else
-  echo "build-apk.sh: no build/guest-installer/idroid-mac-input"
+  echo "build-apk.sh: no build/guest-installer/rootspace-mac-input"
 fi
 (cd "$O" && zip -q -r base.apk assets/daemons-mac)
 if [ -d build/guest-installer/share ]; then
@@ -301,7 +301,7 @@ fi
 # One signing key for every build, so a new build installs over the last one.
 KS=build/debug.keystore
 [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias debug -keyalg RSA \
-  -keysize 2048 -validity 10000 -dname "CN=iDroid debug" >/dev/null 2>&1
-"$APKSIGNER" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --out "$O/idroid.apk" "$O/aligned.apk"
-ls -l "$O/idroid.apk"
+  -keysize 2048 -validity 10000 -dname "CN=Rootspace debug" >/dev/null 2>&1
+"$APKSIGNER" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --out "$O/rootspace.apk" "$O/aligned.apk"
+ls -l "$O/rootspace.apk"
 echo "build-apk.sh: version $VERSION_NAME ($VERSION_CODE)"

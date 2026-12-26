@@ -5,18 +5,18 @@
 # IPSW members into /data (or uses a local *.ipsw placed in /data/firmware).
 #
 # Build locally:
-#   docker build -t idroid .
+#   docker build -t rootspace .
 #   # or: docker compose up --build
 #
 # Run (requires arm64 Linux >= 5.13 or Apple Silicon Docker VM, >= 8 GB RAM allocated to Docker, ~40 GB disk):
 #   docker run --rm -it --platform linux/arm64 --security-opt seccomp=unconfined \
-#     -p 127.0.0.1:8080:8080 -v idroid-data:/data ghcr.io/tiann/idroid:latest
+#     -p 127.0.0.1:8080:8080 -v rootspace-data:/data ghcr.io/tiann/idroid:latest
 # Then open http://127.0.0.1:8080 (set -p 127.0.0.1:27042:27042 for tools/panel.py).
 #
-# Optional macOS/Xcode-built guest components (mounted read-only under /opt/idroid/guest/):
-#   -v ./build/guest-dns/idroid-dns:/opt/idroid/guest/idroid-dns:ro               (Network.framework DNS)
-#   -v ./build/guest-audio/iDroidAudio.driver:/opt/idroid/guest/iDroidAudio.driver:ro  (PCM audio on :27043)
-#   -v ./build/guest-installer/idroid-installd:/opt/idroid/guest/idroid-installd:ro    (.ipa installer)
+# Optional macOS/Xcode-built guest components (mounted read-only under /opt/rootspace/guest/):
+#   -v ./build/guest-dns/rootspace-dns:/opt/rootspace/guest/rootspace-dns:ro               (Network.framework DNS)
+#   -v ./build/guest-audio/RootspaceAudio.driver:/opt/rootspace/guest/RootspaceAudio.driver:ro  (PCM audio on :27043)
+#   -v ./build/guest-installer/rootspace-installd:/opt/rootspace/guest/rootspace-installd:ro    (.ipa installer)
 
 FROM gcc:14 AS ikernel-builder
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends cmake ninja-build && rm -rf /var/lib/apt/lists/*
@@ -60,20 +60,20 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
 
 COPY --from=ikernel-builder /build/ikernel /usr/local/bin/ikernel
 COPY --from=fwprep-builder /build/fwprep /usr/local/bin/fwprep
-COPY --from=fwprep-builder /build/NOTICES.txt /usr/share/doc/idroid/NOTICES.txt
-COPY LICENSE /usr/share/doc/idroid/LICENSE
-COPY tools/panel.py /opt/idroid/tools/panel.py
-COPY docker/ /opt/idroid/docker/
-RUN chmod +x /opt/idroid/docker/entrypoint.sh /opt/idroid/docker/fetch-firmware.py /opt/idroid/docker/web-panel.py /opt/idroid/tools/panel.py
+COPY --from=fwprep-builder /build/NOTICES.txt /usr/share/doc/rootspace/NOTICES.txt
+COPY LICENSE /usr/share/doc/rootspace/LICENSE
+COPY tools/panel.py /opt/rootspace/tools/panel.py
+COPY docker/ /opt/rootspace/docker/
+RUN chmod +x /opt/rootspace/docker/entrypoint.sh /opt/rootspace/docker/fetch-firmware.py /opt/rootspace/docker/web-panel.py /opt/rootspace/tools/panel.py
 
-ENV IDROID_DATA=/data \
-    IDROID_DEVICE=iPhone14,7 \
-    IDROID_PANEL_BIND=0.0.0.0 \
-    IDROID_PANEL_PORT=27042 \
-    IDROID_WEB_PORT=8080 \
-    IDROID_REFRESH=60
+ENV ROOTSPACE_DATA=/data \
+    ROOTSPACE_DEVICE=iPhone14,7 \
+    ROOTSPACE_PANEL_BIND=0.0.0.0 \
+    ROOTSPACE_PANEL_PORT=27042 \
+    ROOTSPACE_WEB_PORT=8080 \
+    ROOTSPACE_REFRESH=60
 
 VOLUME ["/data"]
 EXPOSE 8080 27042 27043
 
-ENTRYPOINT ["/usr/bin/tini", "-g", "--", "/opt/idroid/docker/entrypoint.sh"]
+ENTRYPOINT ["/usr/bin/tini", "-g", "--", "/opt/rootspace/docker/entrypoint.sh"]

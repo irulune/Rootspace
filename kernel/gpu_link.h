@@ -12,7 +12,7 @@
 #pragma once
 #include <cstdint>
 
-namespace idroid::gpulink {
+namespace rootspace::gpulink {
 
 inline constexpr uint32_t kMagic = 0x4b4c4749;  // "IGLK"
 inline constexpr uint32_t kScalars = 16;
@@ -240,4 +240,4 @@ inline int read_shown(const Reply& rp, Shown* out, int max) {
   return n;
 }
 
-}  // namespace idroid::gpulink
+}  // namespace rootspace::gpulink

@@ -15,7 +15,7 @@ the fixed-function equations that work without a colour fetch.
 Exercise both planes, write masks and the last input slot. The
 single-plane equations are upstream in metal2vulkan #142.
 
-iDroid: f4a5c29 (#152), 7c3dbd5e (#598)
+Rootspace: f4a5c29 (#152), 7c3dbd5e (#598)
 Upstream-Status: Pending
 Signed-off-by: 刘企翔 <iwyxdxl@gmail.com>
 Signed-off-by: weishu <twsxtd@gmail.com>

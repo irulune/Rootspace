@@ -17,7 +17,7 @@ class TranslationTest(unittest.TestCase):
         self.res = Path(tmp.name) / "res"
         self.write("values/strings.xml", """
             <string name="file_name">%s</string>
-            <string name="brand_name" translatable="false">iDroid</string>
+            <string name="brand_name" translatable="false">Rootspace</string>
             <string name="copy_status"><b>%1$s</b> at %2$d%%</string>
         """)
         self.write("values/other.xml", """

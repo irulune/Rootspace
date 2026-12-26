@@ -17,7 +17,7 @@
 #include "proc.h"
 #include "vm.h"
 
-namespace idroid::trap {
+namespace rootspace::trap {
 namespace {
 
 // The guest's return addresses: lr, then the frame-pointer chain (frames are in guest
@@ -198,4 +198,4 @@ void guest_crashed(int sig) {
   _exit(128 + sig);
 }
 
-}  // namespace idroid::trap
+}  // namespace rootspace::trap

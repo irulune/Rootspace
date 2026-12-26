@@ -10,11 +10,11 @@
 
 #include <new>
 
-namespace idroid {
+namespace rootspace {
 bool guest_signal_is_caught(int) { return false; }
 }
 
-namespace p = idroid::proc;
+namespace p = rootspace::proc;
 static int calls;
 static pid_t target;
 static int signo;
@@ -40,7 +40,7 @@ int main() {
   child.suspend_count = 1;
 
   auto send = [&](int sig) {
-    idroid::trap::Ctx ctx{};
+    rootspace::trap::Ctx ctx{};
     uint64_t args[] = {static_cast<uint64_t>(child.pid), static_cast<uint64_t>(sig), 0};
     return p::kill(ctx, args).err;
   };
@@ -48,7 +48,7 @@ int main() {
   int probe = send(0);
   int cont = send(kContinue);
   int killed = send(9);  // Darwin SIGKILL
-  if (probe || cont != idroid::darwin::ESRCH_ || killed != idroid::darwin::ESRCH_ ||
+  if (probe || cont != rootspace::darwin::ESRCH_ || killed != rootspace::darwin::ESRCH_ ||
       calls || child.suspend_count != 1 || child.suspend_seq.load()) {
     fprintf(stderr, "reservation: probe=%d cont=%d kill=%d calls=%d target=%d suspended=%d\n",
             probe, cont, killed, calls, target, child.suspend_count);
@@ -65,13 +65,13 @@ int main() {
   // Numbers outside 0..31 are refused with EINVAL, before the pid is looked at, and nothing
   // reaches the host: a real-time number and the kernel's own suspend number included.
   calls = 0;
-  const int einval = idroid::darwin::EINVAL_;
+  const int einval = rootspace::darwin::EINVAL_;
   for (int bad : {32, 33, 63, 64, 99, -1, -32, 0x7fffffff}) {
     if (send(bad) != einval) {
       fprintf(stderr, "signal %d to a live process: not EINVAL\n", bad);
       return 1;
     }
-    idroid::trap::Ctx ctx{};
+    rootspace::trap::Ctx ctx{};
     uint64_t gone[] = {static_cast<uint64_t>(99999), static_cast<uint64_t>(static_cast<int64_t>(bad)), 0};
     if (p::kill(ctx, gone).err != einval) {
       fprintf(stderr, "signal %d to a missing pid: not EINVAL\n", bad);
@@ -91,11 +91,11 @@ int main() {
     return 1;
   }
   // Number 0 only probes, and the last valid number is accepted; a missing pid is still ESRCH.
-  idroid::trap::Ctx ctx{};
+  rootspace::trap::Ctx ctx{};
   uint64_t gone0[] = {99999, 0, 0};
   uint64_t gone31[] = {99999, 31, 0};
-  if (send(0) || p::kill(ctx, gone0).err != idroid::darwin::ESRCH_ ||
-      p::kill(ctx, gone31).err != idroid::darwin::ESRCH_) {
+  if (send(0) || p::kill(ctx, gone0).err != rootspace::darwin::ESRCH_ ||
+      p::kill(ctx, gone31).err != rootspace::darwin::ESRCH_) {
     fprintf(stderr, "valid numbers regressed\n");
     return 1;
   }
@@ -105,10 +105,10 @@ int main() {
   // locktest's.
   {
     using D = p::DirtyState;
-    namespace d = idroid::darwin;
+    namespace d = rootspace::darwin;
     const uint32_t kDaemon = D::kTracked | D::kIdleExit | D::kDefer;
     bool ok = true;
-    auto expect = [&](const char* what, idroid::trap::Sys got, int err, uint64_t value = 0) {
+    auto expect = [&](const char* what, rootspace::trap::Sys got, int err, uint64_t value = 0) {
       if (got.err == err && got.v0 == value) return;
       fprintf(stderr, "dirty_control %s: error %d value %llu, expected %d and %llu\n", what, got.err,
               static_cast<unsigned long long>(got.v0), err, static_cast<unsigned long long>(value));
@@ -207,8 +207,8 @@ int main() {
   // pid_suspend holds a running process once (XNU refuses a second), and pid_resume ends the
   // hold; a child held by POSIX_SPAWN_START_SUSPENDED is still let go by pid_resume.
   {
-    using idroid::darwin::EPERM_;
-    using idroid::darwin::ESRCH_;
+    using rootspace::darwin::EPERM_;
+    using rootspace::darwin::ESRCH_;
     const uint32_t seq0 = child.hold.seq.load();
     const int first = p::pid_suspend_resume(child.pid, true).err;
     const int held = child.hold.held;
@@ -322,7 +322,7 @@ int main() {
   {
     p::Wakes w;
     {
-      idroid::shm::Hold h(table.lock);
+      rootspace::shm::Hold h(table.lock);
       w.add_watchers(dead);
       w.add_watchers(dead);
       w.bump();
@@ -353,7 +353,7 @@ int main() {
   child.parent_slot = 0;
   const uint32_t observer0 = table.procs[0].child_events.load();
   calls = 0;
-  idroid::trap::Ctx kctx{};
+  rootspace::trap::Ctx kctx{};
   uint64_t group_kill[] = {static_cast<uint64_t>(static_cast<int64_t>(-2)), 9, 0};
   if (p::kill(kctx, group_kill).err || calls != 1 || target != child.host_pid || signo != SIGKILL ||
       !child.killed || table.procs[0].child_events.load() == observer0 || table.lock.s_.load()) {
@@ -379,7 +379,7 @@ int main() {
   int bad = 0;
   auto expect = [&](const char* what, int pid, int sig, int posix, int err, int host_calls) {
     calls = 0;
-    idroid::trap::Ctx c{};
+    rootspace::trap::Ctx c{};
     uint64_t args[] = {static_cast<uint64_t>(static_cast<int64_t>(pid)), static_cast<uint64_t>(sig),
                        static_cast<uint64_t>(posix)};
     const int got = p::kill(c, args).err;
@@ -395,7 +395,7 @@ int main() {
       bad = 1;
     }
   };
-  const int eperm = idroid::darwin::EPERM_, esrch = idroid::darwin::ESRCH_;
+  const int eperm = rootspace::darwin::EPERM_, esrch = rootspace::darwin::ESRCH_;
 
   expect("probe of a root process", 60, 0, 1, eperm, 0);
   expect("SIGKILL of a root process", 60, 9, 1, eperm, 0);
@@ -534,14 +534,14 @@ int main() {
   pid_t poster = fork();
   if (poster < 0) return 1;
   if (poster == 0) {
-    idroid::shm::reset_after_fork();
+    rootspace::shm::reset_after_fork();
     static std::atomic<bool> bumped{false};
     pthread_t th;
     auto post = [](void*) -> void* {
       usleep(100 * 1000);  // the watcher (this test's parent) is asleep by now
       p::Wakes w;
       {
-        idroid::shm::Hold h(p::g->lock);
+        rootspace::shm::Hold h(p::g->lock);
         p::Proc& t = *p::by_pid(30);
         t.sig_posted[15]++;
         w.add(t);
@@ -554,10 +554,10 @@ int main() {
     };
     if (pthread_create(&th, nullptr, post, nullptr)) _exit(2);
     while (!bumped.load()) usleep(100);
-    idroid::shm::quiesce_others();
+    rootspace::shm::quiesce_others();
     _exit(0);
   }
-  const bool woken = idroid::shm::wait_raw(&watched_proc.wake_seq, seq, 2000LL * 1000 * 1000);
+  const bool woken = rootspace::shm::wait_raw(&watched_proc.wake_seq, seq, 2000LL * 1000 * 1000);
   int poster_status = -1;
   waitpid(poster, &poster_status, 0);
   if (!woken || watched_proc.wake_seq.load() != seq + 1 || watched_proc.sig_posted[15] != 1 ||

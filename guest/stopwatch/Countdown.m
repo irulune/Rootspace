@@ -25,7 +25,7 @@
 
 enum { Empty = 0, Stopped = 1, Paused = 2, Running = 3, Busy = 4 };
 #define MAGIC 0x31524454
-#define PATH "/private/var/tmp/idroid-countdown.sock"
+#define PATH "/private/var/tmp/rootspace-countdown.sock"
 typedef struct {
   uint64_t magic, state;
   uuid_t uuid;
@@ -115,7 +115,7 @@ static Message handle(id manager, Message q) {
 
 __attribute__((constructor)) static void begin(void) {
   dispatch_async(dispatch_get_main_queue(), ^{
-    NSString *bundle = IDROID_WATCH ? @"com.apple.private.NanoTimer" : @"com.apple.mobiletimer";
+    NSString *bundle = ROOTSPACE_WATCH ? @"com.apple.private.NanoTimer" : @"com.apple.mobiletimer";
     if ([[NSBundle mainBundle].bundleIdentifier isEqualToString:bundle])
       dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         serve(PATH, ^(int fd) {

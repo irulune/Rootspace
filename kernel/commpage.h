@@ -3,7 +3,7 @@
 #pragma once
 #include <cstdint>
 
-namespace idroid::commpage {
+namespace rootspace::commpage {
 // Maps and fills both commpages. Call after vm::reserve_all().
 void install();
 // mach_timebase_info: ticks * numer / denom = nanoseconds.
@@ -42,4 +42,4 @@ void quiescent_tick();
 // forking, since some hosts return inconsistent values across reads.
 uint64_t host_frequency();
 uint64_t reported_frequency();  // original register sample for diagnostics
-}  // namespace idroid::commpage
+}  // namespace rootspace::commpage

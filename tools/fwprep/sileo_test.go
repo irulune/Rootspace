@@ -144,7 +144,7 @@ func TestSileoTar(t *testing.T) {
 		"usr/bin/dash":                 "dash",
 		"bin/sh":                       "/var/jb/usr/bin/dash",
 		"Applications/Sileo.app/Sileo": "odd",
-		"Library/dpkg/status": "Package: launchctl\nVersion: 99:1.2.0-idroid\nStatus: hold ok installed\n\n" +
+		"Library/dpkg/status": "Package: launchctl\nVersion: 99:1.2.0-rootspace\nStatus: hold ok installed\n\n" +
 			"Package: dpkg\nStatus: install ok installed\n\n" +
 			"Package: org.coolstar.sileo\nStatus: install ok installed\nVersion: 2.5.1\n",
 		"Library/dpkg/info/org.coolstar.sileo.list": "/var\n/var/jb\n/var/jb/Applications\n" +

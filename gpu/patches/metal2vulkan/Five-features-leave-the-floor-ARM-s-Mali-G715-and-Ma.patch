@@ -10,7 +10,7 @@ refusing the device. A pipeline or draw that relies on an absent one is refused 
 VK_EXT_robustness2's nullDescriptor stays required. runtime-floor.json, the golden hashes, the
 public fixtures' expectations and the tests follow.
 
-iDroid: 905be2f (#163)
+Rootspace: 905be2f (#163)
 Upstream-Status: Pending
 Signed-off-by: Martin Donadieu <martindonadieu@gmail.com>
 Signed-off-by: suiyuan <69583108+FollowVocal@users.noreply.github.com>

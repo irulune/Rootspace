@@ -7,7 +7,7 @@ Supply MAP_FIXED_NOREPLACE and pthread_getname_np where the libc
 crate lacks the Android declarations. Its name for the normal
 scheduling policy on Android is SCHED_NORMAL.
 
-iDroid: c4c9bb0
+Rootspace: c4c9bb0
 Upstream-Status: Pending
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---

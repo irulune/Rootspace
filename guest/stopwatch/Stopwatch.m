@@ -69,7 +69,7 @@ static id timer(void) {
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
-#define SOCK_PATH "/private/var/tmp/idroid-native-clock.sock"
+#define SOCK_PATH "/private/var/tmp/rootspace-native-clock.sock"
 enum { Idle = 0, Paused, Running, ReadOnly = 3, Unavailable = 4, Conflict = 5 };
 typedef struct {
   uint64_t magic, epoch, expected, state;
@@ -82,7 +82,7 @@ static uint64_t epoch;
 static Packet operate(Packet q) {
   Packet r = {.magic = q.magic, .epoch = epoch, .state = Unavailable};
   @try {
-    id w = IDROID_WATCH
+    id w = ROOTSPACE_WATCH
                ? [NSClassFromString(@"NTSStopwatchModel") sharedStopwatchModel]
                : nil;
     id c = w ? nil : timer(), vm = [c viewModel], p = [vm getStopwatch];
@@ -263,7 +263,7 @@ static void serve(void) {
 __attribute__((constructor)) static void begin(void) {
   dispatch_async(dispatch_get_main_queue(), ^{
     NSString *expected =
-        IDROID_WATCH ? @"com.apple.NanoStopwatch" : @"com.apple.mobiletimer";
+        ROOTSPACE_WATCH ? @"com.apple.NanoStopwatch" : @"com.apple.mobiletimer";
     if (![[NSBundle mainBundle].bundleIdentifier isEqualToString:expected])
       return;
     do {

@@ -7,7 +7,7 @@
 #include <pthread.h>
 #include <ucontext.h>
 
-namespace idroid {
+namespace rootspace {
 
 // Darwin arm64 siginfo_t, bsd/sys/signal.h. Shared by signal delivery and waitid.
 struct DarwinSigInfo {
@@ -261,25 +261,25 @@ extern uint32_t g_probe_after;
 void probe_tick();  // every trap: arms the probes at the program's 2000th
 void install_seccomp();
 
-}  // namespace idroid
+}  // namespace rootspace
 
 // regs: x0..x7, sp, pc, x18
-extern "C" void idroid_enter_guest_regs(const uint64_t* regs) __attribute__((noreturn));
+extern "C" void rootspace_enter_guest_regs(const uint64_t* regs) __attribute__((noreturn));
 // state: arm_thread_state64 (x0..x28, fp, lr, sp, pc, cpsr); x16 carries the branch to pc
-extern "C" void idroid_enter_guest_state(const uint64_t* state) __attribute__((noreturn));
+extern "C" void rootspace_enter_guest_state(const uint64_t* state) __attribute__((noreturn));
 // Userspace fast-svc entry jumped to from rewritten svc #0x80 trampolines (entry.S).
-extern "C" void idroid_fast_svc_entry();
+extern "C" void rootspace_fast_svc_entry();
 // Store one word at a checked guest address, returning -1 on SIGSEGV/SIGBUS.
-extern "C" int idroid_guest_store32(void* addr, uint32_t value);
+extern "C" int rootspace_guest_store32(void* addr, uint32_t value);
 // Fault-contained copy into or out of guest memory: returns 0, or -1 when an access faults.
-extern "C" int idroid_guest_write(void* dst, const void* src, size_t n);
+extern "C" int rootspace_guest_write(void* dst, const void* src, size_t n);
 // Fault-contained 32-bit atomic compare-exchange on aligned guest memory (entry.S).
 // Returns 1 on swap, 0 on mismatch (*expected updated), -1 on SIGSEGV/SIGBUS.
-extern "C" int idroid_guest_cas32(uint32_t* addr, uint32_t* expected, uint32_t desired);
+extern "C" int rootspace_guest_cas32(uint32_t* addr, uint32_t* expected, uint32_t desired);
 // Fault-contained load-acquire and store-release (1, 2, 4, or 8 bytes) on guest memory (entry.S).
 // Return 0 on success, -1 on SIGSEGV/SIGBUS.
-extern "C" int idroid_guest_load_acq(const void* addr, uint64_t* out, unsigned size);
-extern "C" int idroid_guest_store_rel(void* addr, uint64_t val, unsigned size);
-extern "C" char idroid_guest_word_fault_lo[];
-extern "C" char idroid_guest_word_fault_hi[];
-extern "C" char idroid_guest_word_recover[];
+extern "C" int rootspace_guest_load_acq(const void* addr, uint64_t* out, unsigned size);
+extern "C" int rootspace_guest_store_rel(void* addr, uint64_t val, unsigned size);
+extern "C" char rootspace_guest_word_fault_lo[];
+extern "C" char rootspace_guest_word_fault_hi[];
+extern "C" char rootspace_guest_word_recover[];

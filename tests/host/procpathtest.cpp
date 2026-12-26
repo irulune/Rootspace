@@ -25,7 +25,7 @@
 #include "../../kernel/shm.h"
 #include "../../kernel/vm.h"
 
-namespace idroid {
+namespace rootspace {
 uint32_t g_log_mask = 0;
 void logf(const char* fmt, ...) {
   va_list ap;
@@ -42,17 +42,17 @@ void logf(const char* fmt, ...) {
   fputc('\n', stderr);
   abort();
 }
-}  // namespace idroid
+}  // namespace rootspace
 
-namespace idroid::trap {
+namespace rootspace::trap {
 bool copy_in(void* dst, uint64_t src, size_t n) {
   if (!vm::range_in_guest(src, n)) return false;
   iovec local{dst, n}, remote{reinterpret_cast<void*>(src), n};
   return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(n);
 }
-}  // namespace idroid::trap
+}  // namespace rootspace::trap
 
-using namespace idroid;
+using namespace rootspace;
 
 static int failures = 0;
 

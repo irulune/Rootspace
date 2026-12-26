@@ -280,7 +280,7 @@ func TestSyncTweakDaemons(t *testing.T) {
 
 	// As tweaks write them: the old text form, and XML.
 	tweak("Apps", `{ Filter = { Bundles = ( "com.apple.springboard" ); }; }`, true)
-	tweak("Daemons", `{ Filter = { Executables = ( mediaserverd, "akd", launchd, "idroid-installd", "a/b", "" ); }; }`, true)
+	tweak("Daemons", `{ Filter = { Executables = ( mediaserverd, "akd", launchd, "rootspace-installd", "a/b", "" ); }; }`, true)
 	tweak("Xml", `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Filter</key><dict>
 <key>Executables</key><array><string>akd</string><string>backboardd</string></array></dict></dict></plist>`, true)
 	tweak("NoLibrary", `{ Filter = { Executables = ( locationd ); }; }`, false)

@@ -4,7 +4,7 @@
 // the device or arm64 Linux runner via scripts/test-host.sh):
 // 1. Hardware capability preservation across TorchSession disconnect vs initial unknown state.
 // 2. Simultaneous owner pidfd death + new ON command wake in TorchSession::handle_poll.
-// 3. Inherited writable /dev/idroid-torch descriptors across fork() and dup().
+// 3. Inherited writable /dev/irulune/rootspace-torch descriptors across fork() and dup().
 // 4. O_WRONLY packet-mode (O_DIRECT) framing preserved with O_NONBLOCK.
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -35,7 +35,7 @@
 #include "../../kernel/torch.h"
 #include "../../kernel/wifi.h"
 
-namespace idroid {
+namespace rootspace {
 namespace identity { bool mac() { return false; } }
 void logf(const char* fmt, ...) {
   va_list ap;
@@ -72,9 +72,9 @@ void set_panel_visible(bool visible) {
   g_panel_visible_calls.fetch_add(1, std::memory_order_acq_rel);
 }
 }  // namespace proc
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
+using namespace rootspace;
 
 static int failures = 0;
 

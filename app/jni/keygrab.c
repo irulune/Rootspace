@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// libidroidkeygrab.so: a program named as a library (so that the package unpacks it), run
+// librootspacekeygrab.so: a program named as a library (so that the package unpacks it), run
 // through Shizuku as the shell user or through su (app/src/.../KeyboardCapture.java).
 //
 // Android's window manager acts on some keys before any app sees them: Meta and its chords,

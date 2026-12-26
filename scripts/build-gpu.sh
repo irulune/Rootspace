@@ -18,11 +18,11 @@
 #           looked for in ../lib, and beside the host, where an app's package has it).
 #   record  record-device (gpu/record), which writes the record of a device's answers that
 #           ikernel --gpu-record reads: build/gpu/host/bin/record-device.
-#   shim    libidroid_vulkan.so alone (with libadrenotools' hooks), in build/gpu/driver: what
+#   shim    librootspace_vulkan.so alone (with libadrenotools' hooks), in build/gpu/driver: what
 #           gpu-host --adapt loads, without Turnip or PanVK (the driver part builds them too).
 #   driver  what gpu-host --driver takes, where the device's own driver is below metal2vulkan's
 #           floor: Mesa's Turnip for the Adreno on KGSL, Mesa's PanVK for ARM Mali on kbase,
-#           libidroid_vulkan.so (gpu/host/vulkan_shim.c) and libadrenotools' hooks, in
+#           librootspace_vulkan.so (gpu/host/vulkan_shim.c) and libadrenotools' hooks, in
 #           build/gpu/driver, which build-apk.sh packs beside the host. Turnip needs Meson,
 #           Python's mako, packaging and pyyaml, flex, bison, glslangValidator, a compiler for
 #           this machine (Mesa builds tools of its own with it) and CMake; PanVK needs Linux,
@@ -324,7 +324,7 @@ shim_notices() {
     echo "== linkernsbypass (libadrenotools)"; cat "$GPU_SRC/libadrenotools/lib/linkernsbypass/LICENSE"; echo
 }
 
-# libidroid_vulkan.so (vulkan_shim.c, with vulkan_adapt.c) and libadrenotools' hooks, in
+# librootspace_vulkan.so (vulkan_shim.c, with vulkan_adapt.c) and libadrenotools' hooks, in
 # build/gpu/driver: what gpu-host --driver and --adapt load.
 build_shim() {
     local D=$GPU_OUT/driver A=$GPU_OUT/adrenotools
@@ -342,11 +342,11 @@ build_shim() {
         -I "$GPU_SRC/libadrenotools/include" -c "$REPO/gpu/host/vulkan_shim.c" -o "$A/vulkan_shim.o"
     "$CC_aarch64_linux_android" -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-missing-field-initializers -fPIC \
         -c "$REPO/gpu/host/vulkan_adapt.c" -o "$A/vulkan_adapt.o"
-    "$CXX_aarch64_linux_android" -shared -o "$A/libidroid_vulkan.so" "$A/vulkan_shim.o" "$A/vulkan_adapt.o" \
+    "$CXX_aarch64_linux_android" -shared -o "$A/librootspace_vulkan.so" "$A/vulkan_shim.o" "$A/vulkan_adapt.o" \
         -Wl,-soname,libvulkan.so.1 -Wl,--version-script,"$REPO/gpu/host/vulkan_shim.map" \
         -Wl,--exclude-libs,ALL "$A/libadrenotools.a" "$A/lib/linkernsbypass/liblinkernsbypass.a" \
         -landroid -ldl -llog -static-libstdc++
-    "$NDK_BIN/llvm-strip" -o "$D/libidroid_vulkan.so" "$A/libidroid_vulkan.so"
+    "$NDK_BIN/llvm-strip" -o "$D/librootspace_vulkan.so" "$A/librootspace_vulkan.so"
     # Rebuilding just the shim must keep the licenses of an existing Mesa build.
     if [ ! -f "$D/libvulkan_freedreno.so" ] && [ ! -f "$D/libvulkan_panfrost.so" ]; then
         shim_notices > "$D/LICENSES.txt"

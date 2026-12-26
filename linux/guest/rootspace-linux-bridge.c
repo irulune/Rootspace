@@ -1,0 +1,665 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+/*
+ * rootspace-linux-bridge (built for arm64 Linux, packaged as liblinuxbridge.so and copied
+ * into /usr/local/bin/rootspace-linux-bridge inside the Arch Linux ARM rootfs).
+ *
+ * Two modes:
+ *   1. --console <logfile> --title <text> --fb <path>
+ *      Renders live scrolling boot / pacman output straight into /run/rootspace/fb0.raw
+ *      using the built-in bitmap font, so the user watches DE installation live.
+ *
+ *   2. --xvfb <Xvfb_screen0> --display :0 --fb <path> --input-socket <path>
+ *      Maps Xvfb's -fbdir XWD screen file (zero-copy mmap), converts pixels to RGBA8888
+ *      into /run/rootspace/fb0.raw with sequence publishing, and injects Android touch/mouse/
+ *      keyboard/wheel events from /run/rootspace/input.sock into X11 via dlopen'd libX11 +
+ *      libXtst (zero compile-time X11 dependency).
+ */
+
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "../rootspace_linux_proto.h"
+#include "font8x16.h"
+
+static volatile sig_atomic_t g_stop = 0;
+static atomic_bool g_input_dirty = false;
+
+static void on_sig(int s) {
+    (void)s;
+    g_stop = 1;
+}
+
+static uint64_t monotonic_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+static uint8_t *map_fb(const char *path, uint32_t *out_w, uint32_t *out_h, size_t *out_size) {
+    int fd = -1;
+    for (int i = 0; i < 500 && !g_stop; ++i) {
+        fd = open(path, O_RDWR | O_CLOEXEC);
+        if (fd >= 0) break;
+        usleep(10000);
+    }
+    if (fd < 0) {
+        perror("open fb0.raw");
+        return NULL;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0 || (size_t)st.st_size < ILFB_HEADER_SIZE) {
+        close(fd);
+        return NULL;
+    }
+    uint8_t *m = (uint8_t *)mmap(NULL, (size_t)st.st_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (m == MAP_FAILED) {
+        perror("mmap fb0.raw");
+        return NULL;
+    }
+    struct IlfbHeader *hdr = (struct IlfbHeader *)m;
+    if (hdr->magic != ILFB_MAGIC || hdr->width == 0 || hdr->height == 0) {
+        munmap(m, (size_t)st.st_size);
+        return NULL;
+    }
+    *out_w = hdr->width;
+    *out_h = hdr->height;
+    *out_size = (size_t)st.st_size;
+    return m;
+}
+
+static inline void fill_rect(uint32_t *px, uint32_t w, uint32_t h,
+                             int x0, int y0, int rw, int rh, uint32_t color) {
+    if (x0 < 0) { rw += x0; x0 = 0; }
+    if (y0 < 0) { rh += y0; y0 = 0; }
+    if (x0 + rw > (int)w) rw = (int)w - x0;
+    if (y0 + rh > (int)h) rh = (int)h - y0;
+    for (int y = y0; y < y0 + rh; ++y) {
+        uint32_t *row = px + (size_t)y * w + x0;
+        for (int x = 0; x < rw; ++x) row[x] = color;
+    }
+}
+
+static void draw_char(uint32_t *px, uint32_t w, uint32_t h,
+                      int x, int y, char c, uint32_t fg, int scale) {
+    uint8_t rows[7];
+    glyph_5x7(c, rows);
+    for (int r = 0; r < 7; ++r) {
+        uint8_t bits = rows[r];
+        for (int col = 0; col < 5; ++col) {
+            if (bits & (1u << (4 - col))) {
+                fill_rect(px, w, h, x + col * scale, y + r * scale, scale, scale, fg);
+            }
+        }
+    }
+}
+
+static void draw_text(uint32_t *px, uint32_t w, uint32_t h,
+                      int x, int y, const char *s, uint32_t fg, int scale) {
+    int adv = 6 * scale;
+    for (; *s && x + adv <= (int)w; ++s, x += adv) {
+        draw_char(px, w, h, x, y, *s, fg, scale);
+    }
+}
+
+static inline uint32_t seq_begin(_Atomic uint32_t *seq) {
+    uint32_t cur = atomic_load_explicit(seq, memory_order_relaxed);
+    uint32_t odd = (cur & 1u) ? cur : (cur + 1u);
+    atomic_store_explicit(seq, odd, memory_order_release);
+    return odd;
+}
+
+static inline void seq_end(_Atomic uint32_t *seq, uint32_t odd) {
+    atomic_store_explicit(seq, odd + 1u, memory_order_release);
+}
+
+static int run_console(const char *fb_path, const char *log_path, const char *title) {
+    uint32_t w = 0, h = 0;
+    size_t sz = 0;
+    uint8_t *m = map_fb(fb_path, &w, &h, &sz);
+    if (!m) return 1;
+    struct IlfbHeader *hdr = (struct IlfbHeader *)m;
+    uint32_t *px = (uint32_t *)(m + ILFB_HEADER_SIZE);
+
+    const uint32_t bg = 0xFF1E140Bu;      /* deep slate */
+    const uint32_t bar = 0xFF422717u;     /* Arch blue-slate header */
+    const uint32_t accent = 0xFFD99317u;  /* Arch cyan-blue (RGBA LE: R=17 G=93 B=D9) */
+    const uint32_t fg = 0xFFF0E8E2u;
+    const uint32_t dim = 0xFFB8A394u;
+
+    const int scale = (w >= 1400) ? 3 : 2;
+    const int line_h = 9 * scale;
+    const int pad_x = 16;
+    const int header_h = 16 * scale + 24;
+    const int max_cols = ((int)w - pad_x * 2) / (6 * scale);
+    const int max_lines = ((int)h - header_h - 16) / line_h;
+    const char spin[4] = { '|', '/', '-', '\\' };
+    int tick = 0;
+    off_t last_size = -1;
+    time_t last_mtime_sec = 0;
+    long last_mtime_nsec = -1;
+    bool first = true;
+
+    char *file_buf = (char *)malloc(65536);
+    if (!file_buf) { munmap(m, sz); return 1; }
+
+    hdr->flags = 1u;
+    while (!g_stop) {
+        struct stat lst;
+        bool log_changed = first;
+        bool have_stat = (stat(log_path, &lst) == 0);
+        if (have_stat) {
+            if (lst.st_size != last_size ||
+                lst.st_mtim.tv_sec != last_mtime_sec ||
+                lst.st_mtim.tv_nsec != last_mtime_nsec) {
+                log_changed = true;
+                last_size = lst.st_size;
+                last_mtime_sec = lst.st_mtim.tv_sec;
+                last_mtime_nsec = lst.st_mtim.tv_nsec;
+            }
+        }
+
+        uint32_t odd = seq_begin((_Atomic uint32_t *)&hdr->seq);
+        if (log_changed) {
+            fill_rect(px, w, h, 0, 0, (int)w, (int)h, bg);
+            fill_rect(px, w, h, 0, 0, (int)w, header_h, bar);
+            fill_rect(px, w, h, 0, header_h - 3, (int)w, 3, accent);
+
+            char hdr_line[160];
+            snprintf(hdr_line, sizeof(hdr_line), "[%c] %s", spin[tick & 3], title ? title : "ARCH LINUX ARM");
+            draw_text(px, w, h, pad_x, 12, hdr_line, accent, scale);
+
+            /* Read tail of log file */
+            int lfd = open(log_path, O_RDONLY | O_CLOEXEC);
+            size_t nread = 0;
+            if (lfd >= 0) {
+                struct stat rst;
+                if (fstat(lfd, &rst) == 0 && rst.st_size > 0) {
+                    off_t start = rst.st_size > 65535 ? rst.st_size - 65535 : 0;
+                    lseek(lfd, start, SEEK_SET);
+                    ssize_t n = read(lfd, file_buf, 65535);
+                    if (n > 0) nread = (size_t)n;
+                }
+                close(lfd);
+            }
+            file_buf[nread] = '\0';
+
+            /* Split into last max_lines lines */
+            const char *lines[128];
+            int count = 0;
+            int cap = max_lines < 128 ? max_lines : 128;
+            char *p = file_buf;
+            while (*p && count < 128) {
+                lines[count++] = p;
+                char *nl = strchr(p, '\n');
+                if (!nl) break;
+                *nl = '\0';
+                p = nl + 1;
+            }
+            int start_idx = count > cap ? count - cap : 0;
+            int y = header_h + 12;
+            for (int i = start_idx; i < count; ++i) {
+                char clipped[256];
+                int len = max_cols < 255 ? max_cols : 255;
+                snprintf(clipped, (size_t)len + 1, "%s", lines[i]);
+                draw_text(px, w, h, pad_x, y, clipped, (i == count - 1) ? fg : dim, scale);
+                y += line_h;
+            }
+            first = false;
+        } else {
+            /* Update only the spinner glyph inside the header bar when log is idle. */
+            int sx = pad_x + 6 * scale;
+            fill_rect(px, w, h, sx, 12, 5 * scale, 7 * scale, bar);
+            draw_char(px, w, h, sx, 12, spin[tick & 3], accent, scale);
+        }
+        seq_end((_Atomic uint32_t *)&hdr->seq, odd);
+        ++tick;
+        usleep(250000);
+    }
+
+    free(file_buf);
+    munmap(m, sz);
+    return 0;
+}
+
+/* ---- Dynamic X11 + XTest input injection (zero compile-time deps) ---- */
+
+typedef void Display;
+typedef unsigned long KeySym;
+typedef unsigned char KeyCode;
+
+struct X11Api {
+    void *libx11;
+    void *libxtst;
+    Display *dpy;
+    Display *(*XOpenDisplay)(const char *);
+    int (*XCloseDisplay)(Display *);
+    int (*XFlush)(Display *);
+    KeyCode (*XKeysymToKeycode)(Display *, KeySym);
+    int (*XTestFakeMotionEvent)(Display *, int, int, int, unsigned long);
+    int (*XTestFakeRelativeMotionEvent)(Display *, int, int, unsigned long);
+    int (*XTestFakeButtonEvent)(Display *, unsigned int, int, unsigned long);
+    int (*XTestFakeKeyEvent)(Display *, unsigned int, int, unsigned long);
+};
+
+static bool load_x11(struct X11Api *api, const char *display_name) {
+    memset(api, 0, sizeof(*api));
+    api->libx11 = dlopen("libX11.so.6", RTLD_LAZY);
+    api->libxtst = dlopen("libXtst.so.6", RTLD_LAZY);
+    if (!api->libx11 || !api->libxtst) return false;
+
+    api->XOpenDisplay = dlsym(api->libx11, "XOpenDisplay");
+    api->XCloseDisplay = dlsym(api->libx11, "XCloseDisplay");
+    api->XFlush = dlsym(api->libx11, "XFlush");
+    api->XKeysymToKeycode = dlsym(api->libx11, "XKeysymToKeycode");
+    api->XTestFakeMotionEvent = dlsym(api->libxtst, "XTestFakeMotionEvent");
+    api->XTestFakeRelativeMotionEvent = dlsym(api->libxtst, "XTestFakeRelativeMotionEvent");
+    api->XTestFakeButtonEvent = dlsym(api->libxtst, "XTestFakeButtonEvent");
+    api->XTestFakeKeyEvent = dlsym(api->libxtst, "XTestFakeKeyEvent");
+
+    if (!api->XOpenDisplay || !api->XFlush || !api->XKeysymToKeycode ||
+        !api->XTestFakeMotionEvent || !api->XTestFakeButtonEvent || !api->XTestFakeKeyEvent) {
+        return false;
+    }
+
+    for (int i = 0; i < 250 && !g_stop; ++i) {
+        api->dpy = api->XOpenDisplay(display_name);
+        if (api->dpy) return true;
+        usleep(20000);
+    }
+    return false;
+}
+
+/* USB HID usage (page 0x07) to X11 KeySym mapping */
+static KeySym hid_to_keysym(uint32_t page, uint32_t usage) {
+    if (page == 0x07) {
+        if (usage >= 0x04 && usage <= 0x1D) return 'a' + (usage - 0x04);
+        if (usage >= 0x1E && usage <= 0x26) return '1' + (usage - 0x1E);
+        if (usage == 0x27) return '0';
+        if (usage >= 0x3A && usage <= 0x45) return 0xFFBEu + (usage - 0x3A); /* F1-F12 */
+        switch (usage) {
+            case 0x28: return 0xFF0Du; /* Return */
+            case 0x29: return 0xFF1Bu; /* Escape */
+            case 0x2A: return 0xFF08u; /* BackSpace */
+            case 0x2B: return 0xFF09u; /* Tab */
+            case 0x2C: return ' ';
+            case 0x2D: return '-';
+            case 0x2E: return '=';
+            case 0x2F: return '[';
+            case 0x30: return ']';
+            case 0x31: return '\\';
+            case 0x33: return ';';
+            case 0x34: return '\'';
+            case 0x35: return '`';
+            case 0x36: return ',';
+            case 0x37: return '.';
+            case 0x38: return '/';
+            case 0x39: return 0xFFE5u; /* Caps_Lock */
+            case 0x4A: return 0xFF50u; /* Home */
+            case 0x4B: return 0xFF55u; /* Prior (PgUp) */
+            case 0x4C: return 0xFFFFu; /* Delete */
+            case 0x4D: return 0xFF57u; /* End */
+            case 0x4E: return 0xFF56u; /* Next (PgDn) */
+            case 0x4F: return 0xFF53u; /* Right */
+            case 0x50: return 0xFF51u; /* Left */
+            case 0x51: return 0xFF54u; /* Down */
+            case 0x52: return 0xFF52u; /* Up */
+            case 0xE0: return 0xFFE3u; /* Control_L */
+            case 0xE1: return 0xFFE1u; /* Shift_L */
+            case 0xE2: return 0xFFE9u; /* Alt_L */
+            case 0xE3: return 0xFFEBu; /* Super_L */
+            case 0xE4: return 0xFFE4u; /* Control_R */
+            case 0xE5: return 0xFFE2u; /* Shift_R */
+            case 0xE6: return 0xFFEBu; /* Alt_R / Meta */
+            case 0xE7: return 0xFFECu; /* Super_R */
+            default: return 0;
+        }
+    }
+    if (page == 0x0C) {
+        switch (usage) {
+            case 0x40: return 0xFFEBu; /* Home -> Super_L */
+            default: return 0;
+        }
+    }
+    return 0;
+}
+
+struct InputCtx {
+    const char *socket_path;
+    const char *display_name;
+    uint32_t width;
+    uint32_t height;
+};
+
+static void *input_thread(void *arg) {
+    struct InputCtx *ctx = (struct InputCtx *)arg;
+    struct X11Api x11;
+    if (!load_x11(&x11, ctx->display_name)) {
+        fprintf(stderr, "rootspace-linux-bridge: X11/XTest unavailable; input disabled\n");
+        return NULL;
+    }
+
+    uint32_t last_buttons = 0;
+    bool touch_down = false;
+
+    while (!g_stop) {
+        int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (fd < 0) { sleep(1); continue; }
+        struct sockaddr_un addr;
+        memset(&addr, 0, sizeof(addr));
+        addr.sun_family = AF_UNIX;
+        strncpy(addr.sun_path, ctx->socket_path, sizeof(addr.sun_path) - 1);
+        if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+            close(fd);
+            usleep(250000);
+            continue;
+        }
+        fprintf(stderr, "rootspace-linux-bridge: connected to input socket\n");
+
+        while (!g_stop) {
+            struct IlInputEvent ev;
+            uint8_t *p = (uint8_t *)&ev;
+            size_t got = 0;
+            while (got < sizeof(ev) && !g_stop) {
+                ssize_t n = recv(fd, p + got, sizeof(ev) - got, 0);
+                if (n <= 0) { got = 0; break; }
+                got += (size_t)n;
+            }
+            if (got != sizeof(ev)) break;
+            if (ev.magic != ILIN_MAGIC) continue;
+
+            if (ev.type == ILIN_TOUCH && ev.a == 0) {
+                int x = (int)(ev.x * (float)ctx->width);
+                int y = (int)(ev.y * (float)ctx->height);
+                if (x < 0) x = 0;
+                if (y < 0) y = 0;
+                if (x >= (int)ctx->width) x = (int)ctx->width - 1;
+                if (y >= (int)ctx->height) y = (int)ctx->height - 1;
+                x11.XTestFakeMotionEvent(x11.dpy, -1, x, y, 0);
+                if (ev.b == 0 && !touch_down) {
+                    x11.XTestFakeButtonEvent(x11.dpy, 1, 1, 0);
+                    touch_down = true;
+                } else if ((ev.b == 2 || ev.b == 3) && touch_down) {
+                    x11.XTestFakeButtonEvent(x11.dpy, 1, 0, 0);
+                    touch_down = false;
+                }
+                x11.XFlush(x11.dpy);
+            } else if (ev.type == ILIN_POINTER) {
+                if (ev.b & 1u) {
+                    int x = (int)(ev.x * (float)ctx->width);
+                    int y = (int)(ev.y * (float)ctx->height);
+                    x11.XTestFakeMotionEvent(x11.dpy, -1, x, y, 0);
+                } else if (x11.XTestFakeRelativeMotionEvent) {
+                    x11.XTestFakeRelativeMotionEvent(x11.dpy, (int)ev.x, (int)ev.y, 0);
+                }
+                for (uint32_t bit = 0; bit < 3; ++bit) {
+                    uint32_t mask = 1u << bit;
+                    bool now = (ev.a & mask) != 0;
+                    bool was = (last_buttons & mask) != 0;
+                    if (now != was) {
+                        unsigned int xbtn = (bit == 1) ? 3u : (bit == 2) ? 2u : 1u;
+                        x11.XTestFakeButtonEvent(x11.dpy, xbtn, now ? 1 : 0, 0);
+                    }
+                }
+                last_buttons = ev.a;
+                x11.XFlush(x11.dpy);
+            } else if (ev.type == ILIN_MOUSE) {
+                if ((ev.x != 0.0f || ev.y != 0.0f) && x11.XTestFakeRelativeMotionEvent) {
+                    x11.XTestFakeRelativeMotionEvent(x11.dpy, (int)ev.x, (int)ev.y, 0);
+                }
+                for (uint32_t bit = 0; bit < 3; ++bit) {
+                    uint32_t mask = 1u << bit;
+                    bool now = (ev.a & mask) != 0;
+                    bool was = (last_buttons & mask) != 0;
+                    if (now != was) {
+                        unsigned int xbtn = (bit == 1) ? 3u : (bit == 2) ? 2u : 1u;
+                        x11.XTestFakeButtonEvent(x11.dpy, xbtn, now ? 1 : 0, 0);
+                    }
+                }
+                last_buttons = ev.a;
+                if (ev.wy > 0.1f) {
+                    x11.XTestFakeButtonEvent(x11.dpy, 4, 1, 0);
+                    x11.XTestFakeButtonEvent(x11.dpy, 4, 0, 0);
+                } else if (ev.wy < -0.1f) {
+                    x11.XTestFakeButtonEvent(x11.dpy, 5, 1, 0);
+                    x11.XTestFakeButtonEvent(x11.dpy, 5, 0, 0);
+                }
+                if (ev.wx > 0.1f) {
+                    x11.XTestFakeButtonEvent(x11.dpy, 7, 1, 0);
+                    x11.XTestFakeButtonEvent(x11.dpy, 7, 0, 0);
+                } else if (ev.wx < -0.1f) {
+                    x11.XTestFakeButtonEvent(x11.dpy, 6, 1, 0);
+                    x11.XTestFakeButtonEvent(x11.dpy, 6, 0, 0);
+                }
+                x11.XFlush(x11.dpy);
+            } else if (ev.type == ILIN_WHEEL) {
+                if (ev.wy > 0.1f) {
+                    x11.XTestFakeButtonEvent(x11.dpy, 4, 1, 0);
+                    x11.XTestFakeButtonEvent(x11.dpy, 4, 0, 0);
+                } else if (ev.wy < -0.1f) {
+                    x11.XTestFakeButtonEvent(x11.dpy, 5, 1, 0);
+                    x11.XTestFakeButtonEvent(x11.dpy, 5, 0, 0);
+                }
+                x11.XFlush(x11.dpy);
+            } else if (ev.type == ILIN_KEY) {
+                KeySym ks = hid_to_keysym(ev.a, ev.b);
+                if (ks != 0) {
+                    KeyCode kc = x11.XKeysymToKeycode(x11.dpy, ks);
+                    if (kc != 0) {
+                        x11.XTestFakeKeyEvent(x11.dpy, kc, ev.c ? 1 : 0, 0);
+                        x11.XFlush(x11.dpy);
+                    }
+                }
+            }
+            atomic_store_explicit(&g_input_dirty, true, memory_order_release);
+        }
+        close(fd);
+    }
+    return NULL;
+}
+
+/* Big-endian u32 read for XWD header fields */
+static inline uint32_t read_be32(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8)  | ((uint32_t)p[3]);
+}
+
+/* Fast BGRX -> RGBA8888 (LE 0xAABBGGRR) conversion using 64-bit SWAR (2 pixels/iter). */
+static inline void convert_bgrx_to_rgba_row(uint32_t *dst, const uint32_t *src, uint32_t count) {
+    uint32_t x = 0;
+    if ((((uintptr_t)dst | (uintptr_t)src) & 7u) == 0u) {
+        const uint64_t *s64 = (const uint64_t *)src;
+        uint64_t *d64 = (uint64_t *)dst;
+        uint32_t pairs = count >> 1;
+        for (uint32_t i = 0; i < pairs; ++i) {
+            uint64_t v = s64[i];
+            d64[i] = 0xFF000000FF000000ull |
+                     ((v & 0x00FF000000FF0000ull) >> 16) |
+                     (v & 0x0000FF000000FF00ull) |
+                     ((v & 0x000000FF000000FFull) << 16);
+        }
+        x = pairs << 1;
+    }
+    for (; x < count; ++x) {
+        uint32_t v = src[x];
+        dst[x] = 0xFF000000u |
+                 ((v & 0x00FF0000u) >> 16) |
+                 (v & 0x0000FF00u) |
+                 ((v & 0x000000FFu) << 16);
+    }
+}
+
+static int run_xvfb(const char *fb_path, const char *xvfb_path,
+                    const char *input_socket, const char *display_name) {
+    uint32_t dst_w = 0, dst_h = 0;
+    size_t dst_sz = 0;
+    uint8_t *dst_map = map_fb(fb_path, &dst_w, &dst_h, &dst_sz);
+    if (!dst_map) return 1;
+    struct IlfbHeader *hdr = (struct IlfbHeader *)dst_map;
+    uint32_t *dst_px = (uint32_t *)(dst_map + ILFB_HEADER_SIZE);
+
+    int xfd = -1;
+    struct stat xst;
+    memset(&xst, 0, sizeof(xst));
+    for (int i = 0; i < 1000 && !g_stop; ++i) {
+        if (xfd < 0) xfd = open(xvfb_path, O_RDONLY | O_CLOEXEC);
+        if (xfd >= 0 && fstat(xfd, &xst) == 0 && xst.st_size >= 100) break;
+        usleep(10000);
+    }
+    if (xfd < 0 || xst.st_size < 100) {
+        perror("open Xvfb screen");
+        if (xfd >= 0) close(xfd);
+        munmap(dst_map, dst_sz);
+        return 1;
+    }
+    uint8_t *xmap = (uint8_t *)mmap(NULL, (size_t)xst.st_size, PROT_READ, MAP_SHARED, xfd, 0);
+    close(xfd);
+    if (xmap == MAP_FAILED) {
+        perror("mmap Xvfb screen");
+        munmap(dst_map, dst_sz);
+        return 1;
+    }
+
+    uint32_t hdr_size = read_be32(xmap + 0);
+    uint32_t src_w = read_be32(xmap + 16);
+    uint32_t src_h = read_be32(xmap + 20);
+    uint32_t bpp = read_be32(xmap + 44);
+    uint32_t bpl = read_be32(xmap + 48);
+    uint32_t ncolors = read_be32(xmap + 76);
+    size_t pixel_off = (size_t)hdr_size + (size_t)ncolors * 12u;
+
+    if (src_w == 0 || src_h == 0 || bpp != 32 || pixel_off >= (size_t)xst.st_size) {
+        fprintf(stderr, "rootspace-linux-bridge: unsupported Xvfb XWD %ux%u bpp=%u\n", src_w, src_h, bpp);
+        munmap(xmap, (size_t)xst.st_size);
+        munmap(dst_map, dst_sz);
+        return 1;
+    }
+
+    pthread_t in_th;
+    struct InputCtx ictx = {
+        .socket_path = input_socket,
+        .display_name = display_name,
+        .width = src_w,
+        .height = src_h,
+    };
+    bool have_in = false;
+    if (input_socket && pthread_create(&in_th, NULL, input_thread, &ictx) == 0) {
+        have_in = true;
+    }
+
+    const uint32_t copy_w = src_w < dst_w ? src_w : dst_w;
+    const uint32_t copy_h = src_h < dst_h ? src_h : dst_h;
+    const size_t row_bytes = (size_t)copy_w * 4u;
+    const size_t row_stride = (row_bytes + 7u) & ~(size_t)7u; /* 8-byte aligned for SWAR */
+    uint8_t *prev_raw = (uint8_t *)malloc(row_stride * (size_t)copy_h);
+    if (!prev_raw) {
+        g_stop = 1;
+        if (have_in) pthread_join(in_th, NULL);
+        munmap(xmap, (size_t)xst.st_size);
+        munmap(dst_map, dst_sz);
+        return 1;
+    }
+
+    hdr->flags = 2u;
+    fprintf(stderr, "rootspace-linux-bridge: mirroring Xvfb %ux%u -> %ux%u (SWAR+row-skip)\n",
+            src_w, src_h, dst_w, dst_h);
+
+    const uint8_t *src_base = xmap + pixel_off;
+    bool first_frame = true;
+    uint64_t last_active_ns = monotonic_ns();
+    const uint64_t active_interval_us = 16666ull; /* 60 Hz */
+    const uint64_t idle_interval_us = 50000ull;   /* 20 Hz */
+
+    while (!g_stop) {
+        uint64_t t0_ns = monotonic_ns();
+        bool changed = false;
+        uint32_t odd = 0;
+
+        for (uint32_t y = 0; y < copy_h; ++y) {
+            const uint8_t *srow = src_base + (size_t)y * bpl;
+            uint8_t *prow = prev_raw + (size_t)y * row_stride;
+            if (!first_frame && memcmp(srow, prow, row_bytes) == 0) {
+                continue;
+            }
+            if (!changed) {
+                odd = seq_begin((_Atomic uint32_t *)&hdr->seq);
+                changed = true;
+            }
+            memcpy(prow, srow, row_bytes);
+            convert_bgrx_to_rgba_row(dst_px + (size_t)y * dst_w, (const uint32_t *)prow, copy_w);
+        }
+
+        if (changed) {
+            seq_end((_Atomic uint32_t *)&hdr->seq, odd);
+            first_frame = false;
+            last_active_ns = t0_ns;
+        }
+        if (atomic_exchange_explicit(&g_input_dirty, false, memory_order_acq_rel)) {
+            last_active_ns = t0_ns;
+        }
+
+        uint64_t elapsed_us = (monotonic_ns() - t0_ns) / 1000ull;
+        uint64_t target_us = ((t0_ns - last_active_ns) < 500000000ull)
+                ? active_interval_us
+                : idle_interval_us;
+        if (elapsed_us < target_us) {
+            usleep((useconds_t)(target_us - elapsed_us));
+        }
+    }
+
+    free(prev_raw);
+    if (have_in) pthread_join(in_th, NULL);
+    munmap(xmap, (size_t)xst.st_size);
+    munmap(dst_map, dst_sz);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    const char *fb_path = "/run/rootspace/fb0.raw";
+    const char *log_path = NULL;
+    const char *title = "ARCH LINUX ARM";
+    const char *xvfb_path = NULL;
+    const char *input_socket = "/run/rootspace/input.sock";
+    const char *display_name = ":0";
+
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--fb") == 0 && i + 1 < argc) fb_path = argv[++i];
+        else if (strcmp(argv[i], "--console") == 0 && i + 1 < argc) log_path = argv[++i];
+        else if (strcmp(argv[i], "--title") == 0 && i + 1 < argc) title = argv[++i];
+        else if (strcmp(argv[i], "--xvfb") == 0 && i + 1 < argc) xvfb_path = argv[++i];
+        else if (strcmp(argv[i], "--input-socket") == 0 && i + 1 < argc) input_socket = argv[++i];
+        else if (strcmp(argv[i], "--display") == 0 && i + 1 < argc) display_name = argv[++i];
+    }
+
+    signal(SIGINT, on_sig);
+    signal(SIGTERM, on_sig);
+    signal(SIGPIPE, SIG_IGN);
+
+    if (log_path) return run_console(fb_path, log_path, title);
+    if (xvfb_path) return run_xvfb(fb_path, xvfb_path, input_socket, display_name);
+
+    fprintf(stderr, "Usage:\n"
+                    "  %s --console LOG [--title STR] [--fb PATH]\n"
+                    "  %s --xvfb Xvfb_screen0 [--display :0] [--fb PATH] [--input-socket PATH]\n",
+            argv[0], argv[0]);
+    return 2;
+}

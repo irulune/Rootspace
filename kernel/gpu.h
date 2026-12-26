@@ -19,7 +19,7 @@
 
 #include "gpu_link.h"
 
-namespace idroid::gpu {
+namespace rootspace::gpu {
 
 // The class of the accelerator's registry entry Metal matches.
 inline constexpr char kServiceClass[] = "IOAcceleratorES";
@@ -169,4 +169,4 @@ uint32_t surface_row_alignment();
 // reads it as it starts.
 void write_corevideo_alignment();
 
-}  // namespace idroid::gpu
+}  // namespace rootspace::gpu

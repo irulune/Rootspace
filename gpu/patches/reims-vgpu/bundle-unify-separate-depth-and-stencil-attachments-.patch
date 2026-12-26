@@ -25,8 +25,8 @@ wrappers, completed handlers, a following valid buffer, and the stencil
 resolve output's source buffer.
 
 Upstream-Status: Pending
-iDroid: b63d0329ae020b0240e703c5a1d5565fdd044944 (tiann/iDroid#1658)
-iDroid: 6e7719b5088172b8726642206788ff8093b5eced (FengQiuFQ/MapleDroid-Next#263)
+Rootspace: b63d0329ae020b0240e703c5a1d5565fdd044944 (tiann/iDroid#1658)
+Rootspace: 6e7719b5088172b8726642206788ff8093b5eced (FengQiuFQ/MapleDroid-Next#263)
 Signed-off-by: FengQiuFQ <251616687+FengQiuFQ@users.noreply.github.com>
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---

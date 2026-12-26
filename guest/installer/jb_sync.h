@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Synchronizes rootless /private/var/jb/Applications/*.app bundles into containermanagerd
 // bundle containers and LaunchServices, with atomic staging, code-signing verification, and
-// rollback on registration failure. Included by idroid-installd.m and tests/guest/installtxn.m.
-#ifndef IDROID_JB_SYNC_H
-#define IDROID_JB_SYNC_H
+// rollback on registration failure. Included by rootspace-installd.m and tests/guest/installtxn.m.
+#ifndef ROOTSPACE_JB_SYNC_H
+#define ROOTSPACE_JB_SYNC_H
 
 #import <Foundation/Foundation.h>
 #include <errno.h>
@@ -32,7 +32,7 @@ static inline NSString* replaceIPA(NSString* tracking, NSString* entry, NSString
   return replaceInstall(entry, dir, ident, next, registered, info, rebuild, report);
 }
 
-// Atomically installs the peer-authenticated idroid-pkgclient binary at dstPath, sets mode 0755,
+// Atomically installs the peer-authenticated rootspace-pkgclient binary at dstPath, sets mode 0755,
 // and signs it via signFn. Returns NO on any read, write, chmod, signing, or rename failure.
 static inline BOOL installPkgClientBinaryAt(NSString* dstPath, NSString* clientSrcPath,
                                             JBSignBinary signFn,
@@ -503,4 +503,4 @@ static inline void syncJailbreakApps(NSString* jbAppsDir, NSString* trackingPlis
     NSLog(@"JB apps: cannot save reconciled ownership records");
 }
 
-#endif  // IDROID_JB_SYNC_H
+#endif  // ROOTSPACE_JB_SYNC_H

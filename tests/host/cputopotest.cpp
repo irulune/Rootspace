@@ -8,12 +8,12 @@
 #include "../../kernel/cpu_topo.h"
 #include "../../kernel/home_cores.h"
 
-namespace idroid {
+namespace rootspace {
 void logf(const char*, ...) {}
-}  // namespace idroid
+}  // namespace rootspace
 
-namespace cpu_topo = idroid::cpu_topo;
-namespace home_cores = idroid::home_cores;
+namespace cpu_topo = rootspace::cpu_topo;
+namespace home_cores = rootspace::home_cores;
 
 static int failures;
 

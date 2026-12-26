@@ -30,7 +30,7 @@
 #include "shm.h"
 
 
-namespace idroid::threads {
+namespace rootspace::threads {
 
 Registration g_reg;
 bool g_qos_nice = true;
@@ -244,7 +244,7 @@ void* host_thread_main(void* arg) {
     if (s.ready) sem_post(s.ready);
     wait_task_hold();
     thread_startup_leave(th);
-    idroid_enter_guest_state(&s.state.x[0]);
+    rootspace_enter_guest_state(&s.state.x[0]);
   }
   th->tsd = s.regs.x18;
   store_thread_port(s.regs.x18, th->thread_port);
@@ -265,7 +265,7 @@ void* host_thread_main(void* arg) {
   if (hold) thread_mark_started(th);
   wait_task_hold();
   thread_startup_leave(th);
-  idroid_enter_guest_regs(&s.regs.x[0]);
+  rootspace_enter_guest_regs(&s.regs.x[0]);
 }
 
 // ---- workqueue ------------------------------------------------------------------
@@ -989,4 +989,4 @@ trap::Sys workq_kernreturn(trap::Ctx& c, const uint64_t* a) {
   }
 }
 
-}  // namespace idroid::threads
+}  // namespace rootspace::threads

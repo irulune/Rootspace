@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Stress asynchronous GPU block return against a dedicated, otherwise idle GPU host.
 // Build for Android with clang++ -std=c++17 -I kernel -static-libstdc++.
-// Start a separate gpu-host --surface-ram 128 @dev.idroid.panel.gpu-test.UNIQUE
+// Start a separate gpu-host --surface-ram 128 @dev.irulune.rootspace.gpu-test.UNIQUE
 // with its own cache. Pass that socket name as this program's only argument.
 // There is no display, guest or firmware in this test.
 #ifdef NDEBUG
@@ -23,9 +23,9 @@
 #include <thread>
 #include <vector>
 
-using namespace idroid::gpulink;
+using namespace rootspace::gpulink;
 static const char* endpoint;
-constexpr char prefix[] = "@dev.idroid.panel.gpu-test.";
+constexpr char prefix[] = "@dev.irulune.rootspace.gpu-test.";
 // Rgfx accelerator methods used by gpu-host.
 constexpr uint32_t open_context = 0x100, allocate = 0x101, release = 0x102;
 

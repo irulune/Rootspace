@@ -115,7 +115,7 @@ test('pruneCaches deletes selected caches, ignores 404, and respects dryRun', as
         },
     };
     const core = { info: m => logs.push(m), warning: m => warnings.push(m) };
-    const context = { repo: { owner: 'tiann', repo: 'iDroid' }, payload: { repository: { default_branch: 'main' } } };
+    const context = { repo: { owner: 'tiann', repo: 'Rootspace' }, payload: { repository: { default_branch: 'main' } } };
 
     // Dry run deletes nothing via API.
     const dry = await pruneCaches({ github, context, core, dryRun: true });
@@ -163,7 +163,7 @@ test('pruneCaches warns on non-404 delete errors, continues, and handles wrapped
         },
     };
     const core = { info: m => logs.push(m), warning: m => warnings.push(m) };
-    const context = { repo: { owner: 'tiann', repo: 'iDroid' }, payload: {} };
+    const context = { repo: { owner: 'tiann', repo: 'Rootspace' }, payload: {} };
 
     const res = await pruneCaches({ github, context, core, dryRun: false });
     assert.deepEqual(deleted, [4]);

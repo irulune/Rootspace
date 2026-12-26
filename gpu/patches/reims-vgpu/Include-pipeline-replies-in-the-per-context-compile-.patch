@@ -8,7 +8,7 @@ available memory. A pipeline create can also enter the driver before
 replying on Android. Count that work against the same per-context
 limit as finishes and pre-passes. Libraries can take the last thread.
 
-iDroid: #554
+Rootspace: #554
 Upstream-Status: Pending
 Signed-off-by: TangYuanqing <22631775+TangYuanqing@users.noreply.github.com>
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

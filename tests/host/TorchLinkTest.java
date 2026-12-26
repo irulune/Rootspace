@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package dev.idroid.panel;
+package dev.irulune.rootspace;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -77,7 +77,7 @@ public final class TorchLinkTest {
         check(s.isOwnedOn(), "torch starts owned ON");
 
         boolean carryOn = s.beginCameraTakeover();
-        check(carryOn, "camera takeover carries iDroid-owned ON state");
+        check(carryOn, "camera takeover carries Rootspace-owned ON state");
         check(s.isOwnedOn(), "standalone ownership stays provisional until Android confirms takeover");
         check((statusFlags(s) & TorchLinkState.FLAG_AVAILABLE) != 0
                 && (statusFlags(s) & TorchLinkState.FLAG_ON) != 0,
@@ -415,7 +415,7 @@ public final class TorchLinkTest {
     }
 
     // A genuine external OFF arriving after our ON (before the barrier) must clear ownership
-    // at the barrier, and a later external ON must not re-grant ownership to iDroid.
+    // at the barrier, and a later external ON must not re-grant ownership to Rootspace.
     private static void testExternalOffBeforeBarrier() {
         TorchLinkState s = newFlashState(1);
         long e1 = s.onLocalOnSucceeded(1);
@@ -424,9 +424,9 @@ public final class TorchLinkTest {
         s.onOwnershipBarrier(e1);
         check(!s.isOwnedOn(), "external OFF before barrier must clear ownership at barrier");
 
-        // User turns Android flashlight back on externally: iDroid must NOT own it.
+        // User turns Android flashlight back on externally: Rootspace must NOT own it.
         s.onTorchModeChanged(true, 1);
-        check(!s.isOwnedOn(), "external ON must not restore iDroid ownership");
+        check(!s.isOwnedOn(), "external ON must not restore Rootspace ownership");
         check(s.beginReleaseIfOwned(true, true) == TorchLinkState.RELEASE_NOOP,
                 "release must not turn off user-toggled flashlight");
     }
@@ -491,7 +491,7 @@ public final class TorchLinkTest {
 
         // If the Android user turns the flashlight back on, guest disconnect must leave it on.
         s.onTorchModeChanged(true, 3);
-        check(!s.isOwnedOn(), "external ON must not grant iDroid ownership");
+        check(!s.isOwnedOn(), "external ON must not grant Rootspace ownership");
         check(s.beginReleaseIfOwned(true, true) == TorchLinkState.RELEASE_NOOP,
                 "release must not turn off externally-owned flashlight");
     }

@@ -29,9 +29,9 @@ const (
 	packageJobDir = "/var/jb/Library/LaunchDaemons"
 	// A package's job in the cache, before its file's name. launchd starts only the jobs
 	// whose key is under /System/Library/LaunchDaemons (the key of one under /var/jb is
-	// there and never run), so they have keys there, as iDroid's own jobs do, that no file
+	// there and never run), so they have keys there, as Rootspace's own jobs do, that no file
 	// of the firmware has.
-	packageJobKey = "/System/Library/LaunchDaemons/dev.idroid.package."
+	packageJobKey = "/System/Library/LaunchDaemons/dev.irulune.rootspace.package."
 	// More than a job is: a file of another kind is not read into memory.
 	packageJobMaxSize = 1 << 20
 )
@@ -234,7 +234,7 @@ func machServices(job map[string]any) map[string]any {
 // Executables, by name. Those names are listed here before the boot, one a line, for
 // ikernel (proc.cpp, load_tweak_daemons): it has no reader of property lists, and loads the
 // injector into no daemon that no tweak asks for.
-const tweakDaemonsPath = "System/Library/Caches/idroid/tweak-daemons"
+const tweakDaemonsPath = "System/Library/Caches/rootspace/tweak-daemons"
 
 // As many as ikernel keeps, of names as long as it keeps.
 const (
@@ -276,7 +276,7 @@ func tweakDaemons(root string) []string {
 			for _, x := range executables {
 				exe, _ := x.(string)
 				if exe == "" || strings.ContainsAny(exe, "/\n\r\x00") || len(exe) >= tweakDaemonNameSize ||
-					exe == "launchd" || strings.HasPrefix(exe, "idroid-") {
+					exe == "launchd" || strings.HasPrefix(exe, "rootspace-") {
 					continue
 				}
 				if !seen[exe] {

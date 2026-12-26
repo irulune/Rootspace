@@ -2,7 +2,7 @@
 
 /*
  * Compact 5x7 uppercase/ASCII glyph rasterizer (scaled 2x to 10x14 cells) for the
- * Arch Linux ARM live boot & pacman setup console rendered directly to /run/idroid/fb0.raw.
+ * Arch Linux ARM live boot & pacman setup console rendered directly to /run/rootspace/fb0.raw.
  * Clean-room bitmaps (5 bits wide, 7 rows tall).
  */
 #pragma once

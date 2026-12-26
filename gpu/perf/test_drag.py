@@ -39,8 +39,8 @@ dsh() {
 }
 adb() {
     case "$2" in
-        *topResumedActivity*) echo dev.idroid.panel/ ;;
-        *--list*) echo 'iDroid panel#1' ;;
+        *topResumedActivity*) echo dev.irulune.rootspace/ ;;
+        *--list*) echo 'Rootspace panel#1' ;;
         *--latency-clear*|*gpuclk*) ;;
         *--latency*) printf '%s\\n' 16666667 '1 20000000 2' '3 36666667 4' ;;
         *'input swipe'*) cat sample >> boot.log; touch dragged ;;

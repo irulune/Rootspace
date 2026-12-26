@@ -55,7 +55,7 @@ esac
             scratch = root / "scratch"
             scratch.mkdir()
             env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"],
-                       ANDROID_SERIAL="fixture", IDROID_TARGET="shell", FIXTURE=tmp,
+                       ANDROID_SERIAL="fixture", ROOTSPACE_TARGET="shell", FIXTURE=tmp,
                        TMPDIR=str(scratch), FAILURE=failure)
             result = subprocess.run(["bash", str(SCRIPT), "1"], env=env, capture_output=True,
                                     text=True, timeout=10)

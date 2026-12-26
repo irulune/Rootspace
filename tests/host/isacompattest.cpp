@@ -74,7 +74,7 @@ extern "C" unsigned long __wrap_getauxval(unsigned long type) {
   return __real_getauxval(type);
 }
 
-namespace idroid {
+namespace rootspace {
 
 uint32_t g_log_mask = 0;
 
@@ -112,13 +112,13 @@ bool is_pacga_branch(uint64_t, uint32_t) { return false; }
 namespace trap {
 bool copy_in(void* dst, uint64_t src, size_t n) {
   return vm::range_in_guest(src, n) &&
-         idroid_guest_write(dst, reinterpret_cast<const void*>(src), n) == 0;
+         rootspace_guest_write(dst, reinterpret_cast<const void*>(src), n) == 0;
 }
 }  // namespace trap
 
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
+using namespace rootspace;
 
 static int failures = 0;
 
@@ -135,9 +135,9 @@ static void fault_handler(int sig, siginfo_t*, void* ctx) {
   auto* uc = static_cast<ucontext_t*>(ctx);
   const uint64_t pc = uc->uc_mcontext.pc;
   if ((sig == SIGSEGV || sig == SIGBUS) &&
-      pc >= reinterpret_cast<uint64_t>(idroid_guest_word_fault_lo) &&
-      pc < reinterpret_cast<uint64_t>(idroid_guest_word_fault_hi)) {
-    uc->uc_mcontext.pc = reinterpret_cast<uint64_t>(idroid_guest_word_recover);
+      pc >= reinterpret_cast<uint64_t>(rootspace_guest_word_fault_lo) &&
+      pc < reinterpret_cast<uint64_t>(rootspace_guest_word_fault_hi)) {
+    uc->uc_mcontext.pc = reinterpret_cast<uint64_t>(rootspace_guest_word_recover);
     return;
   }
   signal(sig, SIG_DFL);

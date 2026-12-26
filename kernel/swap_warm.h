@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-namespace idroid::swap_warm {
+namespace rootspace::swap_warm {
 
 // Linux 5.14+ MADV_POPULATE_READ: prefault readable pages synchronously without writing.
 // Returns EINVAL on older kernels, and ENOMEM/EACCES (never SIGSEGV) if a VMA changes
@@ -392,4 +392,4 @@ inline Stats warm_swapped_pages(const Config& cfg = {}, const std::atomic<bool>*
   return warm_swapped_pages(c, cancel, defaults);
 }
 
-}  // namespace idroid::swap_warm
+}  // namespace rootspace::swap_warm

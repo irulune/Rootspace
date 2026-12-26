@@ -19,7 +19,7 @@
 #include "../../kernel/proc.h"
 #include "../../kernel/shm.h"
 
-namespace idroid {
+namespace rootspace {
 uint32_t g_log_mask = 0;
 char g_exe_path[1024];
 void logf(const char* fmt, ...) {
@@ -37,9 +37,9 @@ void logf(const char* fmt, ...) {
   fputc('\n', stderr);
   abort();
 }
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
+using namespace rootspace;
 
 static int failures;
 

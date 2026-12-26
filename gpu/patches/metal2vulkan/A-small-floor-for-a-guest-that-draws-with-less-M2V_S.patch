@@ -9,7 +9,7 @@ A Mali-G78 is under the floor by two things alone: shaderOutputLayer, and comput
 it is; a host whose guest is a small system (a watch's) sets M2V_SMALL_FLOOR, which leaves
 those two out.
 
-iDroid: 4d6d72d (#346)
+Rootspace: 4d6d72d (#346)
 Upstream-Status: Pending
 Signed-off-by: Everett <everettjf@live.com>
 Co-authored-by: Claude Fable 5.2 <noreply@anthropic.com>

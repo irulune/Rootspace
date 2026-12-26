@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// fwprep prepares the iOS firmware for iDroid: from the IPSW's members the app downloaded
+// fwprep prepares the iOS firmware for Rootspace: from the IPSW's members the app downloaded
 // (app/src/.../FirmwareDownload.java) to the root ikernel boots. It is the one place each
 // step is done, on the device and on a computer alike:
 //
@@ -12,7 +12,7 @@
 //	fwprep data -root DIR -ikernel PATH [-lockscreen] [-island-fill yes|no|keep]
 //	                                                         the Data volume's restore leftovers
 //	                                                         (data.go; scripts/prepare-data.sh)
-//	fwprep job -root DIR [-packages] [-carplay] [-watch-companion] [-island-fill yes|no] [-lockscreen yes|no]   iDroid's own daemons into launchd's
+//	fwprep job -root DIR [-packages] [-carplay] [-watch-companion] [-island-fill yes|no] [-lockscreen yes|no]   Rootspace's own daemons into launchd's
 //	                                                         job cache (launchd.go)
 //	fwprep locale -root DIR [-locale L ...]                  Android's language, region,
 //	                                                         clock format, appearance (locale.go)

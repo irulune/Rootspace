@@ -10,7 +10,7 @@
 #include "mig.h"
 #include "trap.h"
 
-namespace idroid::ipc {
+namespace rootspace::ipc {
 
 // Fixed names of this task's kernel-object ports (as XNU hands them out at exec).
 inline constexpr uint32_t kTaskName = 0x103;
@@ -296,4 +296,4 @@ int mk_timer_destroy(uint32_t name);
 int mk_timer_arm(uint32_t name, uint64_t deadline_abs);
 int mk_timer_cancel(uint32_t name, uint64_t* result_time);
 
-}  // namespace idroid::ipc
+}  // namespace rootspace::ipc

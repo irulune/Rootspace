@@ -9,7 +9,7 @@
 
 #include "trap.h"
 
-namespace idroid::bsd_aio {
+namespace rootspace::bsd_aio {
 
 // Darwin <sys/aio.h> return codes and list I/O opcodes/modes.
 inline constexpr int kAioAllDone = 0x1;
@@ -79,4 +79,4 @@ bool call(int num, const uint64_t* a, trap::Sys* out, const Ops& ops);
 // Discards all tracked requests and resets lock state (in a forked child or on exec).
 void reset();
 
-}  // namespace idroid::bsd_aio
+}  // namespace rootspace::bsd_aio

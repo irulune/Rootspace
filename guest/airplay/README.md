@@ -11,13 +11,13 @@ the Android phone's.
   That name is in VideoToolbox's own list of encoder plug-ins and the phone's firmware has no file
   there. Every process that looks for encoders loads it; it registers HEVC in `avconferenced`, and
   `ftvc` (H.264) in `airplayd`.
-- **The device** `/dev/idroid-screen-encoder` is the app's `camera.sock` in mode 9. `ikernel`
+- **The device** `/dev/irulune/rootspace-screen-encoder` is the app's `camera.sock` in mode 9. `ikernel`
   opens it for `avconferenced` alone. The app (`VideoEncoderLink.java`) encodes with
   `MediaCodec`, in hardware or not at all: without a hardware HEVC encoder that takes NV12, or
   before Android 10 (API 29), the plug-in declines the session and mirroring does not start.
 - **H.264.** With some receivers `airplayd` does not hand the screen to `avconferenced` and
   encodes it as H.264 itself, asking for `ftvc`. On an iPhone guest it gets
-  `/dev/idroid-carplay-encoder`, the app's `camera.sock` in mode 11 (compatible with camera
+  `/dev/irulune/rootspace-carplay-encoder`, the app's `camera.sock` in mode 11 (compatible with camera
   mode 8's wire format), also with `--no-carplay`
   ([CarPlay display encoder](../carplay/README.md)). This too is hardware only, on Android 10 or
   later.
@@ -60,7 +60,7 @@ All three were found by trying, with a Mac as the receiver.
 
 ## Testing
 
-With the app in front, `python3 spikes/camera/test-encoder.py --package dev.idroid.panel` runs
+With the app in front, `python3 spikes/camera/test-encoder.py --package dev.irulune.rootspace` runs
 the app's side by itself: key frames, colors and bit rates. `tests/abi/necpclaim.c` and
 `tests/abi/sendcontrol.c` and `tests/abi/sockopt.c` (its low-water marks) hold what the
 stream's socket needs of the kernel.

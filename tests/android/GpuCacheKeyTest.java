@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package dev.idroid.panel;
+package dev.irulune.rootspace;
 
 import java.io.File;
 import java.io.IOException;
@@ -12,7 +12,7 @@ public class GpuCacheKeyTest {
     }
 
     private static final String[] NOT_GPU = {
-        "libikernel.so", "libidroidpanel.so", "libidroidrelay.so", "libfwprep.so"
+        "libikernel.so", "librootspacepanel.so", "librootspacerelay.so", "libfwprep.so"
     };
 
     private static void same(String key, File host, File bundle, String system, String what)

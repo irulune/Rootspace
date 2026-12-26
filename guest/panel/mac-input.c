@@ -272,7 +272,7 @@ int main(void) {
   int fd = socket(AF_UNIX, SOCK_STREAM, 0);
   if (fd < 0) return 1;
   struct sockaddr_un addr = {.sun_len = sizeof(addr), .sun_family = AF_UNIX,
-                             .sun_path = "/Users/darwin/Library/.idroid-input"};
+                             .sun_path = "/Users/darwin/Library/.rootspace-input"};
   struct stat st;
   if (lstat(addr.sun_path, &st) == 0 && S_ISSOCK(st.st_mode)) unlink(addr.sun_path);
   if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) ||

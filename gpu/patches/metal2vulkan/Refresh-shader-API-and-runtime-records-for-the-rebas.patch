@@ -4,16 +4,16 @@ Date: Mon, 21 Dec 2026 17:23:24 +0800
 Subject: [PATCH] Refresh shader, API and runtime records for the rebased stack
 
 Regenerate the shader hashes, API signatures, refusal surface, runtime
-fingerprint and opened device chains after the last iDroid change.
+fingerprint and opened device chains after the last Rootspace change.
 
-Update the engine inventory for the iDroid runtime floor. Vertex stores,
+Update the engine inventory for the Rootspace runtime floor. Vertex stores,
 clip distance and fragment subgroups are optional there. The 92 changed
 cells record the corresponding refusals. The fixture list and the other
 14 profiles are unchanged.
 
 Regenerate these records last when the base or the series changes.
 
-Upstream-Status: Inappropriate [records for the iDroid patch series]
+Upstream-Status: Inappropriate [records for the Rootspace patch series]
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---
  .../metal2vulkan-runtime/src/error/basis.rs   |    2 +-

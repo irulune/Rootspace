@@ -10,7 +10,7 @@ The shell and queue test handles lacked both methods, so creating the
 render encoder raised before the command graph could check the alpha
 reference or the queue could check encoder lifetimes.
 
-Upstream-Status: Inappropriate [test fixtures for iDroid render pass patches]
+Upstream-Status: Inappropriate [test fixtures for Rootspace render pass patches]
 Signed-off-by: Everett <everettjf@live.com>
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---

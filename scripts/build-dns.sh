@@ -10,14 +10,14 @@ T=$(mktemp -d "$O/.build.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=27.0 -O1 -Wall -fblocks \
   -framework CoreFoundation -framework SystemConfiguration \
-  guest/dns/idroid-dns.c -o "$T/idroid-dns"
-# Its entitlement lets it publish en0's service to configd as mobile (guest/dns/idroid-dns.c).
-codesign -f -s - --entitlements guest/dns/idroid-dns.entitlements "$T/idroid-dns"
+  guest/dns/rootspace-dns.c -o "$T/rootspace-dns"
+# Its entitlement lets it publish en0's service to configd as mobile (guest/dns/rootspace-dns.c).
+codesign -f -s - --entitlements guest/dns/rootspace-dns.entitlements "$T/rootspace-dns"
 
 xcrun -sdk macosx clang -arch arm64e -mmacosx-version-min=27.0 -O1 -Wall -fblocks \
   -framework CoreFoundation -framework SystemConfiguration \
-  guest/dns/idroid-dns.c -o "$T/idroid-dns-mac"
-codesign -f -s - --entitlements guest/dns/idroid-dns.entitlements "$T/idroid-dns-mac"
+  guest/dns/rootspace-dns.c -o "$T/rootspace-dns-mac"
+codesign -f -s - --entitlements guest/dns/rootspace-dns.entitlements "$T/rootspace-dns-mac"
 
-mv -f "$T/idroid-dns" "$O/idroid-dns"
-mv -f "$T/idroid-dns-mac" "$O/idroid-dns-mac"
+mv -f "$T/rootspace-dns" "$O/rootspace-dns"
+mv -f "$T/rootspace-dns-mac" "$O/rootspace-dns-mac"

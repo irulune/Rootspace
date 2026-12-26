@@ -23,7 +23,7 @@
 #include "../../kernel/path.h"
 #include "../../kernel/proc.h"
 
-namespace idroid {
+namespace rootspace {
 
 static char g_root[256] = "/tmp";
 static bool g_ios = true;
@@ -45,9 +45,9 @@ Cred& cred() { return g_cred; }
 
 void logf(const char*, ...) {}
 
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
+using namespace rootspace;
 namespace d = darwin;
 
 namespace {
@@ -188,9 +188,9 @@ void test_sealed_volume_and_times() {
 void test_guest_xattr_metadata() {
   const char* tmpdir = getenv("TMPDIR");
   char dir[256];
-  if (tmpdir && tmpdir[0]) snprintf(dir, sizeof dir, "%s/idroid-darwin-XXXXXX", tmpdir);
-  else if (access("/tmp", W_OK) == 0) snprintf(dir, sizeof dir, "/tmp/idroid-darwin-XXXXXX");
-  else snprintf(dir, sizeof dir, "/data/local/tmp/idroid-darwin-XXXXXX");
+  if (tmpdir && tmpdir[0]) snprintf(dir, sizeof dir, "%s/rootspace-darwin-XXXXXX", tmpdir);
+  else if (access("/tmp", W_OK) == 0) snprintf(dir, sizeof dir, "/tmp/rootspace-darwin-XXXXXX");
+  else snprintf(dir, sizeof dir, "/data/local/tmp/rootspace-darwin-XXXXXX");
   if (!mkdtemp(dir)) {
     fprintf(stderr, "mkdtemp(%s) failed: %s\n", dir, strerror(errno));
     ++g_failures;
@@ -207,8 +207,8 @@ void test_guest_xattr_metadata() {
   }
 
   // Only assert xattr persistence if the underlying filesystem supports user.* xattrs.
-  if (fsetxattr(fd, "user.idroid.probe", "1", 1, 0) == 0) {
-    fremovexattr(fd, "user.idroid.probe");
+  if (fsetxattr(fd, "user.rootspace.probe", "1", 1, 0) == 0) {
+    fremovexattr(fd, "user.rootspace.probe");
 
     // Creation time round-trip.
     check(d::set_guest_crtime(fpath, fd, 1650000000, 424242) == 0, "set_guest_crtime succeeds");

@@ -1,6 +1,6 @@
 # Architecture & Layout
 
-Technical overview of how iDroid runs unmodified iOS user space on Android, how the Android
+Technical overview of how Rootspace runs unmodified iOS user space on Android, how the Android
 app and links are structured, and where everything lives in the repository.
 
 ## Core design
@@ -38,7 +38,7 @@ app and links are structured, and where everything lives in the repository.
   the ring/silent switch, the phone's accelerometer, gyroscope, magnetometer and light sensor, and the
   device motion and device orientation its motion coprocessor would report are HID event
   services. With GPU acceleration, Metal runs over Vulkan on the phone's GPU
-  ([gpu/README.md](../gpu/README.md)). Speaker output is handled by iDroid's own driver
+  ([gpu/README.md](../gpu/README.md)). Speaker output is handled by Rootspace's own driver
   inside iOS (`guest/audio`), loaded by iOS's audio server as a third-party plugin.
 - **The Android app is the phone.** The app packages `ikernel` (and `fwprep` / `gpu-host`
   where built) as native libraries under `lib/arm64/`, stores the firmware in its private
@@ -74,7 +74,7 @@ preparation step, compiled both as `libfwprep.so` for the Android app and as a h
    several GB back from storage. The cache step then uses the main file's UUID to select
    and apply the patches defined in `tools/fwprep/cache.go`. The standalone `fwprep cache`
    still does all of this on an extracted directory. Each executable mapping's
-   `idroid-tsd-<address>` file identifies the original `TPIDRRO_EL0` reads by address
+   `rootspace-tsd-<address>` file identifies the original `TPIDRRO_EL0` reads by address
    and destination register. At load time ikernel redirects those reads to the current
    thread's `ThreadHost::tsd`, leaving other moves from `x18` alone. It groups nearby
    indexed patches into private, executable file mappings so fork can skip copying
@@ -86,19 +86,19 @@ preparation step, compiled both as `libfwprep.so` for the Android app and as a h
    of libSystem components and the Objective-C runtime. Incremental cache patches
    leave existing indexes intact.
 4. **IOKit registry (`fwprep registry`).** Compiles the device tree into
-   `System/Library/Caches/idroid/registry.bin`. The app refreshes older registries at boot.
+   `System/Library/Caches/rootspace/registry.bin`. The app refreshes older registries at boot.
    For local IPSW installs without a retained tree, fwprep updates the battery and motion
    sensor services in the existing registry and leaves the Data volume in place.
 5. **Data volume (`fwprep data`).** Creates what a restore leaves on an iPhone: Data volume
    directories, persona manifest, finished Setup Assistant state, missing-hardware daemons
    disabled, lock screen switched off (`SBDontLockEver` as a managed preference; keep it
-   with `-lockscreen` / `IDROID_LOCKSCREEN=1`, or at boot prep from the app's Lock Screen
+   with `-lockscreen` / `ROOTSPACE_LOCKSCREEN=1`, or at boot prep from the app's Lock Screen
    setting via `fwprep job -lockscreen`, which also presses the guest side button on
    leaving/returning; there is no guest passcode, so it is not protection), and the
    sparse APFS disk image formatted by
    the firmware's own `newfs_apfs` (what `/dev/disk0s1` reads as for boot-time `fsck`; the
    files themselves live in the root directory).
-6. **Launchd jobs (`fwprep job`).** Registers iDroid's own guest daemons into the firmware's
+6. **Launchd jobs (`fwprep job`).** Registers Rootspace's own guest daemons into the firmware's
    `launchd` job cache (`/System/Library/xpc/launchd.plist`).
 
 `fwprep install` reports each completed step's elapsed time on stderr. These timings appear
@@ -112,7 +112,7 @@ from the firmware, not from a switch:
 
 - **No OS cryptex.** The shared cache is on the System volume; `ikernel` looks for it in
   the cryptex first and then there. The code patches are chosen by the cache's UUID.
-- **Identity.** `fwprep registry` writes `System/Library/Caches/idroid/identity` (model,
+- **Identity.** `fwprep registry` writes `System/Library/Caches/rootspace/identity` (model,
   board, system version, panel) beside the registry for a root that is not the phone's;
   `ikernel` answers `sysctl` and sizes the framebuffer from it, and is the phone without it.
   The panel's shape reaches the app too: the GPU's host draws the guest's panel size
@@ -207,12 +207,12 @@ and the phone's code patches (chosen by the cache's UUID; the functions are the 
   of IDPW carries its 16.16 position plus one (zero means unavailable). Guest IOKit
   `set_properties` runs in forked children, so the published value lives in shm; the
   process that serves the panel link copies it for IDPW. An opt-in setting applies it to
-  the iDroid window only, leaving Android system brightness alone.
+  the Rootspace window only, leaving Android system brightness alone.
 
 From the shell, boot an iPad's root with `ikernel` itself, as the app does:
 
 ```sh
-adb shell "cd /data/local/tmp/idroid && ./ikernel --root root --guest-env CA_DISABLE_ASYNCHRONOUS=1 /sbin/launchd"
+adb shell "cd /data/local/tmp/rootspace && ./ikernel --root root --guest-env CA_DISABLE_ASYNCHRONOUS=1 /sbin/launchd"
 ```
 
 `scripts/boot.sh` is the phone's and is not for an iPad's root: it puts the phone's device
@@ -241,7 +241,7 @@ benchmarking, and [docs/gpu/README.md](gpu/README.md) for driver workaround deep
 
 ## The Android app (`app/`)
 
-`app/` (package `dev.idroid.panel`, plain Java + JNI, built without Gradle via
+`app/` (package `dev.irulune.rootspace`, plain Java + JNI, built without Gradle via
 `scripts/build-apk.sh`):
 
 - **Display & input (`PanelView.java`, `DisplayLink.java`, `PanelLink.java`, `OrientationLockSync.java`).** Shows the
@@ -249,8 +249,8 @@ benchmarking, and [docs/gpu/README.md](gpu/README.md) for driver workaround deep
   large as fits when aspect ratios differ). There are no on-screen hardware buttons:
   Android's volume keys map to iOS's volume keys, Android's ringer mode is the position of
   iOS's ring/silent switch (silent or vibrate is silent), Android's auto-rotate lock and
-  iOS's Control Center orientation lock stay synchronized through `idroid-installd`
-  (`/dev/idroid-orientation-lock` and `AXSpringBoardServer`, updating only the app window's
+  iOS's Control Center orientation lock stay synchronized through `rootspace-installd`
+  (`/dev/irulune/rootspace-orientation-lock` and `AXSpringBoardServer`, updating only the app window's
   orientation without `WRITE_SETTINGS`; iPadOS locks the way SpringBoard faces, so a
   tablet's lock is lifted first and set once SpringBoard faces the panel's way, after iOS
   confirmed the lift and, when it is not upright, the panel has re-sent its orientation (again
@@ -402,20 +402,20 @@ benchmarking, and [docs/gpu/README.md](gpu/README.md) for driver workaround deep
   for an installed Mac. Open or save files there to work with the same files as Finder's
   **Downloads** folder, even when the Mac is off. Refresh or reopen a folder after changes
   on the other side. Nothing is copied automatically to Android's public Downloads folder.
-- **Location (`LocationLink.java`).** While iDroid is in front on an iPhone or iPad, Android's
+- **Location (`LocationLink.java`).** While Rootspace is in front on an iPhone or iPad, Android's
   fused (or GPS and network) provider's fixes go over the battery link, each with the time
   Android made it. `ikernel` keeps the latest in the shared arena and serves it as
-  `net.idroid.location` only to a program signed with `dev.idroid.location.read`:
-  `idroid-location` (`guest/location`), which hands it to `locationd` as its simulated
+  `net.rootspace.location` only to a program signed with `dev.irulune.rootspace.location.read`:
+  `rootspace-location` (`guest/location`), which hands it to `locationd` as its simulated
   location (CoreLocation's `CLSimulationManager`) and switches Location Services on once per
-  root. While a GPS accessory is connected, `idroid-location` stops its simulation so
+  root. While a GPS accessory is connected, `rootspace-location` stops its simulation so
   `locationd` can use the receiver. It resumes from the latest Android fix two seconds after
   the last receiver disconnects, allowing a short reconnect. Apps still ask `locationd`,
   which answers as the user allowed each of them.
 - **Mobile signal (`CellularLink.java`).** iOS has no baseband here. Where the user turns this on,
   the phone's SIM cards (signal bars, carrier, network type) go over the battery link while
-  iDroid is in front, and `idroid-cellular` (`guest/cellular`) waits for each report in
-  `net.idroid.cellular` and publishes it as an override of iOS's status bar data
+  Rootspace is in front, and `rootspace-cellular` (`guest/cellular`) waits for each report in
+  `net.rootspace.cellular` and publishes it as an override of iOS's status bar data
   (SystemStatus's `STStatusBarOverridesStatusDomainPublisher`). Only the status bar and Control
   Center's header change: CoreTelephony still reports no SIM card. SpringBoard keeps the
   overrides in `StatusBarOverrides.archive` over a restart, so `GuestFiles` deletes that before
@@ -425,7 +425,7 @@ benchmarking, and [docs/gpu/README.md](gpu/README.md) for driver workaround deep
   and Android's media volume scales on top.
 - **Haptics (`HapticLink.java`).** iOS synthesizes its haptics as a waveform and plays it on an
   audio device with the UID `Actuator`, which the speaker's driver has too (`guest/audio`). The
-  driver opens `/dev/idroid-haptic` while iOS runs that device, and `ikernel` connects it to
+  driver opens `/dev/irulune/rootspace-haptic` while iOS runs that device, and `ikernel` connects it to
   the app's `haptic.sock`. `HapticDetector` finds the taps and the vibrations in the
   waveform, and `Haptics` plays them on the device's motor. Taps can use OPPO's linear motor
   effects or RichTap on devices without Android click and tick primitives. Sustained vibrations
@@ -436,21 +436,21 @@ benchmarking, and [docs/gpu/README.md](gpu/README.md) for driver workaround deep
   when the app configures the socket. IOKit reads one report per request and notifies clients
   with active registrations when the gauge changes.
 - **Boot screen & icon (`BootAnimation.java`, `tools/gen_logo.py`).** While iOS has no frame
-  yet, displays the iDroid logo (an Android robot with an apple on its belly).
+  yet, displays the Rootspace logo (an Android robot with an apple on its belly).
   `BootAnimation.java` animates the robot tipping its head open and the apple hopping in,
   currently disabled (`PanelView.ANIMATE`) so 60 FPS redraws do not compete for CPU during
   iOS boot. `tools/gen_logo.py` generates the launcher icon vectors and
-  `assets/idroid-logo.svg`.
+  `assets/rootspace-logo.svg`.
 - **iOS's end (`Kernel.java`).** `watchEnd` waits for launchd's process, or `watchReattached` for
   that of a system an earlier app process booted. Power Off and Restart in iOS say what they
   want in launchd's exit status and in `ikernel.reboot`: the app closes, or boots iOS again. Any
   other end nobody asked for is a failure, whenever it comes. The background service stops, the
   processes launchd left behind end, and the panel says that iOS did not start or, where it had
   come up, that it stopped, with the log's last word on it. A companion watch goes on. Coming
-  back to iDroid boots iOS.
+  back to Rootspace boots iOS.
 - **IPA installer (`InstallActivity.java`, `Installer.java`, `guest/installer/`).** Sharing
-  or opening an `.ipa` with iDroid ("Install in iOS") unpacks the `.app` into an inbox in
-  the root; the guest daemon `dev.idroid.installd` (`guest/installer/idroid-installd.m`)
+  or opening an `.ipa` with Rootspace ("Install in iOS") unpacks the `.app` into an inbox in
+  the root; the guest daemon `dev.irulune.rootspace.installd` (`guest/installer/rootspace-installd.m`)
   creates its containers, moves it in, and triggers an app database rebuild so it appears on
   the last Home Screen page. Only unencrypted apps run (App Store downloads are encrypted).
 
@@ -476,7 +476,7 @@ a one-byte `P` notice on its own connection. Only a foreground notice after
 user input can open a permission prompt. The worker waits for a grant and
 focus before serving a queued scan. If access is denied, the adapter becomes
 unavailable, or the guest boots without access, the panel sends `B` through
-the quick-actions FIFO. On a boot with `kern.idroid.bluetooth`, the installer
+the quick-actions FIFO. On a boot with `kern.rootspace.bluetooth`, the installer
 daemon uses the guest's BluetoothManager to request power off. It never
 powers the guest on. No Android setting stores a second power state.
 
@@ -508,7 +508,7 @@ can subscribe on its first visit. Closing the socket cancels the wait.
 To test radio discovery, put an accessory in discoverable mode before
 opening **Settings → Bluetooth** with Android idle. Look for its name under
 Devices. Leave and reopen the page for another scan. After each radio search,
-the `iDroidBluetooth` log counts discovery broadcasts, Classic or dual-mode
+the `RootspaceBluetooth` log counts discovery broadcasts, Classic or dual-mode
 results, those missing RSSI and records sent to the guest. It omits names
 and addresses.
 
@@ -706,7 +706,7 @@ responder chooses its source per datagram.
 
 The app also restores the phone's CarPlay launch jobs through
 `fwprep job -carplay`. If that fails, CarPlay stays off for that boot. The display's encoder does not depend on it: on any
-iPhone boot the kernel exposes `/dev/idroid-carplay-encoder` to `airplayd`
+iPhone boot the kernel exposes `/dev/irulune/rootspace-carplay-encoder` to `airplayd`
 and the `H264H7.videoencoder` plug-in registers `ftvc` there, which screen
 mirroring uses too when `airplayd` encodes H.264 itself. The phone's separate
 HEVC mirroring and camera paths continue to use their existing devices.
@@ -778,7 +778,7 @@ In a shared log archive, `device.txt` reports the saved IPv4 default route as
 has no IPv4 records. Check the timestamp of `network-v4` in the file listing.
 The snapshot can outlive the panel and does not establish Internet reachability.
 
-Guest networking (`kernel/bsd_net.cpp`, `guest/dns/idroid-dns.c`) uses Android sockets and
+Guest networking (`kernel/bsd_net.cpp`, `guest/dns/rootspace-dns.c`) uses Android sockets and
 the app's network access:
 
 - Outbound access is enabled by default for every guest app and background service,
@@ -801,7 +801,7 @@ the app's network access:
 - A socket's low-water marks (`SO_SNDLOWAT`, `SO_RCVLOWAT`) are kept as XNU keeps them, at
   most the buffer's size. Linux refuses to set the send mark, which `Network.framework` sets to
   a datagram's size when the datagram would block, before it waits to send it again.
-- The optional `idroid-dns` daemon uses Android's resolver for IPv4 lookups. It answers
+- The optional `rootspace-dns` daemon uses Android's resolver for IPv4 lookups. It answers
   `Network.framework` on `com.apple.dnssd.service`. For libc's `getaddrinfo`, it answers
   `mDNSResponder` on the guest's private UDP port `127.0.0.1:53`. It starts at boot so a
   libc lookup can be the first request. If the private UDP listener fails to start,
@@ -810,7 +810,7 @@ the app's network access:
   in configd's store. On iOS it also publishes the real en0 service's enabled proxy
   settings from `preferences.plist` to `State:/Network/Global/Proxies` for CFNetwork.
   When the user clears the proxy, `fwprep` mirrors the disabled dictionary to the
-  synthetic service and `idroid-dns` removes the global key. A failed read or invalid
+  synthetic service and `rootspace-dns` removes the global key. A failed read or invalid
   service order leaves the previous value in place. The daemon's entitlement allows
   writes to all three keys. With a gateway, configd can select the primary service. On a
   direct route, the daemon publishes a supplemental resolver matching the root domain. It
@@ -827,7 +827,7 @@ the app's network access:
   port becomes one too, even before the port has a server (a datagram for a port with no
   server is dropped); the guest sees `127.0.0.1` addresses on both ends. Other loopback
   addresses and ports stay the host's. Such a socket cannot reach the network outside, and
-  only its socket-level options apply. Run `IDROID_TARGET=app scripts/test-guest.sh loopdgram`
+  only its socket-level options apply. Run `ROOTSPACE_TARGET=app scripts/test-guest.sh loopdgram`
   on Android. Some devices deny the adb shell user filesystem socket binds.
 - WebKit Networking falls back to TCP for HTTPS: IPv4 UDP port 443 attempts via `connectx`
   return `ENETUNREACH` because QUIC path migration requires NECP flow registrations not yet
@@ -835,13 +835,13 @@ the app's network access:
 
 In launcher Settings for an iPhone or iPad, **Network diagnostics** first shows
 Android's validation and VPN state. Only **Run check** asks the running guest's
-`idroid-installd` to check IPv4 on `en0`, resolve `example.com.` with libc and
+`rootspace-installd` to check IPv4 on `en0`, resolve `example.com.` with libc and
 send a single HTTPS HEAD to `https://example.com/` even if libc returns no address.
 URLSession can resolve independently. A lookup taking ten seconds or more still
 ends the check before HTTPS. The session uses no cookies,
 credentials or cache and declines redirects. The site can see the public source IP.
 The guest writes one status byte per stage to a fresh private file beside the
-root through `/dev/idroid-network-report`. The report contains no addresses.
+root through `/dev/irulune/rootspace-network-report`. The report contains no addresses.
 An absent helper or a missing report leaves the guest status unknown.
 
 To check DNS on a booted test system, build `tests/guest/dnslookup.c` with
@@ -867,9 +867,9 @@ and malformed names. A standalone guest does not run the system daemons.
   simultaneously.
 - **Audio link.** A second socket: `--audio-socket` (`files/audio.sock`), or TCP on the
   port after the panel's (`127.0.0.1:27043`). The driver in iOS's audio server
-  (`guest/audio/idroid_audio.c`: an `AudioServerPlugIn` exposing an output device named
+  (`guest/audio/rootspace_audio.c`: an `AudioServerPlugIn` exposing an output device named
   `Speaker`, matching the firmware's built-in speaker routing) writes each mixed cycle to
-  `/dev/idroid-audio` (a synthetic device exposed by `ikernel`), which streams stereo 48 kHz
+  `/dev/irulune/rootspace-audio` (a synthetic device exposed by `ikernel`), which streams stereo 48 kHz
   PCM (Float32 on iPhone, signed 16-bit on iPad and Mac) to connected clients only while
   audio is playing. Everything above the driver
   (sessions, routing, volume, mixing) is unmodified iOS.
@@ -895,7 +895,7 @@ and malformed names. A standalone guest does not run the system daemons.
 | `tools/` | `panel.py` (panel and audio link client), `display-relay.c`, `gen_logo.py`, `gen_mig_names.py`, `gen_trap_names.py` |
 | `guest/airplay/` | VideoToolbox encoder plug-in (`H264H7.videoencoder`) for AirPlay HEVC mirroring and `ftvc` (H.264, AirPlay and CarPlay) ([guest/airplay/README.md](../guest/airplay/README.md), `scripts/build-airplay.sh`) |
 | `guest/audio/` | speaker and actuator driver loaded by iOS's audio server (built with the iOS SDK, `arm64e`) |
-| `guest/dns/` | IPv4 DNS bridge (`idroid-dns`) for libc and `Network.framework` (`scripts/build-dns.sh`) |
+| `guest/dns/` | IPv4 DNS bridge (`rootspace-dns`) for libc and `Network.framework` (`scripts/build-dns.sh`) |
 | `guest/gamepad/` | GameController HID feedback plugin (haptics, lights, sensors) (`scripts/build-gamepad.sh`) |
 | `guest/installer/` | IPA installer daemon inside iOS (`scripts/build-installer.sh`) |
 | `guest/carplay/` | [Wireless CarPlay](../guest/carplay/README.md) `ftvc` display encoder helpers (built into `H264H7.videoencoder` by `scripts/build-airplay.sh`) |
@@ -905,15 +905,14 @@ and malformed names. A standalone guest does not run the system daemons.
 | `guest/location/` | location daemon: the host's fixes to `locationd` as a simulated location (`scripts/build-location.sh`) |
 | `guest/airdrop/` | AirDrop window adapter: collects what the share sheet shares and hands it to Android's Quick Share through `GuestAirDrop` (`scripts/build-installer.sh`) |
 | `guest/maps/` | Maps widget snapshot adapter: MapKit draws in-process so Home Screen widgets are not a black surface (`scripts/build-installer.sh`) |
-| `guest/panel/` | Core Motion plugin that publishes Android sensor samples to iOS (`idroid-sensors.dylib`), and what SpringBoard draws on a screen that no iPhone has: the status bar and Dynamic Island in line with the camera hole, the Home Screen's layout and icon editing (`idroid-status-bar.dylib`) (`scripts/build-installer.sh`) |
+| `guest/panel/` | Core Motion plugin that publishes Android sensor samples to iOS (`rootspace-sensors.dylib`), and what SpringBoard draws on a screen that no iPhone has: the status bar and Dynamic Island in line with the camera hole, the Home Screen's layout and icon editing (`rootspace-status-bar.dylib`) (`scripts/build-installer.sh`) |
 | `guest/share/` | IPA share sheet, Install app, and read-only Android folder in Files (`scripts/build-installer.sh`) |
 | `gpu/` | hardware rendering: `gpu-host`, patches to `reims-vgpu` and `metal2vulkan`, Metal bundle compat stubs, device records, tests & perf scripts ([gpu/README.md](../gpu/README.md)) |
-| `app/` | the Android app (`dev.idroid.panel`, plain Java + JNI) |
-| `scripts/` | build, run, boot, demo, test, and symbolication scripts; `device.sh` defines `IDROID_TARGET` (`shell`, `app` or `local`) |
+| `app/` | the Android app (`dev.irulune.rootspace`, plain Java + JNI) |
+| `scripts/` | build, run, boot, demo, test, and symbolication scripts; `device.sh` defines `ROOTSPACE_TARGET` (`shell`, `app` or `local`) |
 | `tests/guest/` | self-checking test programs that run as iOS processes (built with the iOS SDK, `arm64e`) |
 | `tests/host/` | tests of `ikernel`'s own parts, run on the device |
 | `docs/` | developer documentation and GPU engineering notes |
-| `site/` | the website, [idroid.run](https://idroid.run/), published to GitHub Pages by `.github/workflows/site.yml` on pushes to `main` |
 | `spikes/p0probe.c` | checks what a host allows (seccomp traps, PAuth keys, etc.) |
 | `work/` *(ignored)* | firmware, root file system, prepared cache; under `work/src`, Apple's open sources for reference (`kernel/gen/` was made from [xnu](https://github.com/apple-oss-distributions/xnu) at `xnu-12377.1.9`) and `reims-vgpu`/`metal2vulkan` working copies |
 | `build/` *(ignored)* | all build outputs |

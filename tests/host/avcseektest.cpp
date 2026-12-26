@@ -9,7 +9,7 @@
 #include <cstdlib>
 
 namespace {
-using namespace idroid::avc;
+using namespace rootspace::avc;
 
 enum Sample { Unmarked, Key, Delta, Partial, Dependent };
 Ref notSync = &notSync, partial = &partial, depends = &depends, cfFalse = &cfFalse;

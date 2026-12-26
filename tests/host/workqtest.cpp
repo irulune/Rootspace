@@ -48,7 +48,7 @@
 #include "../../kernel/trap.h"
 #include "../../kernel/vm.h"
 
-namespace idroid {
+namespace rootspace {
 char g_exe_path[1024];  // the test replaces kernel/main.cpp
 bool g_carplay = false;
 }
@@ -77,10 +77,10 @@ T* in_guest(const T& v) {
   const uint64_t size = (sizeof v + 15) & ~15ull;
   if (owner != getpid() || end - next < size) {
     uint64_t at = 0x300000000ull;
-    if (idroid::vm::map_anon(&at, idroid::vm::kPage, 0, 1 /* ANYWHERE */, 3) != 0) abort();
+    if (rootspace::vm::map_anon(&at, rootspace::vm::kPage, 0, 1 /* ANYWHERE */, 3) != 0) abort();
     owner = getpid();
     next = at;
-    end = at + idroid::vm::kPage;
+    end = at + rootspace::vm::kPage;
   }
   T* p = reinterpret_cast<T*>(next);
   next += size;
@@ -112,7 +112,7 @@ long linux_getpriority() {
   return x0;
 }
 
-// Invokes a Darwin trap from inside a guest upcall through idroid_fast_svc_entry,
+// Invokes a Darwin trap from inside a guest upcall through rootspace_fast_svc_entry,
 // capturing both x0 and the Darwin BSD error carry flag (NZCV.C).
 struct DarwinTrapResult {
   uint64_t v0;
@@ -122,7 +122,7 @@ struct DarwinTrapResult {
 DarwinTrapResult guest_darwin_trap_checked(int64_t nr, uint64_t a0 = 0, uint64_t a1 = 0,
                                            uint64_t a2 = 0, uint64_t a3 = 0, uint64_t a4 = 0,
                                            uint64_t a5 = 0, uint64_t a6 = 0, uint64_t a7 = 0) {
-  static_assert(__builtin_offsetof(idroid::ThreadHost, fast_uc) +
+  static_assert(__builtin_offsetof(rootspace::ThreadHost, fast_uc) +
                     __builtin_offsetof(ucontext_t, uc_mcontext) +
                     __builtin_offsetof(mcontext_t, pc) ==
                 1048);
@@ -142,7 +142,7 @@ DarwinTrapResult guest_darwin_trap_checked(int64_t nr, uint64_t a0 = 0, uint64_t
       "str x16, [x17, #72]\n"
       "adr x15, 1f\n"
       "str x15, [x17, #1048]\n"
-      "b idroid_fast_svc_entry\n"
+      "b rootspace_fast_svc_entry\n"
       "1:\n"
       "cset %w[carry], cs\n"
       : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3), "+r"(x4), "+r"(x5), "+r"(x6), "+r"(x7),
@@ -171,13 +171,13 @@ bool delivered(uint64_t ident) {
   // kevent_qos_s (kernel/kevent.cpp): EVFILT_USER, EV_ADD | EV_ONESHOT,
   // _PTHREAD_PRIORITY_EVENT_MANAGER_FLAG, NOTE_TRIGGER.
   const auto* ev = in_guest(Event{ident, -10, 0x11, 0x02000000, 0, 0x01000000, 0, 0, {}});
-  idroid::kevent::workq_apply(reinterpret_cast<uint64_t>(ev), 1);
+  rootspace::kevent::workq_apply(reinterpret_cast<uint64_t>(ev), 1);
   pollfd p{events[0], POLLIN, 0};
   uint64_t got = 0;
   if (poll(&p, 1, 2000) == 1 && read(events[0], &got, sizeof got) == sizeof got && got == ident)
     return true;
   fprintf(stderr, "manager event %llu not delivered (pending: %d)\n",
-          static_cast<unsigned long long>(ident), idroid::kevent::workq_pending(true));
+          static_cast<unsigned long long>(ident), rootspace::kevent::workq_pending(true));
   return false;
 }
 
@@ -190,7 +190,7 @@ struct WorkerReport {
 
 [[noreturn]] void remint_worker_upcall(uint64_t self, uint64_t kport, uint64_t, const uint64_t*,
                                        uint64_t flags, uint64_t) {
-  using namespace idroid::gen;
+  using namespace rootspace::gen;
   const uint32_t tsd_port = *reinterpret_cast<const uint32_t*>(self + 16 + 8);
   const uint64_t task = guest_darwin_trap(-static_cast<int64_t>(M_task_self_trap));
   if (!(flags & 0x00020000 /* WQ_FLAG_THREAD_REUSE */)) {
@@ -212,7 +212,7 @@ struct WorkerReport {
 }
 
 bool test_worker_reminted_port() {
-  using namespace idroid;
+  using namespace rootspace;
   threads::g_reg = {0, reinterpret_cast<uint64_t>(remint_worker_upcall), 16384, 0, 16, 8};
   ThreadHost* th = thread_prepare();
   ucontext_t uc{};
@@ -282,7 +282,7 @@ bool test_worker_reminted_port() {
 
 [[noreturn]] void workloop_rebind_upcall(uint64_t, uint64_t kport, uint64_t, const uint64_t* list,
                                          uint64_t flags, uint64_t n) {
-  using namespace idroid::gen;
+  using namespace rootspace::gen;
   if (n >= 1 && (flags & 0x00400000 /* WQ_FLAG_THREAD_WORKLOOP */)) {
     uint64_t ident = list[0];
     if (ident == 10) {
@@ -300,7 +300,7 @@ bool test_worker_reminted_port() {
 }
 
 bool test_workloop_servicer_rebind() {
-  using namespace idroid;
+  using namespace rootspace;
   threads::g_reg = {0, reinterpret_cast<uint64_t>(workloop_rebind_upcall), 16384, 0, 16, 8};
   ucontext_t uc{};
   trap::Ctx ctx{&uc, current_thread()};
@@ -340,7 +340,7 @@ constexpr uint32_t kDropCycles = 16;
 
 [[noreturn]] void bounded_drop_upcall(uint64_t self, uint64_t kport, uint64_t, const uint64_t* list,
                                       uint64_t flags, uint64_t n) {
-  using namespace idroid::gen;
+  using namespace rootspace::gen;
   if (n >= 1 && (flags & 0x00400000 /* WQ_FLAG_THREAD_WORKLOOP */)) {
     const uint32_t step = static_cast<uint32_t>(list[0]);
     const uint32_t tsd_port = *reinterpret_cast<const uint32_t*>(self + 16 + 8);
@@ -365,7 +365,7 @@ constexpr uint32_t kDropCycles = 16;
 }
 
 bool test_repeated_drop_bounded_ports() {
-  using namespace idroid;
+  using namespace rootspace;
   threads::g_reg = {0, reinterpret_cast<uint64_t>(bounded_drop_upcall), 16384, 0, 16, 8};
   ucontext_t uc{};
   trap::Ctx ctx{&uc, current_thread()};
@@ -432,7 +432,7 @@ bool test_repeated_drop_bounded_ports() {
 }
 
 bool test_kqueue_close_reclaims_slots_and_knotes() {
-  using namespace idroid;
+  using namespace rootspace;
   int pfd[2] = {-1, -1};
   if (pipe(pfd) != 0) return false;
   ThreadHost* th = thread_prepare();
@@ -516,12 +516,12 @@ bool test_kqueue_close_reclaims_slots_and_knotes() {
   auto waiter_fn = [](void* arg) -> void* {
     auto* w = static_cast<WaitState*>(arg);
     ucontext_t wuc{};
-    idroid::trap::Ctx wctx{&wuc, nullptr};
+    rootspace::trap::Ctx wctx{&wuc, nullptr};
     uint64_t args[6] = {static_cast<uint64_t>(w->kq), 0, 0,
                         reinterpret_cast<uint64_t>(w->ev), 1, reinterpret_cast<uint64_t>(w->ts)};
     struct timespec t0 {}, t1{};
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    auto r = idroid::kevent::kevent(wctx, 363, args);
+    auto r = rootspace::kevent::kevent(wctx, 363, args);
     clock_gettime(CLOCK_MONOTONIC, &t1);
     w->err = r.err;
     w->took_ms = static_cast<uint64_t>(
@@ -649,13 +649,13 @@ bool test_kqueue_close_reclaims_slots_and_knotes() {
           [](void* arg) -> void* {
             auto* w = static_cast<ReadyWaitState*>(arg);
             ucontext_t wuc{};
-            idroid::trap::Ctx wctx{&wuc, nullptr};
+            rootspace::trap::Ctx wctx{&wuc, nullptr};
             uint64_t args[6] = {static_cast<uint64_t>(w->kq), 0, 0,
                                 reinterpret_cast<uint64_t>(w->ev), 1,
                                 reinterpret_cast<uint64_t>(w->ts)};
             struct timespec t0 {}, t1{};
             clock_gettime(CLOCK_MONOTONIC, &t0);
-            auto r = idroid::kevent::kevent(wctx, 363, args);
+            auto r = rootspace::kevent::kevent(wctx, 363, args);
             clock_gettime(CLOCK_MONOTONIC, &t1);
             w->err = r.err;
             w->count = r.v0;
@@ -689,7 +689,7 @@ bool test_kqueue_close_reclaims_slots_and_knotes() {
 }
 
 bool run_in_fork(bool (*fn)()) {
-  auto child = idroid::proc::fork();
+  auto child = rootspace::proc::fork();
   if (child.err) return false;
   if (child.v1) _exit(fn() ? 0 : 1);
   int status = 0;
@@ -715,7 +715,7 @@ std::atomic<int> g_cap_gate{0};
   }
   g_cap_in_flight.fetch_sub(1, std::memory_order_acq_rel);
   g_cap_done.fetch_add(1, std::memory_order_release);
-  guest_darwin_trap(idroid::gen::B_workq_kernreturn, 0x004 /* WQOPS_THREAD_RETURN */);
+  guest_darwin_trap(rootspace::gen::B_workq_kernreturn, 0x004 /* WQOPS_THREAD_RETURN */);
   for (;;) asm volatile("wfe");
 }
 
@@ -725,7 +725,7 @@ std::atomic<int> g_blk_done{0};
 
 [[noreturn]] void blocking_worker_upcall(uint64_t, uint64_t, uint64_t, const uint64_t*, uint64_t,
                                          uint64_t) {
-  using namespace idroid::gen;
+  using namespace rootspace::gen;
   int id = g_blk_seq.fetch_add(1, std::memory_order_acq_rel);
   if (id < 2) {
     // First two workers fill the max_active=2 cap and block in ulock_wait until the 3rd runs.
@@ -744,7 +744,7 @@ std::atomic<int> g_blk_done{0};
 }
 
 bool test_constrained_cap_and_blocking() {
-  using namespace idroid;
+  using namespace rootspace;
   threads::g_max_active_constrained_override = 2;
   ThreadHost* th = thread_prepare();
   ucontext_t uc{};
@@ -827,7 +827,7 @@ size_t g_wv_bytes_per_pipe = 0;
 
 [[noreturn]] void writev_blocking_worker_upcall(uint64_t, uint64_t, uint64_t, const uint64_t*,
                                                 uint64_t, uint64_t) {
-  using namespace idroid::gen;
+  using namespace rootspace::gen;
   int id = g_wv_seq.fetch_add(1, std::memory_order_acq_rel);
   if (id < 2) {
     // Each writer fills its own pipe via blocking B_writev, occupying both max_active=2 slots
@@ -866,7 +866,7 @@ size_t g_wv_bytes_per_pipe = 0;
 }
 
 bool test_blocking_writev_admission() {
-  using namespace idroid;
+  using namespace rootspace;
   threads::g_max_active_constrained_override = 2;
   ThreadHost* th = thread_prepare();
   ucontext_t uc{};
@@ -915,13 +915,13 @@ uint64_t g_open_paths[2] = {0, 0};
 
 [[noreturn]] void blocking_open_worker_upcall(uint64_t, uint64_t, uint64_t, const uint64_t*,
                                               uint64_t, uint64_t) {
-  using namespace idroid::gen;
+  using namespace rootspace::gen;
   int id = g_open_seq.fetch_add(1, std::memory_order_acq_rel);
   if (id < 2) {
     // Both slots block in O_EXLOCK open until worker #2 is admitted to release the held locks.
     auto res = guest_darwin_trap_checked(
         B_open, g_open_paths[id],
-        static_cast<uint64_t>(O_RDWR | idroid::darwin::O_EXLOCK_), 0600);
+        static_cast<uint64_t>(O_RDWR | rootspace::darwin::O_EXLOCK_), 0600);
     if (!res.err && static_cast<int>(res.v0) >= 3 &&
         g_open_released.load(std::memory_order_acquire) != 0) {
       g_open_ok.fetch_add(1, std::memory_order_release);
@@ -940,7 +940,7 @@ uint64_t g_open_paths[2] = {0, 0};
 }
 
 bool test_blocking_open_exlock_admission() {
-  using namespace idroid;
+  using namespace rootspace;
   threads::g_max_active_constrained_override = 2;
   rlimit was{}, now{};
   fileport::raise_open_files(was, now);
@@ -1020,7 +1020,7 @@ int g_cx_drain_target = 0;
 
 [[noreturn]] void blocking_connectx_worker_upcall(uint64_t, uint64_t, uint64_t, const uint64_t*,
                                                   uint64_t, uint64_t) {
-  using namespace idroid::gen;
+  using namespace rootspace::gen;
   int id = g_cx_seq.fetch_add(1, std::memory_order_acq_rel);
   if (id < 2) {
     // Both slots block in B_connectx against a full accept queue until worker #2 drains it.
@@ -1042,7 +1042,7 @@ int g_cx_drain_target = 0;
 }
 
 bool test_blocking_connectx_admission() {
-  using namespace idroid;
+  using namespace rootspace;
   threads::g_max_active_constrained_override = 2;
   struct DarwinEndpoints {
     uint32_t srcif;
@@ -1189,7 +1189,7 @@ uint64_t g_nb_msghdr = 0;
 
 [[noreturn]] void nonblocking_sock_worker_upcall(uint64_t, uint64_t, uint64_t, const uint64_t*,
                                                  uint64_t, uint64_t) {
-  using namespace idroid::gen;
+  using namespace rootspace::gen;
   int cur = g_nb_in_flight.fetch_add(1, std::memory_order_acq_rel) + 1;
   int prev = g_nb_peak.load(std::memory_order_relaxed);
   while (cur > prev && !g_nb_peak.compare_exchange_weak(prev, cur, std::memory_order_relaxed)) {}
@@ -1208,7 +1208,7 @@ uint64_t g_nb_msghdr = 0;
 }
 
 bool test_nonblocking_socket_preserves_cap() {
-  using namespace idroid;
+  using namespace rootspace;
   threads::g_max_active_constrained_override = 2;
   int fds[2] = {-1, -1};
   int dfds[2] = {-1, -1};
@@ -1301,12 +1301,12 @@ std::atomic<int> g_stress_done{0};
 [[noreturn]] void stress_worker_upcall(uint64_t, uint64_t, uint64_t, const uint64_t*, uint64_t,
                                        uint64_t) {
   g_stress_done.fetch_add(1, std::memory_order_release);
-  guest_darwin_trap(idroid::gen::B_workq_kernreturn, 0x004 /* WQOPS_THREAD_RETURN */);
+  guest_darwin_trap(rootspace::gen::B_workq_kernreturn, 0x004 /* WQOPS_THREAD_RETURN */);
   for (;;) asm volatile("wfe");
 }
 
 bool test_failed_worker_create_cleanup() {
-  using namespace idroid;
+  using namespace rootspace;
   threads::g_max_active_constrained_override = 4;
   ThreadHost* th = thread_prepare();
   ucontext_t uc{};
@@ -1371,7 +1371,7 @@ bool test_failed_worker_create_cleanup() {
 }
 
 bool test_constrained_wake_burst_stress() {
-  using namespace idroid;
+  using namespace rootspace;
   threads::g_max_active_constrained_override = 4;
   ThreadHost* th = thread_prepare();
   ucontext_t uc{};
@@ -1414,7 +1414,7 @@ struct QosUpcallReport {
                                              uint64_t flags, uint64_t) {
   uint64_t tp = 0;
   asm volatile("mrs %0, tpidr_el0" : "=r"(tp));
-  const auto* th = reinterpret_cast<const idroid::ThreadHost*>(tp);
+  const auto* th = reinterpret_cast<const rootspace::ThreadHost*>(tp);
   const long prio = linux_getpriority();
   QosUpcallReport rep{
       static_cast<uint32_t>(flags),
@@ -1425,14 +1425,14 @@ struct QosUpcallReport {
   linux_write(events[1], &rep, sizeof rep);
   const uint64_t ret_op =
       (flags & 0x00400000 /* WQ_FLAG_THREAD_WORKLOOP */) ? 0x100ull : 0x004ull;
-  guest_darwin_trap(idroid::gen::B_workq_kernreturn, ret_op, 0, 0);
+  guest_darwin_trap(rootspace::gen::B_workq_kernreturn, ret_op, 0, 0);
   for (;;) asm volatile("wfe");
 }
 
 // A helper thread of the kernel (a timer or event watcher) started by a background guest thread
 // runs at the process's niceness, and its creator keeps its own.
 bool test_helper_thread_niceness() {
-  using namespace idroid;
+  using namespace rootspace;
   struct rlimit want_rl{40, 40};
   (void)setrlimit(RLIMIT_NICE, &want_rl);
   errno = 0;
@@ -1462,8 +1462,8 @@ bool test_helper_thread_niceness() {
 }
 
 bool test_workq_override_qos_separation() {
-  using namespace idroid;
-  namespace qn = idroid::qos_nice;
+  using namespace rootspace;
+  namespace qn = rootspace::qos_nice;
   // Best-effort RLIMIT_NICE raise so setpriority boosts run when permitted (root/Android).
   struct rlimit want_rl{40, 40};
   (void)setrlimit(RLIMIT_NICE, &want_rl);
@@ -1565,7 +1565,7 @@ struct PthreadNiceReport {
   auto send_report = [port] {
     uint64_t tp = 0;
     asm volatile("mrs %0, tpidr_el0" : "=r"(tp));
-    const auto* th = reinterpret_cast<const idroid::ThreadHost*>(tp);
+    const auto* th = reinterpret_cast<const rootspace::ThreadHost*>(tp);
     const long prio = linux_getpriority();
     PthreadNiceReport rep{
         static_cast<uint32_t>(port),
@@ -1584,13 +1584,13 @@ struct PthreadNiceReport {
       send_report();
     }
   }
-  guest_darwin_trap(idroid::gen::B_bsdthread_terminate, 0, 0, port, 0);
+  guest_darwin_trap(rootspace::gen::B_bsdthread_terminate, 0, 0, port, 0);
   for (;;) asm volatile("wfe");
 }
 
 bool test_bsdthread_create_setsched_and_policy_nice() {
-  using namespace idroid;
-  namespace qn = idroid::qos_nice;
+  using namespace rootspace;
+  namespace qn = rootspace::qos_nice;
   struct rlimit want_rl{40, 40};
   (void)setrlimit(RLIMIT_NICE, &want_rl);
   threads::qos_nice_init();
@@ -1708,10 +1708,10 @@ std::atomic<bool> g_wq_voucher_adopted{false};
 
 [[noreturn]] void wq_voucher_upcall(uint64_t, uint64_t kport, uint64_t, const uint64_t*,
                                     uint64_t flags, uint64_t) {
-  using namespace idroid::gen;
+  using namespace rootspace::gen;
   uint64_t tp = 0;
   asm volatile("mrs %0, tpidr_el0" : "=r"(tp));
-  const auto* th = reinterpret_cast<const idroid::ThreadHost*>(tp);
+  const auto* th = reinterpret_cast<const rootspace::ThreadHost*>(tp);
   const uint64_t thk = __atomic_load_n(&th->thread_port_key, __ATOMIC_ACQUIRE);
   if (!(flags & 0x00020000 /* WQ_FLAG_THREAD_REUSE */)) {
     if (!g_wq_voucher_adopted.exchange(true, std::memory_order_acq_rel)) {
@@ -1731,7 +1731,7 @@ std::atomic<bool> g_wq_voucher_adopted{false};
 }
 
 bool test_workq_return_clears_voucher() {
-  using namespace idroid;
+  using namespace rootspace;
   ThreadHost* th = thread_prepare();
   ucontext_t uc{};
   trap::Ctx ctx{&uc, th};
@@ -1817,10 +1817,10 @@ bool test_workq_return_clears_voucher() {
 
 [[noreturn]] void pthread_dropped_name_voucher_upcall(uint64_t, uint64_t port, uint64_t, uint64_t,
                                                       uint64_t, uint64_t) {
-  using namespace idroid::gen;
+  using namespace rootspace::gen;
   uint64_t tp = 0;
   asm volatile("mrs %0, tpidr_el0" : "=r"(tp));
-  const auto* th = reinterpret_cast<const idroid::ThreadHost*>(tp);
+  const auto* th = reinterpret_cast<const rootspace::ThreadHost*>(tp);
   const uint64_t thk = __atomic_load_n(&th->thread_port_key, __ATOMIC_ACQUIRE);
   const uint64_t task = guest_darwin_trap(-static_cast<int64_t>(M_task_self_trap));
   // Drop the thread's original send-right name before adopting a voucher via its stable key.
@@ -1838,7 +1838,7 @@ bool test_workq_return_clears_voucher() {
 }
 
 bool test_bsdthread_terminate_dropped_name_voucher() {
-  using namespace idroid;
+  using namespace rootspace;
   ThreadHost* th = thread_prepare();
   ucontext_t uc{};
   trap::Ctx ctx{&uc, th};
@@ -1922,7 +1922,7 @@ bool test_bsdthread_terminate_dropped_name_voucher() {
 }
 
 bool wait_thread_waiting(uint32_t port) {
-  using namespace idroid;
+  using namespace rootspace;
   for (int i = 0; i < 2000; ++i) {
     uint32_t info[10] = {};
     uint32_t cnt = 10;
@@ -1934,7 +1934,7 @@ bool wait_thread_waiting(uint32_t port) {
 }
 
 bool test_unentered_worker_suspend_and_get_state() {
-  using namespace idroid;
+  using namespace rootspace;
   ThreadHost* th = thread_prepare();
   ucontext_t uc{};
   trap::Ctx ctx{&uc, th};
@@ -2018,7 +2018,7 @@ bool test_unentered_worker_suspend_and_get_state() {
 }
 
 bool test_suspended_pthread_get_state_before_resume() {
-  using namespace idroid;
+  using namespace rootspace;
   thread_prepare();
   threads::g_reg = {reinterpret_cast<uint64_t>(startup_suspend_upcall), 0, 16384, 0, 16, 8};
 
@@ -2074,7 +2074,7 @@ bool test_suspended_pthread_get_state_before_resume() {
 }
 
 bool test_task_hold_startup_suspend_and_get_state() {
-  using namespace idroid;
+  using namespace rootspace;
   thread_prepare();
 
   uint64_t mem = 0x170000000ull;
@@ -2138,7 +2138,7 @@ bool test_task_hold_startup_suspend_and_get_state() {
 }  // namespace
 
 int main() {
-  using namespace idroid;
+  using namespace rootspace;
   if (pipe(events) != 0 || pipe(ctl_pipe) != 0) return 1;
   log_init();
   shm::init();

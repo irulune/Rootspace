@@ -8,7 +8,7 @@ a quiesce: a process ended without one lost up to half of what it compiled. A lo
 cache where it grew by a quarter (WRITE_GROWTH_QUARTERS); the writes over a device's life stay
 bounded. One additional checkpoint after ten idle seconds preserves growth of at least an eighth on a warm cache. This raises the bound to seven times the final cache size.
 
-iDroid: 07333b5 (#22)
+Rootspace: 07333b5 (#22)
 Upstream-Status: Pending
 Signed-off-by: RodrigoTomeES <hi@rodrigotome.es>
 Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>

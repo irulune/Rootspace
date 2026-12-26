@@ -1,14 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# The demo: the Android app (dev.idroid.panel) runs iOS itself. It carries ikernel; the
+# The demo: the Android app (dev.irulune.rootspace) runs iOS itself. It carries ikernel; the
 # firmware lives in its data directory; opening the app boots launchd (up to SpringBoard)
 # and shows the phone's screen.
 #   scripts/demo.sh           # install the app, the firmware (first time), and open it
 #   scripts/demo.sh stop      # stop iOS and the app
 # Needs scripts/build.sh, scripts/build-audio.sh (the speaker's driver; without it there is
 # no sound) and scripts/build-apk.sh to have run, the firmware's root staged
-# in /data/local/tmp/idroid/root and unpacked in work/rootfs (README). The first run copies
+# in /data/local/tmp/rootspace/root and unpacked in work/rootfs (README). The first run copies
 # the System volume from the staged root into the app (about 23 GB, two minutes) and makes
 # a new Data volume; the staged copy is not needed afterwards. The first boot of that
 # volume is slow (data migration and the installation of the system apps: about ten minutes
@@ -16,12 +16,12 @@
 # the Home Screen. ANDROID_SERIAL selects the device.
 set -e
 cd "$(dirname "$0")/.."
-IDROID_TARGET=app
-export IDROID_TARGET
+ROOTSPACE_TARGET=app
+export ROOTSPACE_TARGET
 . scripts/device.sh
 dkill  # also a system started from the shell (scripts/run.sh): it would hold the panel's port
 [ "$1" = stop ] && exit 0
-adb install -r build/apk/idroid.apk >/dev/null
+adb install -r build/apk/rootspace.apk >/dev/null
 . scripts/device.sh  # the package's path changes with every install
 # Android 12+ ends "phantom" child processes of apps beyond 32; a boot has about 210.
 adb shell "device_config set_sync_disabled_for_tests persistent; \
@@ -47,9 +47,9 @@ fi
 scripts/build-fwprep.sh host
 rm -rf build/registry  # the registry, its version and the device tree, as the app keeps them
 build/host/fwprep registry -root build/registry work/fw/dt/d27ap.dtree
-R=build/registry/System/Library/Caches/idroid
-dsh "mkdir -p $D/root/System/Library/Caches/idroid"
-for f in registry.bin registry.version DeviceTree; do dpush "$R/$f" "$D/root/System/Library/Caches/idroid/$f"; done
+R=build/registry/System/Library/Caches/rootspace
+dsh "mkdir -p $D/root/System/Library/Caches/rootspace"
+for f in registry.bin registry.version DeviceTree; do dpush "$R/$f" "$D/root/System/Library/Caches/rootspace/$f"; done
 scripts/prepare-data.sh >/dev/null
 scripts/install-audio.sh
 # What the app's first-run guide would have the user do is done (the limit above, the

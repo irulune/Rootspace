@@ -5,7 +5,7 @@ Subject: [PATCH] Android: run command buffer decoders at render priority
 
 A decoder lane or helper walks a frame's commands before the submit thread can give them to Vulkan. Set its render priority as it starts, including after an idle timeout, without waiting for the host's periodic thread scan or overwriting the rvg-* kernel comm name.
 
-Upstream-Status: Inappropriate [iDroid's Android render priority]
+Upstream-Status: Inappropriate [Rootspace's Android render priority]
 Signed-off-by: Catalin Stochita <stochitacatalin@gmail.com>
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---

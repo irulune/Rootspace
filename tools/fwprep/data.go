@@ -693,7 +693,7 @@ func touch(path string) error {
 // clearSetAside deletes what earlier boots left in dirs_cleaner. At every boot launchd has
 // /usr/libexec/dirs_cleaner put new directories in the place of /tmp, /var/run, /var/mobile/tmp
 // and /var/boot and move the old ones there; deleting them is left to CacheDelete's
-// deleted_helper, when space runs short. A phone starts again every few weeks, iDroid's
+// deleted_helper, when space runs short. A phone starts again every few weeks, Rootspace's
 // system whenever the app does, and each start added four directories that stayed. Only from
 // before a boot: nothing in them is of use by then. What cannot be deleted is said on stderr and
 // left for the next time: the system boots with it as well.
@@ -726,7 +726,7 @@ const (
 	disableHomeDoublePressKey = "SBDisableHomeButtonDoublePress"
 )
 
-var guestMetaXattrs = [...]string{"user.idroid.mode", "user.idroid.owner"}
+var guestMetaXattrs = [...]string{"user.rootspace.mode", "user.rootspace.owner"}
 
 func readGuestMetaXattrs(fd int) map[string][]byte {
 	var saved map[string][]byte
@@ -752,8 +752,8 @@ func syncSpringBoardIslandFill(root string, fill bool) error {
 func boolPtr(b bool) *bool { return &b }
 
 // syncSpringBoardManagedPrefs updates SpringBoard's managed preferences in place,
-// preserving unrelated keys, plist format, host mode, and guest xattrs (user.idroid.mode,
-// user.idroid.owner). With an explicit Lock Screen setting (data or job -lockscreen),
+// preserving unrelated keys, plist format, host mode, and guest xattrs (user.rootspace.mode,
+// user.rootspace.owner). With an explicit Lock Screen setting (data or job -lockscreen),
 // SBDontLockEver tracks !lockscreen and we retire the legacy plain clock override.
 // Island-only jobs recover SBDontLockEver for missing, empty or fill-only files left
 // by an earlier build so existing app roots do not stay on the Lock Screen.

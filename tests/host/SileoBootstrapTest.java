@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package dev.idroid.panel;
+package dev.irulune.rootspace;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -366,10 +366,10 @@ public final class SileoBootstrapTest {
                     "stock root has no /bin/sh symlink");
 
             // 2. First opt-in extraction records 0440 restrictive modes, blocks ../ traversal, repairs
-            //    dpkg/status blank-line separation, and stages idroid-pkgclient shims.
+            //    dpkg/status blank-line separation, and stages rootspace-pkgclient shims.
             File libexec = new File(root, "usr/libexec");
             check(libexec.mkdirs(), "create usr/libexec");
-            Files.write(new File(libexec, "idroid-pkgclient").toPath(),
+            Files.write(new File(libexec, "rootspace-pkgclient").toPath(),
                     "pkgclient-v1".getBytes(StandardCharsets.UTF_8));
 
             Map<String, Integer> recordedModes = new HashMap<>();
@@ -425,7 +425,7 @@ public final class SileoBootstrapTest {
 
             String status = new String(SileoBootstrap.readAll(new File(jb, "Library/dpkg/status")),
                     StandardCharsets.UTF_8);
-            check(status.contains("Version: 99:1.2.0-idroid\n\nPackage: dpkg\n"),
+            check(status.contains("Version: 99:1.2.0-rootspace\n\nPackage: dpkg\n"),
                     "missing blank line between launchctl and dpkg repaired");
             check(status.contains("\n\nPackage: libkrw0-plugin\n"),
                     "virtual package stanzas blank-line separated");
@@ -448,12 +448,12 @@ public final class SileoBootstrapTest {
                     StandardCharsets.UTF_8)), "unmanaged Sileo helper preserved on enabled boot");
 
             // 3. Upgrade preservation: remove Sileo.app, sileo.sources, and bundled-tool, update
-            //    idroid-pkgclient and the archive, and verify removed items stay removed while
+            //    rootspace-pkgclient and the archive, and verify removed items stay removed while
             //    managed shims (sbreload/ldrestart/launchctl/reboot) update to v2.
             deleteTree(new File(jb, "Applications/Sileo.app").toPath());
             check(new File(jb, "etc/apt/sources.list.d/sileo.sources").delete(), "delete repo");
             check(new File(jb, "usr/bin/bundled-tool").delete(), "delete bundled tool");
-            Files.write(new File(libexec, "idroid-pkgclient").toPath(),
+            Files.write(new File(libexec, "rootspace-pkgclient").toPath(),
                     "pkgclient-v2".getBytes(StandardCharsets.UTF_8));
 
             SileoBootstrap.installOrRefresh(apk2, root, true, recorder);
@@ -586,7 +586,7 @@ public final class SileoBootstrapTest {
             check(heldStatus.contains("Package: launchctl-extra\nVersion: 1.0\nStatus: install ok installed\n"),
                     "launchctl-extra stanza stays untouched");
             check(heldStatus.contains("Package: launchctl\nEssential: yes\nPriority: required\nSection: System\n"
-                    + "Architecture: iphoneos-arm64\nVersion: 99:1.2.0-idroid\nDepends: libiosexec1 (>= 1.3.1)\n"
+                    + "Architecture: iphoneos-arm64\nVersion: 99:1.2.0-rootspace\nDepends: libiosexec1 (>= 1.3.1)\n"
                     + "Status: hold ok installed\n"),
                     "launchctl stanza with separated Status is held and pinned: " + heldStatus);
             check(heldStatus.contains("Package: dpkg\nVersion: 1.22.0\nStatus: install ok installed\n"),
@@ -610,7 +610,7 @@ public final class SileoBootstrapTest {
             Files.write(deinstStatus.toPath(), deinstInput.getBytes(StandardCharsets.UTF_8));
             SileoBootstrap.ensureVirtualPackages(deinstStatus);
             String deinstOut = new String(SileoBootstrap.readAll(deinstStatus), StandardCharsets.UTF_8);
-            check(deinstOut.contains("Package: launchctl\nVersion: 99:1.2.0-idroid\nStatus: deinstall ok config-files\n\n"
+            check(deinstOut.contains("Package: launchctl\nVersion: 99:1.2.0-rootspace\nStatus: deinstall ok config-files\n\n"
                     + "Status: install ok installed\n"),
                     "non-installed Status preserved and stanza ends at blank line: " + deinstOut);
 

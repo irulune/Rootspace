@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package dev.idroid.panel;
+package dev.irulune.rootspace;
 
 import java.io.File;
 import java.io.IOException;
@@ -135,7 +135,7 @@ public final class InstallJobsTest {
         check(store.resumeShare(key, file) == null && data.isFile());
         Files.delete(published.toPath());
 
-        File blocked = new File(home, "root/private/var/idroid/install-jobs/" + job.id + ".tmp");
+        File blocked = new File(home, "root/private/var/rootspace/install-jobs/" + job.id + ".tmp");
         write(new File(blocked, "busy"), "block status replacement");
         for (int attempt = 0; attempt < 2; attempt++) {
             store = new InstallJobs(home);
@@ -165,15 +165,15 @@ public final class InstallJobsTest {
         String clip = java.util.UUID.randomUUID().toString().toUpperCase(java.util.Locale.ROOT);
         String assistant = java.util.UUID.randomUUID().toString();
         String metadata = ".com.apple.mobile_container_manager.metadata.plist";
-        write(new File(new File(apps, clip), metadata), "dev.idroid.clip");
-        write(new File(new File(apps, assistant), metadata), "dev.idroid.install");
+        write(new File(new File(apps, clip), metadata), "dev.irulune.rootspace.clip");
+        write(new File(new File(apps, assistant), metadata), "dev.irulune.rootspace.install");
         check(InstallJobs.clipboardCache(apps, selected) == null);
         // Old Clip before migration; Assistant after migration even if the old pipes survive.
-        write(selected, "dev.idroid.clip\n" + clip);
+        write(selected, "dev.irulune.rootspace.clip\n" + clip);
         check(InstallJobs.clipboardCache(apps, selected).equals(new File(apps, clip + "/Library/Caches")));
-        write(selected, "dev.idroid.install\n" + assistant);
+        write(selected, "dev.irulune.rootspace.install\n" + assistant);
         check(InstallJobs.clipboardCache(apps, selected).equals(new File(apps, assistant + "/Library/Caches")));
-        write(selected, "dev.idroid.install\n" + clip);
+        write(selected, "dev.irulune.rootspace.install\n" + clip);
         check(InstallJobs.clipboardCache(apps, selected) == null);
     }
 
@@ -216,7 +216,7 @@ public final class InstallJobsTest {
         InstallJobs store = new InstallJobs(home);
         String id = InstallJobs.newId();
         File pending = new File(store.inbox, id);
-        File claim = new File(home, "root/private/var/mobile/Library/iDroidInstallTransactions/" + id);
+        File claim = new File(home, "root/private/var/mobile/Library/RootspaceInstallTransactions/" + id);
         check(!store.guestBusy());
         check(pending.mkdirs() && store.guestBusy());
         check(claim.mkdirs() && pending.renameTo(new File(claim, "input")));
@@ -250,7 +250,7 @@ public final class InstallJobsTest {
             InstallJobs.Job large = new InstallJobs.Job(InstallJobs.newId(), "large.ipa");
             File failed = new File(store.inbox, large.id + ".part");
             write(new File(failed, "Payload/App.app/partial"), "partial");
-            File badStatus = new File(home, "root/private/var/idroid/install-jobs/" + large.id + ".tmp");
+            File badStatus = new File(home, "root/private/var/rootspace/install-jobs/" + large.id + ".tmp");
             write(new File(badStatus, "busy"), "simulate unavailable status");
             try {
                 store.fail(large, failed, "out of space");
@@ -268,7 +268,7 @@ public final class InstallJobsTest {
             File source = new File(home, "Download/Reader.ipa");
             File part = new File(store.inbox, first + ".part");
             File pending = new File(store.inbox, second);
-            File claim = new File(home, "root/private/var/mobile/Library/iDroidInstallTransactions/" + second);
+            File claim = new File(home, "root/private/var/mobile/Library/RootspaceInstallTransactions/" + second);
             File rollback = new File(claim, ".previous/Info.plist");
             File receipt = new File(store.inbox, ".results/" + second);
             write(source, "original");

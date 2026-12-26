@@ -27,7 +27,7 @@ extern "C" __attribute__((visibility("hidden"))) uint64_t g_fast_time_mul_int = 
 extern "C" __attribute__((visibility("hidden"))) uint64_t g_fast_time_mul_frac = 0;
 extern "C" __attribute__((visibility("hidden"))) uint32_t g_fast_time_mode = 0;
 
-namespace idroid::commpage {
+namespace rootspace::commpage {
 namespace {
 
 template <typename T>
@@ -207,4 +207,4 @@ void install() {
        (unsigned long long)host_rate, (unsigned long long)reported_frequency());
 }
 
-}  // namespace idroid::commpage
+}  // namespace rootspace::commpage

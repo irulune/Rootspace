@@ -126,7 +126,7 @@ def check_slice(stream, offset, size):
 
 
 def check_executable(stream, size):
-    # Match the thin and universal formats handled by idroid-installd.
+    # Match the thin and universal formats handled by rootspace-installd.
     magic, count = struct.unpack(">II", read_at(stream, 0, 8, size))
     if magic != FAT_MAGIC:
         check_slice(stream, 0, size)

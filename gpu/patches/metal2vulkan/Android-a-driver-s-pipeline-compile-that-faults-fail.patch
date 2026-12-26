@@ -8,7 +8,7 @@ On Android the vendor's shader compiler runs in this process, and a shader it de
 null pointer over would end every consumer's device with it. A pipeline's create runs guarded:
 a fault on its thread, inside the call, ends the call, which is answered as failed.
 
-iDroid: c4c9bb0
+Rootspace: c4c9bb0
 Upstream-Status: Pending
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---

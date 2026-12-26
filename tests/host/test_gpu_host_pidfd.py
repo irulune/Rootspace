@@ -64,8 +64,8 @@ class GpuHostPidfdTest(unittest.TestCase):
 #include "kernel/pidfd.h"
 #include "kernel/darwin.h"
 #include "kernel/gen/trap_names.inc"
-using namespace idroid::gen;
-namespace idroid {
+using namespace rootspace::gen;
+namespace rootspace {
 uint32_t g_log_mask = 0;
 void logf(const char*, ...) {}
 namespace gpu {
@@ -90,9 +90,9 @@ int chdir(const char* p) { return ::chdir(p); }
 const char* process_cwd() { return "."; }
 }
 namespace darwin { int open_flags_to_linux(int flags, const char*) { return flags; } }
-namespace proc { namespace d = idroid::darwin; bool is_image_fd(int) { return false; } void set_cwd(const char*) {} }
+namespace proc { namespace d = rootspace::darwin; bool is_image_fd(int) { return false; } void set_cwd(const char*) {} }
 namespace trap {
-namespace d = idroid::darwin;
+namespace d = rootspace::darwin;
 struct Ctx {};
 struct Sys { int err; static Sys ok() { return {0}; } static Sys fail(int e) { return {e}; } };
 bool is_open_receiver(int) { return false; }
@@ -120,7 +120,7 @@ void file_actions(uint64_t fa, bool setexec, unsigned flags) {
 }
 }
 }
-using namespace idroid;
+using namespace rootspace;
 static bool check(bool good, const char* message) {
   if (!good) std::fprintf(stderr, "FAIL %s\n", message);
   return good;
@@ -239,7 +239,7 @@ int main() {
   puts("host pidfd: guest close/dup/enumeration/spawn/inheritance guards passed");
 }
 '''
-        with tempfile.TemporaryDirectory(prefix="idroid-host-pidfd-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="rootspace-host-pidfd-") as tmp:
             cpp, binary = Path(tmp) / "test.cpp", Path(tmp) / "test"
             cpp.write_text(source)
             build = subprocess.run([compiler, "-std=gnu++20", "-O2", "-pthread", "-Wall", "-Wextra",

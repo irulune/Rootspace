@@ -5,7 +5,7 @@
 #include <cstring>
 #include <string_view>
 
-namespace idroid::avc {
+namespace rootspace::avc {
 // Bit 5 was the unfenced surface protocol. Reject it on mixed-version boots.
 inline constexpr unsigned kAvc = 1, kHevc = 2, kAerial = 4, kVp9 = 8, kAv1 = 16, kSurfaces = 64;
 inline constexpr unsigned kVideo = kAvc | kHevc | kVp9 | kAv1;
@@ -23,10 +23,10 @@ inline constexpr char kMacWebKitGpuSuffix[] =
     "/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU";
 inline constexpr char kMacAerial[] =
     "/System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsExtension";
-inline constexpr char kDevice[] = "/dev/idroid-avc";
-inline constexpr char kHevcDevice[] = "/dev/idroid-hevc";
-inline constexpr char kVp9Device[] = "/dev/idroid-vp9";
-inline constexpr char kAv1Device[] = "/dev/idroid-av1";
+inline constexpr char kDevice[] = "/dev/irulune/rootspace-avc";
+inline constexpr char kHevcDevice[] = "/dev/irulune/rootspace-hevc";
+inline constexpr char kVp9Device[] = "/dev/irulune/rootspace-vp9";
+inline constexpr char kAv1Device[] = "/dev/irulune/rootspace-av1";
 
 inline unsigned device_codec(const char* path) {
   if (!strcmp(path, kDevice)) return kAvc;
@@ -97,4 +97,4 @@ int create_hevc(unsigned codec, void* allocator, void** decoder);
 int register_ios_hevc(unsigned codec, void* info, void* original_factory);
 // Called in guest context once on the first VTDecompressionSessionCreateWithOptions in macOS.
 int mac_create_session(void* a0, void* a1, void* a2, void* a3, void* a4, void* a5, void* a6);
-}  // namespace idroid::avc
+}  // namespace rootspace::avc

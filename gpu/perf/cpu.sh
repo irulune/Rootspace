@@ -5,7 +5,7 @@
 # SECONDS (5), by program, with the programs started meanwhile; the whole phone's; and how far
 # the phone holds its processors' clocks down (it does when warm). A system just booted is
 # busy for minutes: frame rates are worth measuring once this shows it quiet.
-# IDROID_TARGET (scripts/device.sh) says whose system: the app's processes are seen as the
+# ROOTSPACE_TARGET (scripts/device.sh) says whose system: the app's processes are seen as the
 # app's user alone.
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../env.sh"

@@ -47,7 +47,7 @@ jobs:
       matrix:
         repo: [metal2vulkan, reims-vgpu]
     env:
-      IDROID_GPU_PATCH_REPOS: ${{ matrix.repo }}
+      ROOTSPACE_GPU_PATCH_REPOS: ${{ matrix.repo }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -73,7 +73,7 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse -q --verify HEAD^1 >/dev/null 2>&1 \
               && git diff --quiet HEAD^1 HEAD -- gpu/env.sh scripts/gpu-sources.sh scripts/test-gpu-patches.sh .github/workflows/gpu-patches.yml; then
-            export IDROID_GPU_PATCH_BASE=HEAD^1
+            export ROOTSPACE_GPU_PATCH_BASE=HEAD^1
           fi
           scripts/test-gpu-patches.sh commits
       - uses: actions/cache/save@v6

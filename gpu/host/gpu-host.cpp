@@ -186,7 +186,7 @@ void install() {
 
 namespace {
 
-using namespace idroid;
+using namespace rootspace;
 
 constexpr int32_t kIOReturnSuccess = 0;
 constexpr int32_t kIOReturnInternalError = static_cast<int32_t>(0xE00002BC);
@@ -439,7 +439,7 @@ class Host {
     if (surface_ram_bytes) {
       // The surfaces' memory: a file ikernel's processes map their surfaces from, all of it
       // mapped here for the device, for as long as the process lives.
-      ram_fd_ = static_cast<int>(syscall(SYS_memfd_create, "idroid-surfaces", MFD_CLOEXEC));
+      ram_fd_ = static_cast<int>(syscall(SYS_memfd_create, "rootspace-surfaces", MFD_CLOEXEC));
       void* at = MAP_FAILED;
       if (ram_fd_ >= 0 && ftruncate(ram_fd_, static_cast<off_t>(surface_ram_bytes)) == 0)
         at = mmap(nullptr, surface_ram_bytes, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_NORESERVE, ram_fd_, 0);
@@ -4274,7 +4274,7 @@ static void exit_on_sigterm() {
 }
 
 // --driver DIR: Vulkan through the driver in DIR (libvulkan_freedreno.so, Mesa's Turnip) in
-// place of the device's own, where that is below metal2vulkan's floor. libidroid_vulkan.so
+// place of the device's own, where that is below metal2vulkan's floor. librootspace_vulkan.so
 // beside this program (vulkan_shim.c) is then the Vulkan loader the library opens: its soname is
 // libvulkan.so.1, the first name metal2vulkan's runtime opens, so loaded here first it is the
 // one the library finds; it opens the system's loader through libadrenotools, which has that
@@ -4286,7 +4286,7 @@ static void exit_on_sigterm() {
 // to the runtime as a 1.3 driver, with what 1.3 made core done through its extensions or by the
 // adapter.
 //
-// Extension overrides (IDROID_VULKAN_HIDE_EXTENSIONS or IDROID_VULKAN_HIDE_FEEDBACK_LOOP=1)
+// Extension overrides (ROOTSPACE_VULKAN_HIDE_EXTENSIONS or ROOTSPACE_VULKAN_HIDE_FEEDBACK_LOOP=1)
 // load the same shim without a custom driver or adapter, so the normal system driver's
 // extensions can be filtered too.
 static bool use_driver(const char* dir, bool adapt) {
@@ -4297,14 +4297,14 @@ static bool use_driver(const char* dir, bool adapt) {
   const char* slash = strrchr(exe, '/');
   if (!slash) return false;
   std::string here(exe, slash - exe + 1);
-  std::string shim = here + "libidroid_vulkan.so";
+  std::string shim = here + "librootspace_vulkan.so";
   std::string driver(dir ? dir : "");
   if (dir) {
     if (driver.empty() || driver.back() != '/') driver += '/';
-    setenv("IDROID_VULKAN_DRIVER_DIR", driver.c_str(), 1);
-    setenv("IDROID_VULKAN_HOOK_DIR", here.c_str(), 1);
+    setenv("ROOTSPACE_VULKAN_DRIVER_DIR", driver.c_str(), 1);
+    setenv("ROOTSPACE_VULKAN_HOOK_DIR", here.c_str(), 1);
   }
-  if (adapt) setenv("IDROID_VULKAN_ADAPT", "1", 1);
+  if (adapt) setenv("ROOTSPACE_VULKAN_ADAPT", "1", 1);
   setenv("LD_PRELOAD", shim.c_str(), 1);
   if (!dlopen(shim.c_str(), RTLD_NOW | RTLD_GLOBAL)) {
     fprintf(stderr, "gpu-host: %s: %s\n",
@@ -4332,11 +4332,11 @@ static void start_binder_pool() {
 
 // True when an extension-filter override is explicitly requested.
 static bool extension_filter_requested() {
-  const char* list = getenv("IDROID_VULKAN_HIDE_EXTENSIONS");
+  const char* list = getenv("ROOTSPACE_VULKAN_HIDE_EXTENSIONS");
   for (const char* p = list; p && *p; p++) {
     if (*p != ',' && *p != ' ' && *p != '\t') return true;
   }
-  const char* feedback = getenv("IDROID_VULKAN_HIDE_FEEDBACK_LOOP");
+  const char* feedback = getenv("ROOTSPACE_VULKAN_HIDE_FEEDBACK_LOOP");
   return feedback && *feedback && strcmp(feedback, "0") != 0;
 }
 
@@ -4428,23 +4428,23 @@ int main(int argc, char** argv) {
             "                   time from its swap to the window's picture is reported to (frame_hint.hpp)\n"
             "  --no-guest-work-hint  use the host's work duration for both frame hint sessions\n"
             "  --driver DIR     Vulkan through the driver in DIR (libvulkan_freedreno.so) in place of the\n"
-            "                   device's own, by libidroid_vulkan.so beside this program\n"
+            "                   device's own, by librootspace_vulkan.so beside this program\n"
             "  --adapt          show Vulkan 1.1 and 1.2 drivers to the runtime as 1.3\n"
             "  --present-wait-ms MS  how long a present waits for its picture before it goes on without it:\n"
-            "                   default 50 (250 for PanVK); IDROID_PRESENT_WAIT_MS overrides the default\n"
+            "                   default 50 (250 for PanVK); ROOTSPACE_PRESENT_WAIT_MS overrides the default\n"
             "  --display RELAY  the panel's pictures go to the app as the GPU's buffers; RELAY is the\n"
             "                   command that runs the display link's relay as the app's user\n");
     return 2;
   }
   if (present_wait_ms <= 0) {
-    const char* env = getenv("IDROID_PRESENT_WAIT_MS");
+    const char* env = getenv("ROOTSPACE_PRESENT_WAIT_MS");
     if (env && *env && !parse_wait_ms(env, &present_wait_ms)) {
-      fprintf(stderr, "gpu-host: IDROID_PRESENT_WAIT_MS takes a positive number of milliseconds\n");
+      fprintf(stderr, "gpu-host: ROOTSPACE_PRESENT_WAIT_MS takes a positive number of milliseconds\n");
       return 2;
     }
   }
   if (present_wait_ms <= 0) {
-    const char* name = getenv("IDROID_VULKAN_DRIVER_NAME");
+    const char* name = getenv("ROOTSPACE_VULKAN_DRIVER_NAME");
     present_wait_ms = name && !strcmp(name, "libvulkan_panfrost.so")
         ? kPresentDrawnPanVkMs : kPresentDrawnMs;
   }

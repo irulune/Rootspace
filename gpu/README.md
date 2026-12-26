@@ -61,7 +61,7 @@ Besides the device and build requirements ([README.md](../README.md),
   over the floor, the app starts its host once more under the small floor
   (`M2V_SMALL_FLOOR`; floor.rs, `small`: `shaderOutputLayer` not required, compute
   workgroups of 512), and the GPU then draws for the apps alone, the window server
-  compositing on the CPU (`--gpu-not backboardd`, with fwprep's `idroid-restore-apps`).
+  compositing on the CPU (`--gpu-not backboardd`, with fwprep's `rootspace-restore-apps`).
   On ARM Mali-G78 (Google Pixel 6 / Tensor, driver `v1.r54p3`, Vulkan 1.4.305),
   apps and wallpaper extensions can use Metal under the small floor while
   `backboardd` composites on the CPU. This driver needs no API translation.
@@ -94,7 +94,7 @@ the app, puts the bundle into the root, and boots iOS with the options
 `scripts/boot-gpu.sh` gives it (`app/src/.../Gpu.java`). No adb, no other user, nothing
 outside the app's sandbox. By default the relay forwards the packets and fences in both
 directions. To try a single hop on a normal app boot, put two lines in gpu-host.args:
-`--env` and `IDROID_DISPLAY_DIRECT=1`. Look for `the display: direct app link` in the
+`--env` and `ROOTSPACE_DISPLAY_DIRECT=1`. Look for `the display: direct app link` in the
 host log. The host connects only to the app process that launched it, not another
 listener with the same UID. While that parent is alive, setup failures retry the direct
 connection rather than switching transports. A surviving guest uses the usual relay
@@ -110,7 +110,7 @@ presents one guest at a time.
 
 Where the package carries bundled Mesa drivers (`scripts/build-gpu.sh driver`: Turnip for the
 Adreno 6xx and 7xx and PanVK for ARM Mali's kbase, with libadrenotools' hooks and
-`libidroid_vulkan.so`, which `build-apk.sh` packs as native libraries), Settings offers
+`librootspace_vulkan.so`, which `build-apk.sh` packs as native libraries), Settings offers
 **GPU Driver**: Auto, a bundled driver, or the system driver. On a first boot or after the
 package, system or driver mode changes, Auto tries the device's own driver first; a usable system driver
 keeps drawing, and a bundled driver is the fallback. A chosen bundled driver is tried first.
@@ -138,7 +138,7 @@ A successful check lets the user retry the boot. If every driver attempt reports
 missing capabilities the guide reports an unsupported GPU. A timeout, socket error
 or other inconclusive check offers a retry. Missing GPU binaries have their own message.
 Without a working GPU, the guide stops at this step unless CPU rendering is chosen. Drawn on the
-CPU iOS is slow, and where a device got that without asking, it read as a bug of iDroid's.
+CPU iOS is slow, and where a device got that without asking, it read as a bug of Rootspace's.
 The GPU step offers CPU rendering to who asks for it, behind a dialog that says what to
 expect and can be confirmed only after a few seconds; Settings turns it off again. With it
 the app boots iOS on the CPU as before and keeps the host that serves the wallpapers and the
@@ -199,17 +199,17 @@ scripts/build.sh                # ikernel
 scripts/build-apk.sh            # the app (its package carries the display's relay)
 
 export ANDROID_SERIAL=...       # the phone
-adb install -r build/apk/idroid.apk
+adb install -r build/apk/rootspace.apk
 scripts/boot-gpu.sh             # scripts/boot-gpu.sh stop
-adb shell am start -n dev.idroid.panel/.MainActivity
+adb shell am start -n dev.irulune.rootspace/.MainActivity
 ```
 
 `boot-gpu.sh` expects the device as `scripts/boot.sh` leaves it (the root file system in
-`/data/local/tmp/idroid/root`, the registry, a Data volume): a second copy of the
+`/data/local/tmp/rootspace/root`, the registry, a Data volume): a second copy of the
 firmware beside the app's, 28 GB. The app must not be booting iOS itself: it shows this
 system's frames when it is opened after the boot and has no firmware of its own
 (`scripts/demo.sh` not run on this device). A device with the app's firmware alone needs
-none of this: the tests and the measurements below take the app's (`IDROID_TARGET=app`).
+none of this: the tests and the measurements below take the app's (`ROOTSPACE_TARGET=app`).
 
 What the boot switches off, and why, is in `scripts/boot-gpu.sh`: Core Animation's
 precompiled pipelines, compressed images and compute blurs and variable blurs (it blurs with
@@ -273,7 +273,7 @@ Keep the diagnostic window short, then remove the option so the next host boot
 is back to its defaults. For the app (its `files/` directory):
 
 ```sh
-adb shell -T "run-as dev.idroid.panel sh" <<'EOF'
+adb shell -T "run-as dev.irulune.rootspace sh" <<'EOF'
 set -e
 if [ -e files/gpu-host.args.before ]; then
   echo 'files/gpu-host.args.before already exists; restore it first' >&2
@@ -290,12 +290,12 @@ EOF
 #  - blanking or backgrounding: the app hides its display; the requests record
 #    state=none (an explicit clear is surface 0 with result 0; a hidden-display
 #    fallback reports IOReturn 0xe00002c7 for an individual present, or swap 0x2).
-adb shell run-as dev.idroid.panel cat files/gpu-host.log > gpu-host-trace.log
-adb shell "run-as dev.idroid.panel sh -c 'if [ -e files/gpu-host.args.before ]; then mv files/gpu-host.args.before files/gpu-host.args; else rm -f files/gpu-host.args; fi'"
+adb shell run-as dev.irulune.rootspace cat files/gpu-host.log > gpu-host-trace.log
+adb shell "run-as dev.irulune.rootspace sh -c 'if [ -e files/gpu-host.args.before ]; then mv files/gpu-host.args.before files/gpu-host.args; else rm -f files/gpu-host.args; fi'"
 ```
 
 For a development boot, use `HOST_FLAGS='--trace-frames -v' scripts/boot-gpu.sh`
-and collect `/data/local/tmp/idroid-gpu/host.log` instead. The app's host log is
+and collect `/data/local/tmp/rootspace-gpu/host.log` instead. The app's host log is
 `files/gpu-host.log`; `-v` is optional and only adds the existing summaries.
 
 Animation produces `op=swap ... state=drawn result=0x5` lines (and individual
@@ -322,7 +322,7 @@ scripts/test-gpu.sh --script gpu/tests/kill.sh         # killed at points of its
 ```
 
 `test-gpu.sh` runs a program with a host of its own (its own socket and directory), this
-build's, beside whatever system runs on the device. With `IDROID_TARGET=app` in the
+build's, beside whatever system runs on the device. With `ROOTSPACE_TARGET=app` in the
 environment it does so on the app's firmware and as the app's user: ikernel, the host and
 the library go to the app's `files/dev` and run from there, so the package is not
 involved and a change needs no new one. The Metal bundle is the root's, shared with the
@@ -379,7 +379,7 @@ gpu/perf/drag.sh                # Home Screen pages; `drag.sh settings` scrolls 
                                 # `flick` flings the pages, `ends` flings past the last and first
 ```
 
-All three take `IDROID_TARGET`: with `app`, `boot-wait.sh` has the app boot its own
+All three take `ROOTSPACE_TARGET`: with `app`, `boot-wait.sh` has the app boot its own
 system anew (the frame log, and the panel link on TCP for `scripts/panel.sh`, through
 `files/ikernel.args`, for that boot), and the other two read the app's log and processes.
 
@@ -577,10 +577,10 @@ time, and the earliest swap it may be of is reported with none, in its frame's t
 
 ## Finding out what happens
 
-- `adb shell kill -USR1 $(adb shell cat /data/local/tmp/idroid-gpu/host.pid)`: the host's
+- `adb shell kill -USR1 $(adb shell cat /data/local/tmp/rootspace-gpu/host.pid)`: the host's
   rings, queues, each buffer's operations, the display's events and the surfaces, into
   `host.log`. `-USR2`: every thread's frames; one at a time (sampled every 130 ms, it
-  ended the host once). The app's host: `adb shell run-as dev.idroid.panel sh -c 'kill
+  ended the host once). The app's host: `adb shell run-as dev.irulune.rootspace sh -c 'kill
   -USR1 $(pidof libgpuhost.so)'`, into `files/gpu-host.log`.
   The surface poll counters track batches, IDs checked and deferred checks (including
   retries). With a host advertising `kSurfacePolling`, the kernel keeps the pages of
@@ -642,7 +642,7 @@ the copy-form reference from about 73,662 differing pixels to zero.
 - Clear `DontCare` colour loads to zero.
 - Without the feedback loop, [upstream](https://github.com/steelbrain/metal2vulkan/pull/62)
   enables `VK_EXT_rasterization_order_attachment_access` where available. With this
-  feature, iDroid skips per-draw barriers after the first load-to-read barrier.
+  feature, Rootspace skips per-draw barriers after the first load-to-read barrier.
 - Always order the load before the first in-place read with a `BY_REGION` barrier.
   On ARM's proprietary Mali driver every pipeline of an ordered own-inputs subpass takes the
   rasterization-order flag, so no later read needs a barrier after a draw that reads nothing
@@ -731,7 +731,7 @@ nonzero coherence calls may therefore come from a cached non-coherent Shared
 pool even when direct non-coherent imports are unavailable. Check the selected
 memory properties and per-point counters before attributing that cost to imports.
 
-`logicOp` and `dualSrcBlend` are optional too in iDroid's metal2vulkan profile. A driver
+`logicOp` and `dualSrcBlend` are optional too in Rootspace's metal2vulkan profile. A driver
 without them (Mali-G720 and Immortalis-G925 report neither) is above the floor where it meets
 the rest of it: the translator still takes `Copy` and `NoOp` without a logic operation, and
 refuses only a pipeline that asks for another logic operation, or whose fragment function
@@ -800,7 +800,7 @@ but the runtime refuses a render pass into it.
 For a WebKit mask that multiplies an `RGB10A8_2P_XR10` destination, the
 [fixed-function blend](https://github.com/steelbrain/metal2vulkan/pull/58)
 clips the mask to `[0, 1]`. Where the device orders colour attachment reads,
-iDroid multiplies in the fragment shader to preserve the wider range.
+Rootspace multiplies in the fragment shader to preserve the wider range.
 With destination codes `(512, 256, 984, 191)` and a mask of
 `(1.25, 0.25, -0.25, 0.5)`, that path on Adreno 840 and native Metal on M4 Pro
 both produced `(544, 352, 234, 96)`. The alpha plane blends separately.
@@ -875,8 +875,8 @@ has them).
 numeric prefix; duplicate slugs in the same series are disambiguated as `<slug>-2.patch`,
 `<slug>-3.patch`, …) listed in apply order in `gpu/patches/NAME/series` (one filename per line,
 blank lines and `#` comments ignored, applied by `git am`). In `work/src/NAME` the series is the
-branch `idroid`: the pinned commit, then what `prepare.sh` does to it where there is one, then a
-commit for each patch. `refs/idroid/base` names the commit the series starts after.
+branch `rootspace`: the pinned commit, then what `prepare.sh` does to it where there is one, then a
+commit for each patch. `refs/rootspace/base` names the commit the series starts after.
 
 ```sh
 scripts/gpu-sources.sh          # says whether each working copy matches its patches; applies them
@@ -884,10 +884,10 @@ scripts/gpu-sources.sh          # says whether each working copy matches its pat
 scripts/gpu-sources.sh save     # the working copy's commits -> gpu/patches/NAME/*.patch + series
 ```
 
-- **A new change** is a new commit on `idroid`, its message saying what and why, with a
+- **A new change** is a new commit on `rootspace`, its message saying what and why, with a
   `Signed-off-by:` and an `Upstream-Status:` line (below). Then `save`.
 - **A change to an existing patch** goes into that patch's commit:
-  `git commit --fixup=<its commit>`, then `git rebase -i --autosquash refs/idroid/base`. Then
+  `git commit --fixup=<its commit>`, then `git rebase -i --autosquash refs/rootspace/base`. Then
   `save`; only the patches that changed (and `series` if the order or filenames changed) are
   written again. Inserting, reordering, or dropping a patch no longer renumbers other patch files.
 - **A newer upstream commit:** change the source's line in `gpu/sources.lock` and run
@@ -898,12 +898,12 @@ scripts/gpu-sources.sh save     # the working copy's commits -> gpu/patches/NAME
   script says so: `save` then drops it from `gpu/patches` and `series` (and removes `series` if
   no patches remain).
 - **A patch sent upstream:** each patch's message ends with `Upstream-Status:` `Pending` (not
-  sent), `Submitted <url>`, or `Inappropriate [why]` (iDroid's alone, as the first of
+  sent), `Submitted <url>`, or `Inappropriate [why]` (Rootspace's alone, as the first of
   `reims-vgpu`'s). Once upstream has it, delete the patch and its `series` entry (or drop its
   commit and run `save`) and move the pin past it.
 
 The patches of a source apply in order, and a later one may build on an earlier one's lines:
-`iDroid:` in a message names the commit of this repository (and its pull request) the change came
+`Rootspace:` in a message names the commit of this repository (and its pull request) the change came
 with. What `save` writes does not depend on whose git writes it, so a patch's file changes only
 where its commit does.
 

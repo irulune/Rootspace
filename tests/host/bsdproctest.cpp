@@ -30,7 +30,7 @@
 #include "../../kernel/trap.h"
 #include "../../kernel/wifi.h"
 
-namespace idroid {
+namespace rootspace {
 
 uint32_t g_log_mask = 0;
 void logf(const char*, ...) {}
@@ -221,9 +221,9 @@ bool copy_out(uint64_t dst, const void* src, size_t n) {
 }
 }  // namespace trap
 
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
+using namespace rootspace;
 namespace d = darwin;
 
 namespace {

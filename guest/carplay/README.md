@@ -42,7 +42,7 @@ or shut down the guest. To disable the experiment, add a line containing
 that boot and produces a warning in the app log.
 
 For troubleshooting, check for `Requested head unit Wi-Fi` and
-`Head unit network ready` under the Android log tag `iDroidCarPlay`.
+`Head unit network ready` under the Android log tag `RootspaceCarPlay`.
 The first records a request. The second requires a usable local IPv4
 address on the receiver's subnet. Connecting the network alone does
 not verify the video stream. Avoid sharing raw traces or network names.
@@ -65,8 +65,8 @@ The app installs `H264H7.videoencoder` at
 `/System/Library/VideoEncoders/H264H7.videoencoder`, which VideoToolbox
 loads natively when `airplayd` looks up `ftvc` (no `DYLD_INSERT_LIBRARIES`
 injection is needed). `H264H7EncoderRegister()` checks both the process
-name (`airplayd`) and `access("/dev/idroid-carplay-encoder", R_OK | W_OK)`.
-The kernel exposes and opens `/dev/idroid-carplay-encoder` only on an
+name (`airplayd`) and `access("/dev/irulune/rootspace-carplay-encoder", R_OK | W_OK)`.
+The kernel exposes and opens `/dev/irulune/rootspace-carplay-encoder` only on an
 iPhone guest and only to `/usr/libexec/airplayd`, also with
 `--no-carplay`: screen mirroring needs `ftvc` too. Opening an encoder session
 selects mode 11 on the same-UID `camera.sock` before returning the stream. All
@@ -94,7 +94,7 @@ covers clock insertion, escaping, alignment, truncation and bounds.
 Both Objective-C test builds use local sockets, real Core Video buffers
 and Core Media samples with stand-ins for private registration and
 object allocation. The plug-in test exercises `H264H7EncoderRegister()`
-process selection, `/dev/idroid-carplay-encoder` access gating, and
+process selection, `/dev/irulune/rootspace-carplay-encoder` access gating, and
 session open flags alongside frame timing, keyframes, dependent frames
 and session teardown. These tests do not require or exercise an Android
 device or head unit.

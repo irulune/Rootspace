@@ -25,7 +25,7 @@
 #include "memobj.h"
 #include "shm.h"
 
-namespace idroid::vm {
+namespace rootspace::vm {
 namespace {
 
 struct ReclaimRing {
@@ -1052,4 +1052,4 @@ void share_before_fork() { g_share_lock.lock(); }
 
 void share_after_fork() { g_share_lock.unlock(); }
 
-}  // namespace idroid::vm
+}  // namespace rootspace::vm

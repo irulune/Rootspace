@@ -1,11 +1,12 @@
 # AGENTS.md
 
-Guidance for coding agents working in the iDroid repository. Read this file first; load the
+Guidance for coding agents working in Rootspace, a fork of [tiann/iDroid](https://github.com/tiann/iDroid)
+that adds Arch Linux ARM desktops. Read this file first; load the
 deeper references under `docs/` and `gpu/` only when your task touches those areas.
 
 ## Project overview
 
-iDroid runs the user space of an unmodified iOS firmware (`iOS 27.2.1` / `24B156` for
+Rootspace runs the user space of an unmodified iOS firmware (`iOS 27.2.1` / `24B156` for
 `iPhone14,7`) natively on arm64 Android inside an ordinary app, without root or CPU
 emulation:
 
@@ -20,6 +21,14 @@ emulation:
 - **Hardware rendering:** Metal runs on Android Vulkan through `reims-vgpu` + `metal2vulkan`
   (`gpu/`). A device without it is not supported: CPU rendering is something the user has
   to choose ([gpu/README.md](gpu/README.md)).
+
+## Linux runtime
+
+- Sources: `linux/` (display and bridge), `app/src/dev/irulune/rootspace/Linux*.java` (install, session
+  script, controls); build with `scripts/build-linux.sh`. Details: [linux/README.md](linux/README.md).
+- The session script is generated as Java strings in `LinuxInstaller.writeSessionScript`.
+- The rootfs runs under rootless PRoot: no DRM device, so pacman's sandbox is off and rendering is
+  software or Zink.
 
 ## Non-negotiable rules
 
@@ -40,12 +49,6 @@ emulation:
   - Code from another project (under a GPL-3.0-compatible license) keeps its copyright and
     license notice, and the commit states where it came from.
 - **DCO sign-off.** Every commit must include a `Signed-off-by:` trailer (`git commit -s`).
-- **@-mention the maintainer only when needed.** Every pull request is read and reviewed,
-  and a mention does not move it ahead. Mention the maintainer only for a disagreement (e.g.
-  with the automated review or another contributor), a decision that is theirs to make, or
-  coordination across pull requests or issues, and say in that comment what is needed. Not
-  in a title, a description, or a commit message, and not to ask for a review or a merge;
-  fill in `.github/PULL_REQUEST_TEMPLATE.md` instead.
 - **Say which harness and model you are.** Fill in "AI assistance" in the pull request
   description, also when not using the template. Do not guess: write `unknown` for what your
   session does not tell you.
@@ -58,15 +61,15 @@ emulation:
   `fwprep cache -patch-only DIR`).
 - **GPU patches live in `gpu/patches/`,** a series per upstream source: unnumbered
   `<slug>.patch` files (one change a patch) listed in apply order in `gpu/patches/NAME/series`.
-  Work in `work/src/reims-vgpu` and `work/src/metal2vulkan` on the branch `idroid`, where each
+  Work in `work/src/reims-vgpu` and `work/src/metal2vulkan` on the branch `rootspace`, where each
   patch is a commit: a new change is a new commit, a change to an existing patch a `--fixup` of
-  its commit squashed in (`git rebase -i --autosquash refs/idroid/base`). Then run
+  its commit squashed in (`git rebase -i --autosquash refs/rootspace/base`). Then run
   `scripts/gpu-sources.sh save` to export the patches and update `series`
   ([gpu/README.md](gpu/README.md), "The patches"). Never commit anything under `work/` or
   `build/`.
-- **Android app execution model.** `app/` (`dev.idroid.panel`) is plain Java with no Gradle
+- **Android app execution model.** `app/` (`dev.irulune.rootspace`) is plain Java with no Gradle
   (`scripts/build-apk.sh`). The app itself can only execute binaries packaged as native
-  libraries (`lib/arm64/lib*.so`); however, `adb shell run-as dev.idroid.panel` can execute
+  libraries (`lib/arm64/lib*.so`); however, `adb shell run-as dev.irulune.rootspace` can execute
   binaries placed in `files/dev/` for fast iteration without rebuilding the APK.
 
 ## Repository map
@@ -74,24 +77,24 @@ emulation:
 | Path | Role |
 | --- | --- |
 | `kernel/` | `ikernel` (C++20 static arm64 binary): traps, BSD, Mach/IPC/MIG, VM, IOKit, IOSurface, host links; `kernel/gen/` holds generated tables |
-| `app/` | Android app (`dev.idroid.panel`, plain Java + JNI, no Gradle): setup guide, boot, screen/display relay, touch, audio, IPA installer |
+| `app/` | Android app (`dev.irulune.rootspace`, plain Java + JNI, no Gradle): setup guide, boot, screen/display relay, touch, audio, IPA installer |
 | `gpu/` | Hardware rendering: `gpu-host`, patches to `reims-vgpu`/`metal2vulkan`, iOS Metal bundle compat stubs, device records, GPU tests & perf scripts |
-| `guest/` | iDroid code running inside iOS (arm64e, iOS SDK): AirDrop to Quick Share (`guest/airdrop/`), HEVC encoder for screen mirroring (`guest/airplay/`), speaker audio and haptics plugin (`guest/audio/`), Camera2 capture provider (`guest/camera/`), mobile signal in the status bar (`guest/cellular/`), clipboard helper (`guest/clipboard/`), IPv4 DNS bridge (`guest/dns/`), GameController HID feedback plugin (`guest/gamepad/`), IPA installer daemon (`guest/installer/`), location daemon (`guest/location/`), Maps widget snapshot adapter (`guest/maps/`), Core Motion from host sensors (`guest/panel/`), IPA share sheet and Android Files provider (`guest/share/`) |
+| `guest/` | Rootspace code running inside iOS (arm64e, iOS SDK): AirDrop to Quick Share (`guest/airdrop/`), HEVC encoder for screen mirroring (`guest/airplay/`), speaker audio and haptics plugin (`guest/audio/`), Camera2 capture provider (`guest/camera/`), mobile signal in the status bar (`guest/cellular/`), clipboard helper (`guest/clipboard/`), IPv4 DNS bridge (`guest/dns/`), GameController HID feedback plugin (`guest/gamepad/`), IPA installer daemon (`guest/installer/`), location daemon (`guest/location/`), Maps widget snapshot adapter (`guest/maps/`), Core Motion from host sensors (`guest/panel/`), IPA share sheet and Android Files provider (`guest/share/`) |
 | `tools/fwprep/` | Firmware preparation tool (Go + cgo LZFSE), built for both Android and host |
 | `tools/` | `panel.py` (panel/audio client), `display-relay.c`, `gen_logo.py`, `gen_*_names.py` |
 | `fw/` | Firmware analysis (`isa_census.py`) |
-| `scripts/` | Build, deploy, boot, test, and symbolication scripts (`device.sh` defines `IDROID_TARGET`) |
+| `scripts/` | Build, deploy, boot, test, and symbolication scripts (`device.sh` defines `ROOTSPACE_TARGET`) |
 | `tests/` | `tests/guest/` (arm64e iOS self-checking tests), `tests/abi/` (programs run on both XNU and ikernel, whose records must agree) and `tests/host/` (ikernel unit tests on device) |
 | `docs/` | Developer documentation (`architecture.md`, `building.md`, `development.md`, `gpu/`) |
-| `site/` | Project website ([idroid.run](https://idroid.run/)), built by `scripts/build-site.py` (English and `/zh/`, download page and release notes from GitHub's releases) |
+| `linux/` | Arch Linux ARM runtime: display, guest bridge, protocol header |
 | `spikes/` | Host capability probes (`p0probe.c`) and Camera2 stream smoke test (`camera/`) |
 | `work/`, `build/` | Git-ignored working files (firmware, rootfs, `work/src/` reference repos) and build outputs |
 
 ## Quick commands
 
 Target selection: `ANDROID_SERIAL` selects the device (default `emulator-5554`).
-`IDROID_TARGET` selects where iOS lives (`shell` = `/data/local/tmp/idroid`, default;
-`app` = app data dir via `run-as dev.idroid.panel` — runs tests in `files/dev/` beside a
+`ROOTSPACE_TARGET` selects where iOS lives (`shell` = `/data/local/tmp/rootspace`, default;
+`app` = app data dir via `run-as dev.irulune.rootspace` — runs tests in `files/dev/` beside a
 running app without killing it or rebuilding the APK; `local` = no device, this arm64 Linux
 machine with the firmware in `work/local/root`, for `run.sh`/`test-guest.sh`/`test-host.sh`).
 
@@ -107,16 +110,16 @@ scripts/build-dns.sh                # DNS bridge for Network.framework -> build/
 scripts/build-installer.sh          # IPA installer, Maps widget, share/Files, sensors -> build/guest-installer
 scripts/build-location.sh           # location daemon -> build/guest-location
 scripts/build-cellular.sh           # mobile signal in the status bar -> build/guest-cellular
-scripts/build-apk.sh                # Android APK -> build/apk/idroid.apk
+scripts/build-apk.sh                # Android APK -> build/apk/rootspace.apk
 scripts/build-guest.sh              # tests/guest -> build/guest (needs iOS SDK)
-scripts/build-site.py               # idroid.run -> build/site (python3 -m http.server -d build/site)
+scripts/build-linux.sh              # Linux display and bridge
 
 # Test & debug
 scripts/test-guest.sh [test...]     # self-checking guest + host tests
 scripts/test-abi.sh [test...]       # ABI tests: ikernel's answers against XNU's kept records
 scripts/test-abi.sh xnu|record      # on a Mac: check / rewrite those records from its XNU
-IDROID_TARGET=app scripts/test-guest.sh
-IDROID_TARGET=local scripts/test-guest.sh   # on arm64 Linux, no device or adb
+ROOTSPACE_TARGET=app scripts/test-guest.sh
+ROOTSPACE_TARGET=local scripts/test-guest.sh   # on arm64 Linux, no device or adb
 scripts/run.sh --log missing /usr/local/bin/foundation
 scripts/boot.sh [ikernel args]      # boot full iOS as shell user (scripts/boot.sh stop)
 scripts/demo.sh                     # install APK & open app (scripts/demo.sh stop)
@@ -134,7 +137,7 @@ scripts/sym.sh 0x18053efd8          # symbolize guest address against work/fw sh
   by `--only`. Add `--guest-env OS_ACTIVITY_DT_MODE=1` to route `os_log` to `stderr`.
 - **Shared arena collisions:** `scripts/run.sh` under `shell` stops any booted `shell`
   system because they share the arena. Running a standalone guest beside a booted system
-  requires `--scratch DIR` (done automatically by `IDROID_TARGET=app scripts/run.sh` and
+  requires `--scratch DIR` (done automatically by `ROOTSPACE_TARGET=app scripts/run.sh` and
   `scripts/test-gpu.sh`).
 - **Slow `/proc` scans as app user:** walking all of `/proc` takes ~8 seconds on a phone
   (every other user's entry fails individually). Filter with `ps -o pid= -u $(id -u)` first.
@@ -159,7 +162,7 @@ Load only the document that matches your current task:
 | Android settings, user-facing text or translations | [docs/settings-and-translations.md](docs/settings-and-translations.md) |
 | `kernel/` internals, file-by-file breakdown, app internals, panel/audio links, `fwprep` pipeline | [docs/architecture.md](docs/architecture.md) |
 | Toolchains, building components, `demo.sh` staging, host-side `work/` firmware layout, `fwprep` CLI | [docs/building.md](docs/building.md) |
-| `ikernel` CLI flags (`--log`, `--probe`, `--poke`, `--scratch`, etc.), `files/ikernel.args`/`.run`, `IDROID_TARGET`, `panel.py`, `prepare-data.sh`, `fwprep cache -patch-only` | [docs/development.md](docs/development.md) |
+| `ikernel` CLI flags (`--log`, `--probe`, `--poke`, `--scratch`, etc.), `files/ikernel.args`/`.run`, `ROOTSPACE_TARGET`, `panel.py`, `prepare-data.sh`, `fwprep cache -patch-only` | [docs/development.md](docs/development.md) |
 | Hardware rendering (`reims-vgpu`, `metal2vulkan`, `gpu-host`, Metal bundle), GPU build/tests/FPS benchmarks, GPU debugging | [gpu/README.md](gpu/README.md) |
 | GPU root-cause analyses & driver workarounds (e.g. Adreno in-place attachment reads) | [docs/gpu/README.md](docs/gpu/README.md) |
 | Known user-facing bugs, device/kernel/CPU floors, GPU compatibility status | [KNOWN-ISSUES.md](KNOWN-ISSUES.md) |

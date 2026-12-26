@@ -361,7 +361,7 @@ class FrameHint {
     auto send = [&](void* session, int64_t duration) {
       if (!session) return 0;
       if (resume && seams_.notify_workload_increase)
-        seams_.notify_workload_increase(session, true, true, "idroid-resume");
+        seams_.notify_workload_increase(session, true, true, "rootspace-resume");
       return seams_.report(session, duration);
     };
     int64_t guest_ns = reported_ns;

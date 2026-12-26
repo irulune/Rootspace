@@ -27,7 +27,7 @@
 #include "trap.h"
 #include "vm.h"
 
-namespace idroid::isa_compat {
+namespace rootspace::isa_compat {
 namespace {
 
 bool g_jscvt, g_address_pac, g_generic_pac, g_rcpc, g_rcpc2, g_sha3, g_sha512, g_dit, g_sb, g_frintts;
@@ -299,13 +299,13 @@ bool rcpc2(mcontext_t& m, uint32_t insn) {
 
   if (opc == 0) {
     const uint64_t value = rt == 31 ? 0 : m.regs[rt];
-    if (idroid_guest_store_rel(reinterpret_cast<void*>(addr), value, size) < 0) return false;
+    if (rootspace_guest_store_rel(reinterpret_cast<void*>(addr), value, size) < 0) return false;
     m.pc += 4;
     return true;
   }
 
   uint64_t value = 0;
-  if (idroid_guest_load_acq(reinterpret_cast<const void*>(addr), &value, size) < 0) return false;
+  if (rootspace_guest_load_acq(reinterpret_cast<const void*>(addr), &value, size) < 0) return false;
   if (opc == 2) {
     // Sign-extend to 64 bits (LDAPURSB X, LDAPURSH X, LDAPURSW X).
     switch (size) {
@@ -526,4 +526,4 @@ bool emulate(ucontext_t* uc) {
   return rewritten_meanwhile(m.pc);
 }
 
-}  // namespace idroid::isa_compat
+}  // namespace rootspace::isa_compat

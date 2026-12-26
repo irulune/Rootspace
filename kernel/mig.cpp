@@ -33,9 +33,9 @@
 #include "trap.h"
 #include "gen/mig_names.inc"
 
-namespace idroid { extern char g_exe_path[1024]; }
+namespace rootspace { extern char g_exe_path[1024]; }
 
-namespace idroid::mig {
+namespace rootspace::mig {
 namespace {
 
 
@@ -2372,4 +2372,4 @@ void after_fork(bool child) {
   g_cpuidle_mu.unlock();
 }
 
-}  // namespace idroid::mig
+}  // namespace rootspace::mig

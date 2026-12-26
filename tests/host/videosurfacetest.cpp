@@ -16,10 +16,10 @@
 #include <cstdio>
 #include <thread>
 
-using namespace idroid::avc;
+using namespace rootspace::avc;
 
 // fsevents.cpp's: no descriptor here is a watcher.
-uint64_t idroid::fsevents::watcher(int) { return 0; }
+uint64_t rootspace::fsevents::watcher(int) { return 0; }
 
 enum class End { Normal, BeforeClaim, BetweenPlanes, Timeout, Fork };
 
@@ -48,9 +48,9 @@ static void transfer(End end) {
     pollfd ready{link[1], POLLIN, 0};
     assert(poll(&ready, 1, 3000) == 1);
     assert(!pipe(gate));
-    idroid::trap::open_before_fork();
+    rootspace::trap::open_before_fork();
     child = fork();
-    idroid::trap::open_after_fork(child == 0);
+    rootspace::trap::open_after_fork(child == 0);
     assert(child >= 0);
     if (!child) {
       close(gate[1]);
@@ -114,8 +114,8 @@ static void transfer(End end) {
 int main() {
   rlimit files;
   assert(!getrlimit(RLIMIT_NOFILE, &files));
-  if (files.rlim_cur < idroid::fileport::kPrivate + 2) {
-    files.rlim_cur = idroid::fileport::kPrivate + 2;
+  if (files.rlim_cur < rootspace::fileport::kPrivate + 2) {
+    files.rlim_cur = rootspace::fileport::kPrivate + 2;
     assert(!setrlimit(RLIMIT_NOFILE, &files));
   }
   for (End end : {End::Normal, End::BeforeClaim, End::BetweenPlanes, End::Timeout, End::Fork}) transfer(end);

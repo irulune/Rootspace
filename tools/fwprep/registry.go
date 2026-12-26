@@ -18,7 +18,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The IOKit registry ikernel serves (System/Library/Caches/idroid/registry.bin): the
+// The IOKit registry ikernel serves (System/Library/Caches/rootspace/registry.bin): the
 // device's own DeviceTree, as iBoot hands it to XNU with placeholders filled in, in the
 // IODeviceTree plane, and the IOService plane's services the system looks up (AMFI,
 // IOResources, power, storage, input, the display). ikernel reads it (kernel/iokit.cpp).
@@ -404,7 +404,7 @@ func volumeUUID(bsd string) string {
 
 func cameraServices(id *ids) []*regNode {
 	return []*regNode{
-		service("iDroidPreviewScaler", "AppleM2ScalerCSCDriver", base, vDict{
+		service("RootspacePreviewScaler", "AppleM2ScalerCSCDriver", base, vDict{
 			{"IOSurfaceAcceleratorCapabilitiesDict", vDict{
 				{"IOSurfaceAcceleratorFilterHorizontalTapsCount", vNum(2)},
 				{"IOSurfaceAcceleratorFilterVerticalTapsCount", vNum(2)},
@@ -423,7 +423,7 @@ func cameraServices(id *ids) []*regNode {
 				{"IOSurfaceAcceleratorCapabilitiesMinDestHeight", vNum(2)},
 			}},
 		}, id),
-		service("iDroidCamera", "AppleCamera", base, vDict{{"FirmwareLoaded", vBool(true)}}, id),
+		service("RootspaceCamera", "AppleCamera", base, vDict{{"FirmwareLoaded", vBool(true)}}, id),
 	}
 }
 
@@ -563,7 +563,7 @@ func buildRegistryWithIdentity(dt *dtNode, camera bool, devID *deviceIdentity) *
 				{"Transport", vStr("BluetoothLowEnergy")},
 				{"VendorID", vNum(0x004C)},
 				{"ProductID", vNum(0x0314)},
-				{"PhysicalDeviceUniqueID", vStr("IDROID-SIRI-REMOTE-001")},
+				{"PhysicalDeviceUniqueID", vStr("ROOTSPACE-SIRI-REMOTE-001")},
 				{"Sensor Surface Width", vNum(3300)},
 				{"Sensor Surface Height", vNum(3300)},
 				{"SurfaceDimensions", vDict{{"Width", vNum(3300)}, {"Height", vNum(3300)}}},
@@ -573,7 +573,7 @@ func buildRegistryWithIdentity(dt *dtNode, camera bool, devID *deviceIdentity) *
 				{"Transport", vStr("BluetoothLowEnergy")},
 				{"VendorID", vNum(0x004C)},
 				{"ProductID", vNum(0x0314)},
-				{"PhysicalDeviceUniqueID", vStr("IDROID-SIRI-REMOTE-001")},
+				{"PhysicalDeviceUniqueID", vStr("ROOTSPACE-SIRI-REMOTE-001")},
 			}))
 	} else {
 		services = append(services,
@@ -838,7 +838,7 @@ func batteryService(id *ids) *regNode {
 				{"AppleRawCurrentCapacity", vNum(0)}, {"StateOfCharge", vNum(0)},
 				{"Voltage", vNum(0)}, {"CycleCount", vNum(0)}}},
 			// Stable synthetic serial: Android's gauge does not report a battery serial.
-			{"Serial", vStr("IDROIDBATTERY001")}}, id)
+			{"Serial", vStr("ROOTSPACEBATTERY001")}}, id)
 }
 
 // ---- OSSerializeBinary ----
@@ -1116,7 +1116,7 @@ func stampFor(dt *dtNode) string {
 // Where a root keeps its registry, the stamp of the version that made it, and the device
 // tree it was made from.
 const (
-	registryDir   = "System/Library/Caches/idroid"
+	registryDir   = "System/Library/Caches/rootspace"
 	registryFile  = "registry.bin"
 	registryStamp = "registry.version"
 	registryTree  = "DeviceTree"

@@ -46,7 +46,7 @@
 // filesystem or a noexec mount. All mappings use the kernel's real VM code.
 static thread_local bool noexec;
 static thread_local int fail_reservations;
-#ifdef IDROID_MEMOBJ_REAL_VM
+#ifdef ROOTSPACE_MEMOBJ_REAL_VM
 extern "C" void* __real_mmap(void*, size_t, int, int, int, off_t);
 extern "C" void* __wrap_mmap(void* at, size_t len, int prot, int flags, int fd, off_t off) {
   if (noexec && fd >= 0 && (prot & PROT_EXEC)) {
@@ -66,7 +66,7 @@ extern "C" int __wrap_fallocate(int fd, int mode, off_t off, off_t len) {
 }
 #endif
 
-namespace idroid {
+namespace rootspace {
 
 uint32_t g_log_mask = 0;
 
@@ -146,7 +146,7 @@ int port_deallocate(uint32_t name) {
 }
 }  // namespace ipc
 
-#ifdef IDROID_MEMOBJ_REAL_VM
+#ifdef ROOTSPACE_MEMOBJ_REAL_VM
 namespace identity { bool mac() { return false; } }
 #else
 namespace vm {
@@ -237,15 +237,15 @@ bool write_held(uint64_t) { return false; }
 }  // namespace vm
 
 #endif
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
+using namespace rootspace;
 
 static int g_pass = 0;
 static int g_fail = 0;
 
 // kernel/entry.S's, without its answer to a fault: this test gives it only memory it can write.
-extern "C" int idroid_guest_cas32(uint32_t* addr, uint32_t* expected, uint32_t desired) {
+extern "C" int rootspace_guest_cas32(uint32_t* addr, uint32_t* expected, uint32_t desired) {
   return __atomic_compare_exchange_n(addr, expected, desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? 1 : 0;
 }
 
@@ -1939,10 +1939,10 @@ int main() {
     const long hpage_raw = sysconf(_SC_PAGESIZE);
     const uint64_t host_page = hpage_raw > 0 ? static_cast<uint64_t>(hpage_raw) : 4096ull;
     if (host_page < vm::kPage) {
-      char path[] = "/data/local/tmp/idroid-memobj-tail.XXXXXX";
+      char path[] = "/data/local/tmp/rootspace-memobj-tail.XXXXXX";
       int fd = mkstemp(path);
       if (fd < 0) {
-        char fallback[] = "/tmp/idroid-memobj-tail.XXXXXX";
+        char fallback[] = "/tmp/rootspace-memobj-tail.XXXXXX";
         fd = mkstemp(fallback);
         if (fd >= 0) unlink(fallback);
       } else {

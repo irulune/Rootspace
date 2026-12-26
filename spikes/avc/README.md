@@ -1,13 +1,13 @@
 # Guest AVC round trip
 
 Can a hardware decoder on this Android device return usable video frames to an
-iDroid guest? This standalone probe sends a synthetic H.264 clip from an iOS
+Rootspace guest? This standalone probe sends a synthetic H.264 clip from an iOS
 process to Android and checks the decoded pixels back in a guest IOSurface.
 It runs on demand and adds nothing to the APK or kernel.
 
 ## Run
 
-Use an arm64 Android device (API 29 or later) with a debuggable iDroid APK
+Use an arm64 Android device (API 29 or later) with a debuggable Rootspace APK
 and an iPhone guest already prepared at `files/root`. The probe needs
 `run-as`, the APK's extracted `libikernel.so` and a hardware AVC decoder
 with readable flexible YUV420 output. Select the device with `ANDROID_SERIAL`
@@ -32,7 +32,7 @@ python3 spikes/avc/probe.py --build-guest /tmp/avc
 python3 spikes/avc/probe.py --guest /path/to/avc
 ```
 
-The default package is `dev.idroid.panel`. Use `--package` to select a
+The default package is `dev.irulune.rootspace`. Use `--package` to select a
 different debuggable build. The runner uses temporary directories in
 `/data/local/tmp`, the app cache and the guest's `/private/var/tmp`. It
 removes them on exit while ADB is connected. It starts a separate kernel
@@ -54,7 +54,7 @@ ok AVC frames=12
   the entire bounded request before replying over stdin.
 * An ADB shell `app_process` selects a decoder Android identifies as
   hardware accelerated. It checks presentation timestamps and end of stream,
-  and uses [CameraYuv](../../app/src/dev/idroid/panel/CameraYuv.java) to pack
+  and uses [CameraYuv](../../app/src/dev/irulune/rootspace/CameraYuv.java) to pack
   each decoded image into NV12, respecting the image plane strides.
 * The guest runs under the app UID. It writes each row at the reported
   stride of a two-plane `420v` IOSurface, unlocks it and locks it for reading.

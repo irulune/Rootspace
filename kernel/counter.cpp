@@ -5,7 +5,7 @@
 #include <cerrno>
 #include <ctime>
 
-namespace idroid::commpage {
+namespace rootspace::commpage {
 namespace {
 
 uint64_t cntfrq() {
@@ -83,4 +83,4 @@ uint64_t host_frequency() {
   return rate;
 }
 
-}  // namespace idroid::commpage
+}  // namespace rootspace::commpage

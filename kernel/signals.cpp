@@ -51,18 +51,18 @@
 #include "trap.h"
 #include "vm.h"
 
-extern "C" void idroid_signal_entry(int, siginfo_t*, void*);
+extern "C" void rootspace_signal_entry(int, siginfo_t*, void*);
 extern "C" __attribute__((visibility("hidden"))) uint32_t g_pending_guest_sigs = 0;
 extern "C" __attribute__((visibility("hidden"))) uint8_t g_need_reap_children = 0;
 // Read by the clock fast path in entry.S as one byte, like g_need_reap_children.
 extern "C" __attribute__((visibility("hidden"))) std::atomic<bool> g_sigchld_autoreap{false};
 static_assert(sizeof(std::atomic<bool>) == 1 && std::atomic<bool>::is_always_lock_free);
 
-namespace idroid {
+namespace rootspace {
 namespace d = darwin;
 
 namespace {
-// Host-TLS mirror of this thread's ThreadHost so idroid_enter_guest_regs can load
+// Host-TLS mirror of this thread's ThreadHost so rootspace_enter_guest_regs can load
 // ThreadHost* into TPIDR_EL0 even when called from a regular host pthread stack.
 thread_local ThreadHost* g_tls_th = nullptr;
 }  // namespace
@@ -1847,14 +1847,14 @@ void dump_guest_threads(siginfo_t* si, ucontext_t* uc) {
 
 }  // namespace
 
-extern "C" ThreadHost* idroid_thread_host_for_enter() {
+extern "C" ThreadHost* rootspace_thread_host_for_enter() {
   // Always prefer host TLS (set in thread_prepare): calling current_thread() from a
   // regular bionic pthread stack could probe its guard page at (sp & ~(256KiB - 1)).
   if (g_tls_th) return g_tls_th;
   return current_thread();
 }
 
-extern "C" void idroid_fast_svc_dispatch(ThreadHost* th, ucontext_t* uc) {
+extern "C" void rootspace_fast_svc_dispatch(ThreadHost* th, ucontext_t* uc) {
   call_enter(th, uc);
   trap::dispatch(uc);
   call_leave(th, uc);
@@ -1913,7 +1913,7 @@ bool try_heal_zero_x18_tsd_fault(ucontext_t* uc, uint64_t faddr, uint64_t tsd) {
   return false;
 }
 
-extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
+extern "C" void rootspace_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
   // The interrupted code's errno, which what runs here (on_remote_fault's open and mmap, say)
   // would otherwise change under it.
   struct KeepErrno {
@@ -2008,9 +2008,9 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
   }
   // A fault accessing a guest word in store32 or cas32 returns -1.
   if ((sig == SIGSEGV || sig == SIGBUS) &&
-      pc >= reinterpret_cast<uint64_t>(idroid_guest_word_fault_lo) &&
-      pc < reinterpret_cast<uint64_t>(idroid_guest_word_fault_hi)) {
-    uc->uc_mcontext.pc = reinterpret_cast<uint64_t>(idroid_guest_word_recover);
+      pc >= reinterpret_cast<uint64_t>(rootspace_guest_word_fault_lo) &&
+      pc < reinterpret_cast<uint64_t>(rootspace_guest_word_fault_hi)) {
+    uc->uc_mcontext.pc = reinterpret_cast<uint64_t>(rootspace_guest_word_recover);
     return;
   }
   if (!vm::in_guest(pc)) {
@@ -2190,7 +2190,7 @@ void probes_arm() {
 void install_signal_handlers() {
   isa_compat::init();
   struct sigaction sa{};
-  sa.sa_sigaction = reinterpret_cast<void (*)(int, siginfo_t*, void*)>(idroid_signal_entry);
+  sa.sa_sigaction = reinterpret_cast<void (*)(int, siginfo_t*, void*)>(rootspace_signal_entry);
   sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
   sigemptyset(&sa.sa_mask);
   for (int s : {SIGSYS, SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE})
@@ -2278,7 +2278,7 @@ int guest_sigaction(int dsig, uint64_t nsa_addr, uint64_t osa_addr) {
             if (new_act.flags & kDarwinSaNocldstop) sa.sa_flags |= SA_NOCLDSTOP;
             sigaction(lsig, &sa, nullptr);
           } else {
-            sa.sa_sigaction = reinterpret_cast<void (*)(int, siginfo_t*, void*)>(idroid_signal_entry);
+            sa.sa_sigaction = reinterpret_cast<void (*)(int, siginfo_t*, void*)>(rootspace_signal_entry);
             sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
             if (new_act.flags & kDarwinSaNodefer) sa.sa_flags |= SA_NODEFER;
             if (new_act.flags & kDarwinSaNocldstop) sa.sa_flags |= SA_NOCLDSTOP;
@@ -2292,7 +2292,7 @@ int guest_sigaction(int dsig, uint64_t nsa_addr, uint64_t osa_addr) {
           // Do not set Linux SA_RESTART: caught signals must interrupt blocking host
           // syscalls so call_leave delivers the guest handler immediately; eligible
           // syscalls with guest SA_RESTART are rewound in deliver_pending_guest_signal.
-          sa.sa_sigaction = reinterpret_cast<void (*)(int, siginfo_t*, void*)>(idroid_signal_entry);
+          sa.sa_sigaction = reinterpret_cast<void (*)(int, siginfo_t*, void*)>(rootspace_signal_entry);
           sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
           if (new_act.flags & kDarwinSaNodefer) sa.sa_flags |= SA_NODEFER;
           apply_darwin_mask_to_sigset(new_act.mask, &sa.sa_mask);
@@ -2672,4 +2672,4 @@ void install_seccomp() {
     fatal("seccomp: %s", strerror(errno));
 }
 
-}  // namespace idroid
+}  // namespace rootspace

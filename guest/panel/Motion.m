@@ -223,7 +223,7 @@ __attribute__((constructor)) static void installMotion(void) {
   const char *name = getprogname();
   if (!name || strcmp(name, "Compass")) return;
   @autoreleasepool {
-    sensors = dispatch_queue_create("idroid.motion", DISPATCH_QUEUE_SERIAL);
+    sensors = dispatch_queue_create("rootspace.motion", DISPATCH_QUEUE_SERIAL);
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
       dispatch_async(sensors, ^{ paused = YES; });

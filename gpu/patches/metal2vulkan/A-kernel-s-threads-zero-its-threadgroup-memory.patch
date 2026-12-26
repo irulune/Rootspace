@@ -23,7 +23,7 @@ before the body among them. The same two kernels take 43 and 25 us, the
 dispatches of one animation 363 ms where they took 3991 ms. Object, mesh
 and tile functions keep the initializer.
 
-On that device, on iDroid 0.8's series, 11 of the runtime's device tests
+On that device, on Rootspace 0.8's series, 11 of the runtime's device tests
 failed before and passed with this change alone: kernels that pass
 threadgroup data from one SIMD-group to another through a barrier, or that
 run at a threadgroup size given to them, read other values than their

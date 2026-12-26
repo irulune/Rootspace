@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Compares two builds of ikernel by the guest's timings of its basic operations
-(tests/guest/bench.c), on this machine (arm64 Linux, as IDROID_TARGET=local).
+(tests/guest/bench.c), on this machine (arm64 Linux, as ROOTSPACE_TARGET=local).
 
   scripts/bench-compare.py [--rounds N] [--limit PERCENT] [--summary FILE] ROOT BASE HEAD
 
@@ -84,7 +84,7 @@ def main():
         ap.error("--limit: must be finite and non-negative")
     root = os.path.realpath(a.root)
     builds = {"base": os.path.realpath(a.base), "head": os.path.realpath(a.head)}
-    with tempfile.TemporaryDirectory(prefix="idroid-bench-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="rootspace-bench-") as scratch:
         # The first run is not counted: the files are read once, for both, and it says which
         # operations every run has to time.
         names = list(run(builds["base"], root, scratch))

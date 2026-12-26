@@ -65,7 +65,7 @@ class MemWarm {
 
   // Optional test hooks; null members fall back to production implementations.
   struct Hooks {
-    idroid::swap_warm::Stats (*warm_swap)(const std::atomic<bool>* cancel, void* ctx) = nullptr;
+    rootspace::swap_warm::Stats (*warm_swap)(const std::atomic<bool>* cancel, void* ctx) = nullptr;
     CacheStats (*warm_cache)(const std::string& cache_dir, const Policy& policy,
                              const std::atomic<bool>* cancel, void* ctx) = nullptr;
     Clock::time_point (*now_fn)(void* ctx) = nullptr;
@@ -287,12 +287,12 @@ class MemWarm {
       }
 
       const auto t0 = now_time();
-      idroid::swap_warm::Stats swap_stats{};
+      rootspace::swap_warm::Stats swap_stats{};
       if (reason == Reason::kResume) {
         // Pull back gpu-host's own private swapped pages first so Vulkan/reims-vgpu hot
         // structures are resident before the user opens an app.
         swap_stats = hooks_.warm_swap ? hooks_.warm_swap(&cancel_, hooks_.ctx)
-                                      : idroid::swap_warm::warm_swapped_pages({}, &cancel_);
+                                      : rootspace::swap_warm::warm_swapped_pages({}, &cancel_);
       }
       CacheStats cache_stats{};
       if (!cancel_.load(std::memory_order_relaxed)) {

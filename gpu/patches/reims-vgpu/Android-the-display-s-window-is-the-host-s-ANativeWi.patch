@@ -14,7 +14,7 @@ What the swapchain takes of Android's surfaces:
 - FIFO whatever the surface offers: the window is a buffer queue the host consumes itself;
 - no image beyond the surface's least, each being a buffer of the host's window.
 
-iDroid: c4c9bb0
+Rootspace: c4c9bb0
 Upstream-Status: Pending
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---

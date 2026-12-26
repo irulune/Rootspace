@@ -60,10 +60,10 @@ static int receive(int fd, DisplayPacket expected) {
 
 int main() {
   alarm(10);
-  const char* relay = "/app/libidroidrelay.so";
+  const char* relay = "/app/librootspacerelay.so";
   assert(!direct_parent(nullptr, relay) && !direct_parent("0", relay));
-  assert(!direct_parent("01", relay) && !direct_parent("1", "libidroidrelay.so"));
-  assert(!direct_parent("1", "run-as package relay") && !direct_parent("1", "/bin/sh /libidroidrelay.so"));
+  assert(!direct_parent("01", relay) && !direct_parent("1", "librootspacerelay.so"));
+  assert(!direct_parent("1", "run-as package relay") && !direct_parent("1", "/bin/sh /librootspacerelay.so"));
   char name[80];
   snprintf(name, sizeof name, "display-test-%d", getpid());
   const int server = listen_at(name);

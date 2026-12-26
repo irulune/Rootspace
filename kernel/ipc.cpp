@@ -27,7 +27,7 @@
 #include "threads.h"
 #include "vm.h"
 
-namespace idroid::ipc {
+namespace rootspace::ipc {
 namespace {
 
 // ---- shared tables ---------------------------------------------------------------------
@@ -1147,7 +1147,7 @@ static __attribute__((noinline)) void log_message_strings(const Msg* m) {
   constexpr int kCap = static_cast<int>(sizeof out) - 1;
   int n = 0;
   uint32_t run = 0;
-  const int kStop = getenv("IDROID_LONG_STRINGS") ? 4100 : 180;
+  const int kStop = getenv("ROOTSPACE_LONG_STRINGS") ? 4100 : 180;
   for (uint32_t i = 0; i < m->body_len && n < kStop; ++i) {
     uint8_t ch = m->body[i];
     bool pr = ch >= 0x20 && ch < 0x7f;
@@ -2064,10 +2064,10 @@ uint64_t finish_copyout_msg(Msg* m, const CopyoutMeta& meta, uint8_t* out, uint6
                   (static_cast<uint32_t>(m->dest_right) << 8) |
                   (meta.reply_name ? m->reply_right : 0);
   uint32_t h[6] = {bits, meta.size, meta.reply_name, meta.local_name, meta.voucher_name, m->id};
-  if (idroid_guest_write(out, h, sizeof h) != 0) return fail();
+  if (rootspace_guest_write(out, h, sizeof h) != 0) return fail();
   uint8_t* p = out + 24;
   if (m->complex) {
-    if (idroid_guest_write(p, &m->ndesc, sizeof m->ndesc) != 0) return fail();
+    if (rootspace_guest_write(p, &m->ndesc, sizeof m->ndesc) != 0) return fail();
     p += 4;
     for (uint32_t i = 0; i < m->ndesc; ++i) {
       Desc& d = m->descs[i];
@@ -2111,18 +2111,18 @@ uint64_t finish_copyout_msg(Msg* m, const CopyoutMeta& meta, uint8_t* out, uint6
         raw[11] = 2;
         memcpy(raw + 12, &d.count, 4);
       }
-      if (idroid_guest_write(p, raw, desc_size(d.type)) != 0) return fail();
+      if (rootspace_guest_write(p, raw, desc_size(d.type)) != 0) return fail();
       p += desc_size(d.type);
     }
   }
-  if (m->body_len && idroid_guest_write(p, m->body, m->body_len) != 0) return fail();
+  if (m->body_len && rootspace_guest_write(p, m->body, m->body_len) != 0) return fail();
   uint8_t tr[68];
   uint32_t tsize = trailer_size(options);
   fill_trailer(tr, m, tsize, meta.seqno, meta.context);
-  if (tsize && idroid_guest_write(out + meta.size, tr, tsize) != 0) return fail();
+  if (tsize && rootspace_guest_write(out + meta.size, tr, tsize) != 0) return fail();
   if (aux) {
     static constexpr uint8_t kEmptyAux[8] = {};
-    if (idroid_guest_write(reinterpret_cast<void*>(aux), kEmptyAux, sizeof kEmptyAux) != 0) return fail();
+    if (rootspace_guest_write(reinterpret_cast<void*>(aux), kEmptyAux, sizeof kEmptyAux) != 0) return fail();
   }
   if (log_on(Log::kTrap)) {
     char hex[3 * 96 + 1] = {};
@@ -2286,12 +2286,12 @@ uint64_t receive(uint32_t name, uint64_t options, uint8_t* buf, uint32_t cap, in
       const uintptr_t base = reinterpret_cast<uintptr_t>(buf);
       if (cap >= 8) {
         if (!base || base > UINTPTR_MAX - 8 ||
-            idroid_guest_write(reinterpret_cast<void*>(base + 4), &large_need, 4) != 0)
+            rootspace_guest_write(reinterpret_cast<void*>(base + 4), &large_need, 4) != 0)
           return MACH_RCV_INVALID_DATA;
       }
       if ((options & 0x8) && cap >= 16) {
         if (!base || base > UINTPTR_MAX - 16 ||
-            idroid_guest_write(reinterpret_cast<void*>(base + 12), &large_on, 4) != 0)
+            rootspace_guest_write(reinterpret_cast<void*>(base + 12), &large_on, 4) != 0)
           return MACH_RCV_INVALID_DATA;
       }
       return MACH_RCV_TOO_LARGE;
@@ -4873,4 +4873,4 @@ int mk_timer_cancel(uint32_t name, uint64_t* result_time) {
   return 0;
 }
 
-}  // namespace idroid::ipc
+}  // namespace rootspace::ipc

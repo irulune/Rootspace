@@ -6,7 +6,7 @@
 #include <cstring>
 #include <initializer_list>
 
-namespace idroid::pacga {
+namespace rootspace::pacga {
 namespace {
 
 // SipHash's initial state words ("somepseudorandomlygeneratedbytes").
@@ -176,4 +176,4 @@ size_t emit_stub(uint32_t* out, uint64_t at, uint64_t routine, uint64_t site, ui
   return n * 4;
 }
 
-}  // namespace idroid::pacga
+}  // namespace rootspace::pacga

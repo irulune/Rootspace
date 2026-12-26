@@ -7,7 +7,7 @@
 #   - gpu_check_m2v fails when the metal2vulkan working copy is under another name, with a
 #     message that names the directory and says what Cargo does with it, and passes when it
 #     is under the expected name.
-# IDROID_HOST_OS stands in for the host's `uname -s` where a test cannot change it.
+# ROOTSPACE_HOST_OS stands in for the host's `uname -s` where a test cannot change it.
 set -u
 # the repository root, two levels up from gpu/tests/
 cd "$(dirname "$0")/../.." || exit 1
@@ -20,7 +20,7 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 
 env_of() { # $1 = host os, $2 = GPU_SRC
-    IDROID_HOST_OS="$1" IDROID_GPU_SRC="$2" ANDROID_NDK=/opt/ndk \
+    ROOTSPACE_HOST_OS="$1" ROOTSPACE_GPU_SRC="$2" ANDROID_NDK=/opt/ndk \
         bash -c '. ./gpu/env.sh >/dev/null 2>&1 || exit 1
                echo "LINKER=$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
                echo "CXX=$CXX_aarch64_linux_android"' 2>/dev/null
@@ -46,14 +46,14 @@ echo "$out" | grep -qE 'aarch64-linux-android33-clang\+\+\.cmd$' \
 
 echo "=== sourcing gpu/env.sh without the working copies does not fail ==="
 mkdir -p "$root/empty"
-IDROID_HOST_OS=Linux IDROID_GPU_SRC="$root/empty" ANDROID_NDK=/opt/ndk \
+ROOTSPACE_HOST_OS=Linux ROOTSPACE_GPU_SRC="$root/empty" ANDROID_NDK=/opt/ndk \
     bash -c '. ./gpu/env.sh' >/dev/null 2>&1 \
     && ok "env.sh sources with no working copies" \
     || bad "env.sh must source with no working copies (gpu-sources.sh sources it first)"
 
 echo "=== gpu_check_m2v on a working copy under another name ==="
 mkdir -p "$root/wrong/metal2vulkan-orig" "$root/wrong/reims-vgpu"
-msg=$(IDROID_HOST_OS=Linux IDROID_GPU_SRC="$root/wrong" ANDROID_NDK=/opt/ndk \
+msg=$(ROOTSPACE_HOST_OS=Linux ROOTSPACE_GPU_SRC="$root/wrong" ANDROID_NDK=/opt/ndk \
       bash -c '. ./gpu/env.sh; gpu_check_m2v' 2>&1)
 rc=$?
 [ "$rc" -ne 0 ] && ok "gpu_check_m2v fails" || bad "gpu_check_m2v should fail (rc=$rc)"
@@ -64,7 +64,7 @@ echo "$msg" | grep -q 'Cargo' && ok "the message says what Cargo does" \
 
 echo "=== gpu_check_m2v on a working copy under the expected name ==="
 mkdir -p "$root/right/metal2vulkan" "$root/right/reims-vgpu"
-IDROID_HOST_OS=Linux IDROID_GPU_SRC="$root/right" ANDROID_NDK=/opt/ndk \
+ROOTSPACE_HOST_OS=Linux ROOTSPACE_GPU_SRC="$root/right" ANDROID_NDK=/opt/ndk \
     bash -c '. ./gpu/env.sh; gpu_check_m2v' >/dev/null 2>&1 \
     && ok "gpu_check_m2v passes" || bad "gpu_check_m2v should pass"
 

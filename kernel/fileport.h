@@ -6,7 +6,7 @@
 
 #include <cstdint>
 
-namespace idroid::fileport {
+namespace rootspace::fileport {
 
 // High host descriptors must fit before log initialization and the first fork.
 inline constexpr int kPrivate = 2000;
@@ -30,4 +30,4 @@ uint64_t keep(int fd);
 int copy(uint64_t key);
 void port_gone(uint64_t key);
 
-}  // namespace idroid::fileport
+}  // namespace rootspace::fileport

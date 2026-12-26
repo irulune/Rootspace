@@ -13,7 +13,7 @@
 // with the small island, at whatever width it has: its clock and battery sit in the middle of
 // what the island leaves on their side.
 //
-// Where the panel has a camera hole in its middle, IDROID_CAMERA_HOLE is "centre,width,height",
+// Where the panel has a camera hole in its middle, ROOTSPACE_CAMERA_HOLE is "centre,width,height",
 // in points, the centre from the top. The bar is level with the hole then, also on a phone given
 // a Dynamic Island, and the island grows out of the hole as an iPhone's does out of its sensors.
 struct Box { double x, y, width, height; };
@@ -173,7 +173,7 @@ __attribute__((constructor)) static void installStatusBar(void) {
       !returns(fixed, "leadingCenteringEdgeInset", "d16@0:8") ||
       !returns(fixed, "trailingCenteringEdgeInset", "d16@0:8") ||
       !returns(object_getClass(split), "baseFontSize", "d16@0:8")) return;
-  const char *camera = getenv("IDROID_CAMERA_HOLE");
+  const char *camera = getenv("ROOTSPACE_CAMERA_HOLE");
   double hole[3] = {0};
   for (int i = 0; camera && i < 3; ++i) {
     char *end = NULL;

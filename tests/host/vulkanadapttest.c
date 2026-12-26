@@ -743,7 +743,7 @@ int main(void) {
     // GetInstanceProcAddr discovers physical devices lazily so early lookups before
     // EnumeratePhysicalDevices still adapt Vulkan 1.1/1.2 while passing Vulkan 1.3 through.
     {
-        setenv("IDROID_VULKAN_ADAPT", "1", 1);
+        setenv("ROOTSPACE_VULKAN_ADAPT", "1", 1);
         PFN_vkGetInstanceProcAddr saved_gipa = next_gipa;
         next_gipa = stub_gipa;
 

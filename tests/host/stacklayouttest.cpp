@@ -8,7 +8,7 @@
 #include <cstring>
 #include "../../kernel/loader.cpp"
 
-using namespace idroid::loader;
+using namespace rootspace::loader;
 
 static void check(bool ok, const char* msg) {
   if (!ok) {

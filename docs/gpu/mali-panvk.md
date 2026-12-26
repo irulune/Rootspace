@@ -28,15 +28,15 @@ the user chooses PanVK over a working vendor driver.
    `mali_kbase`); the package builds `mali-panvk-27.0.0-devel-r11` (Mesa 27.0.0-devel-f434375),
    pinned in `gpu/sources.lock`.
 2. **Driver identity check and extension filtering (`gpu/host/vulkan_shim.c`):**
-   When `IDROID_VULKAN_DRIVER_NAME=libvulkan_panfrost.so`, `vulkan_shim.c` verifies
+   When `ROOTSPACE_VULKAN_DRIVER_NAME=libvulkan_panfrost.so`, `vulkan_shim.c` verifies
    `VkPhysicalDeviceDriverProperties::driverID == VK_DRIVER_ID_MESA_PANVK` in `vkCreateDevice`
    so a silent `libadrenotools` fallback to the vendor driver cannot enter the phone's
    small-floor PanVK path. It also hides device extensions a driver advertises but cannot
    honor. The attachment feedback loop extensions
    (`VK_EXT_attachment_feedback_loop_layout` and
    `VK_EXT_attachment_feedback_loop_dynamic_state`) are hidden by default for PanVK
-   (`IDROID_VULKAN_HIDE_FEEDBACK_LOOP=0` keeps them; `=1` hides them for any driver), plus any
-   comma-separated names in `IDROID_VULKAN_HIDE_EXTENSIONS`. Enabled defaults take the first
+   (`ROOTSPACE_VULKAN_HIDE_FEEDBACK_LOOP=0` keeps them; `=1` hides them for any driver), plus any
+   comma-separated names in `ROOTSPACE_VULKAN_HIDE_EXTENSIONS`. Enabled defaults take the first
    table entries so a long custom list cannot drop them; custom names fill the rest. Setting
    either override explicitly makes `gpu-host` load the shim for a system-driver attempt too,
    without `--driver` or `--adapt`.
@@ -44,7 +44,7 @@ the user chooses PanVK over a working vendor driver.
    metal2vulkan's feedback-loop render path is not part of the validated PanVK path; hiding
    them selects the render-pass/subpass fallback documented under "In-place attachment reads"
    in `gpu/README.md`. This is a conservative workaround rather than a conformance claim:
-   re-test future PanVK releases with `IDROID_VULKAN_HIDE_FEEDBACK_LOOP=0`.
+   re-test future PanVK releases with `ROOTSPACE_VULKAN_HIDE_FEEDBACK_LOOP=0`.
 3. **Zero-copy MediaTek `AHardwareBuffer` display (`gpu/host/display_out.hpp`):**
    When running on PanVK, `DisplayOut` allocates linear uncompressed `AImageReader` buffers
    (`GPU_FRAMEBUFFER | GPU_SAMPLED_IMAGE | CPU_READ_OFTEN`, without `COMPOSER_OVERLAY`) and
@@ -52,17 +52,17 @@ the user chooses PanVK over a working vendor driver.
    via `AImage_deleteAsync` without publishing) before handing the buffer to the app,
    avoiding black frames on MediaTek SurfaceFlinger while keeping hardware AFBC enabled on
    internal offscreen render targets.
-4. **Runtime tuning (`app/src/dev/idroid/panel/Gpu.java`):**
+4. **Runtime tuning (`app/src/dev/irulune/rootspace/Gpu.java`):**
    - Keeps refresh rate at 60 Hz only when running under `M2V_SMALL_FLOOR=1` (e.g. 2-core
      Mali-G57); GPUs that pass the standard floor keep native high refresh rates (e.g. 120 Hz).
    - Enables Mesa's size-bounded disk shader cache (`MESA_SHADER_CACHE_DIR`, 512 MiB) and
      async submit thread (`MESA_VK_ENABLE_SUBMIT_THREAD=1`).
 5. **Present wait ceiling (`gpu/host/gpu-host.cpp`):**
    PanVK submits in bursts, so a frame's picture can arrive after the default 50 ms wait. The
-   host uses a 250 ms ceiling when `IDROID_VULKAN_DRIVER_NAME=libvulkan_panfrost.so`; other
+   host uses a 250 ms ceiling when `ROOTSPACE_VULKAN_DRIVER_NAME=libvulkan_panfrost.so`; other
    drivers keep 50 ms. The value gives a burst headroom while bounding stale-present latency
    (and is keyed on the driver rather than the GPU model); `--present-wait-ms MS` (or
-   `IDROID_PRESENT_WAIT_MS`) overrides either. The test run on MT6985 reached 120 fps with
+   `ROOTSPACE_PRESENT_WAIT_MS`) overrides either. The test run on MT6985 reached 120 fps with
    zero dropped frames.
 6. **Host-memory imports on a Mali that does not snoop (`gpu/patches/metal2vulkan`):**
    PanVK on a Mali whose kbase runs `COHERENCY_NONE` (MediaTek's Mali-G610) offers a host
@@ -75,10 +75,10 @@ the user chooses PanVK over a working vendor driver.
 
 `JimVulkan/mali-panvk` is pinned as `panvk` in `gpu/sources.lock` and built like Turnip by
 `scripts/build-gpu.sh driver`: the shared driver prerequisites and sources are in
-[gpu/README.md](../../gpu/README.md), and `libidroid_vulkan.so` and Turnip are built alongside
+[gpu/README.md](../../gpu/README.md), and `librootspace_vulkan.so` and Turnip are built alongside
 PanVK. PanVK's host tools (`mesa_clc`, `vtn_bindgen2`, `panfrost_compile`) run with the host's
 LLVM, then `libvulkan_panfrost.so` is built for Android arm64 into `build/gpu/driver`,
-beside `libvulkan_freedreno.so`, `libidroid_vulkan.so` and libadrenotools' hooks. `build-apk.sh`
+beside `libvulkan_freedreno.so`, `librootspace_vulkan.so` and libadrenotools' hooks. `build-apk.sh`
 packs them all, and the APK workflow fails if `libvulkan_panfrost.so` is missing.
 
 PanVK needs Linux (WSL works), Android NDK r29 or newer, Meson 1.4+, Ninja, Python 3.10+ with

@@ -41,7 +41,7 @@ KERNEL_SETUP = r"""
 #include <utility>
 #include <vector>
 #include "kernel/gpu_link.h"
-namespace gpulink=idroid::gpulink;
+namespace gpulink=rootspace::gpulink;
 constexpr int32_t kIOReturnUnsupported=-1,kIOReturnBadArgument=-3;
 #define logf(...) ((void)0)
 bool frame_info_untold(){return false;}

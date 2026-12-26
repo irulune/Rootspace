@@ -17,7 +17,7 @@
 #include "../../kernel/sem.h"
 #include "../../kernel/shm.h"
 
-namespace idroid {
+namespace rootspace {
 static bool ending;
 bool thread_ending() { return ending; }
 namespace commpage {
@@ -38,9 +38,9 @@ void logf(const char* fmt, ...) {
   fputc('\n', stderr);
   abort();
 }
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
+using namespace rootspace;
 
 static int failures;
 

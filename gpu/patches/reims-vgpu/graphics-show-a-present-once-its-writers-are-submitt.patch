@@ -61,7 +61,7 @@ compositor's swap to the window's copy goes from 11.6 ms to 4.7 ms, and
 Home Screen drags from 108.6 to 111.7 frames a second, 15.9% to 11.8% of
 frames past 16 ms. The frame's signal measured the same as without it.
 
-iDroid: gpu-host posts a swap's present with the render's event instead
+Rootspace: gpu-host posts a swap's present with the render's event instead
 of waiting for it; needs metal2vulkan's submitted handler.
 
 Upstream-Status: Pending

@@ -8,7 +8,7 @@
 #include <csignal>
 #include <cstdlib>
 
-namespace idroid::loader {
+namespace rootspace::loader {
 static bool deny_exec;
 static bool lose_destination;
 static void* mremap(void* from, size_t old_size, size_t size, int flags, void* to) {
@@ -28,7 +28,7 @@ static int mprotect(void* addr, size_t len, int prot) {
 #include "../../kernel/loader.cpp"
 #include "../../kernel/maps_reader.h"
 
-using namespace idroid;
+using namespace rootspace;
 
 #define CHECK(cond) do { if (!(cond)) { fprintf(stderr, "FAIL %s\n", #cond); std::abort(); } } while (0)
 
@@ -41,11 +41,11 @@ static bool room, used;
 static uint64_t run_base;
 static int page_writes;
 
-namespace idroid {
+namespace rootspace {
 uint32_t g_log_mask;
 void logf(const char*, ...) {}
 void fatal(const char*, ...) { std::abort(); }
-extern "C" void idroid_fast_svc_entry() { std::abort(); }
+extern "C" void rootspace_fast_svc_entry() { std::abort(); }
 namespace vm {
 bool is_free(uint64_t addr, uint64_t len) {
   return room && !used && addr == stub && len == kPage;
@@ -75,7 +75,7 @@ bool write_code(uint64_t addr, const void* data, size_t len, bool) {
   return mprotect(start, size, PROT_READ | PROT_EXEC) == 0;
 }
 }  // namespace vm
-}  // namespace idroid
+}  // namespace rootspace
 
 // Execute a single read into x8 with the guest's TLS convention. Return the
 // value and x18, checking that the branch through the stub preserved NZCV.
@@ -102,7 +102,7 @@ read_tsd:
 )");
 
 static void check_run_identity(uint64_t lo, uint64_t size) {
-  using namespace idroid::loader;
+  using namespace rootspace::loader;
   // Query an untouched page through the same maps reader as proc_info.
   g_nexec_maps = 1;
   g_exec_maps[0] = {lo - size, lo + size};
@@ -134,7 +134,7 @@ static void check_run_identity(uint64_t lo, uint64_t size) {
 // A run can span an untouched page. Preserve earlier overlays there and
 // verify that subsequent writes in a child stay private.
 static void check_tsd_run() {
-  using namespace idroid::loader;
+  using namespace rootspace::loader;
   constexpr size_t size = 4 * vm::kPage;
   auto* data = static_cast<uint32_t*>(mmap(nullptr, 2 * size, PROT_READ | PROT_WRITE,
                                           MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
@@ -198,7 +198,7 @@ static void check_tsd_run() {
 }
 
 static void check_cache() {
-  using namespace idroid::loader;
+  using namespace rootspace::loader;
   auto* cache = static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(base), span, PROT_NONE,
                                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0));
   CHECK(cache == reinterpret_cast<void*>(base));
@@ -294,7 +294,7 @@ static void check_cache() {
   deny_exec = false;
 
   // A malformed tail must discard the whole index, including valid entries.
-  constexpr char file[] = "idroid-tsd-180000000";
+  constexpr char file[] = "rootspace-tsd-180000000";
   memcpy(g_exec_sources[0].uuid, "0123456789abcdef", 16);
   uint8_t index[64]{};
   memcpy(index, "TSD1", 4);
