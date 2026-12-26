@@ -17,7 +17,7 @@ final class LinuxDesktop {
 
     enum Environment {
         XFCE("xfce", "Xfce 4", "Lightweight X11 desktop (recommended for phones)",
-                "xorg-server-xvfb xorg-xauth xfce4 xfce4-goodies xterm dbus mesa libxtst ttf-dejavu sudo",
+                "xorg-server-xvfb xorg-xauth xfce4 mousepad xterm dbus mesa libxtst ttf-dejavu sudo",
                 "dbus-run-session startxfce4", false),
         KDE("kde", "KDE Plasma", "Full-featured X11 desktop environment",
                 "xorg-server-xvfb xorg-xauth plasma-desktop konsole dolphin dbus mesa libxtst ttf-dejavu sudo",
