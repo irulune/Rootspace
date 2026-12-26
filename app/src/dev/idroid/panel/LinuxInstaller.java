@@ -478,13 +478,9 @@ final class LinuxInstaller {
                 LinuxDesktop.resolution(c), LinuxDesktop.useVulkanZink(c));
     }
 
-    private static final long MIRRORLIST_MAX_AGE_MS = 24L * 60L * 60L * 1000L;
-
     private static boolean shouldRankMirrors(File mirrorlist, File deMarker) {
-        if (!mirrorlist.exists() || mirrorlist.length() == 0) return true;
-        if (deMarker.exists()) return false;
-        long age = System.currentTimeMillis() - mirrorlist.lastModified();
-        return age > MIRRORLIST_MAX_AGE_MS || age < 0;
+        // Always rank until the DE is installed: the stock rootfs mirrorlist can look "fresh".
+        return !deMarker.exists() || !mirrorlist.exists() || mirrorlist.length() == 0;
     }
 
     private static void writeIfChanged(File file, String content) throws IOException {
