@@ -26,7 +26,7 @@
 #include "../../kernel/threads.h"
 #include "../../kernel/trap.h"
 
-namespace idroid {
+namespace rootspace {
 
 namespace {
 bool g_fail_copy_in = false;
@@ -64,10 +64,10 @@ bool copy_out(uint64_t dst, const void* src, size_t n) {
 }
 }  // namespace trap
 
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
-namespace d = idroid::darwin;
+using namespace rootspace;
+namespace d = rootspace::darwin;
 
 struct DFlock {
   int64_t start;

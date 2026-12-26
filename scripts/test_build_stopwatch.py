@@ -17,8 +17,8 @@ class StopwatchBuild(unittest.TestCase):
         tools.mkdir()
         shutil.copy(Path(__file__).with_name("build-stopwatch.sh"), tools)
         self.out = self.root / "build/guest-stopwatch"
-        self.phone = self.out / "native-clock-phone/idroid-stopwatch.dylib"
-        self.watch = self.out / "native-clock-watch/idroid-stopwatch.dylib"
+        self.phone = self.out / "native-clock-phone/rootspace-stopwatch.dylib"
+        self.watch = self.out / "native-clock-watch/rootspace-stopwatch.dylib"
         self.env = dict(os.environ, NO_WATCH_SDK="0", PATH=f"{tools}:{os.environ['PATH']}")
         (tools / "xcrun").write_text("""#!/bin/sh
 if [ "$3" = --show-sdk-path ]; then exit "${NO_WATCH_SDK:-0}"; fi

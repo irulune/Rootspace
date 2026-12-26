@@ -2,7 +2,7 @@
 
 package main
 
-// The rootless bootstrap of the opt-in Sileo setting. iDroid carries neither Procursus's
+// The rootless bootstrap of the opt-in Sileo setting. Rootspace carries neither Procursus's
 // bootstrap nor Sileo: the app downloads both from their projects when the user turns the
 // setting on, and this file says which files those are (sileoInputs: where each comes from,
 // its size and its SHA-256) and makes of the two one tar archive of what goes under
@@ -10,8 +10,8 @@ package main
 //
 // The archive is the bootstrap's var/jb, then the package's var/jb over it, with the
 // package entered in dpkg's status database and its file list, as dpkg would have left
-// them, and commands for restarting SpringBoard that work in iDroid for a root without
-// idroid-pkgclient (the app replaces them with it when it is there).
+// them, and commands for restarting SpringBoard that work in Rootspace for a root without
+// rootspace-pkgclient (the app replaces them with it when it is there).
 
 import (
 	"archive/tar"
@@ -268,7 +268,7 @@ func holdLaunchctl(status []byte) []byte {
 		case in && line == "Status: install ok installed":
 			lines[i] = "Status: hold ok installed"
 		case in && strings.HasPrefix(line, "Version: "):
-			lines[i] = "Version: 99:1.2.0-idroid"
+			lines[i] = "Version: 99:1.2.0-rootspace"
 		}
 	}
 	return []byte(strings.Join(lines, "\n"))

@@ -22,7 +22,7 @@
 #include "../../kernel/memobj.h"
 #include "../../kernel/vm.h"
 
-namespace idroid {
+namespace rootspace {
 
 uint32_t g_log_mask = 0;
 void logf(const char* fmt, ...) {
@@ -55,9 +55,9 @@ void reset_local() {}
 bool region(uint64_t, Region*) { return false; }
 }  // namespace memobj
 
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
+using namespace rootspace;
 
 static int failures;
 

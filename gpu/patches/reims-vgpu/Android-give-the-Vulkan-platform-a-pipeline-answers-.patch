@@ -8,7 +8,7 @@ platform answers an identity. The Vulkan platform's identity is the
 translator profile's fingerprint, the runtime's semantics, artifact
 format and runtime versions, and the Vulkan driver version.
 
-Upstream-Status: Inappropriate [iDroid's Android port]
+Upstream-Status: Inappropriate [Rootspace's Android port]
 Signed-off-by: DongGUAPeng0145 <126958811+DongGUAPeng0145@users.noreply.github.com>
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---

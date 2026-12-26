@@ -14,7 +14,7 @@
 
 #include "../../kernel/sandbox.h"
 
-namespace sb = idroid::sandbox;
+namespace sb = rootspace::sandbox;
 
 static int failures;
 

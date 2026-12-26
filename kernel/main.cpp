@@ -54,9 +54,9 @@
 #include "memobj.h"
 #include "vm.h"
 
-using namespace idroid;
+using namespace rootspace;
 
-namespace idroid {
+namespace rootspace {
 char g_exe_path[1024];
 bool g_carplay = false;
 }
@@ -329,7 +329,7 @@ int main(int argc, char** argv) {
   if (identity::ios() && !scratch) {
     // MobileGestalt caches its answers, main-screen-width, -height and -scale among them, and
     // rebuilds the cache only for a new build (its CacheVersion), as a phone's screen never
-    // changes. iDroid's does (--phone-display): SpringBoard would lay the home screen out for
+    // changes. Rootspace's does (--phone-display): SpringBoard would lay the home screen out for
     // the cached screen (icons of a 320-point layout on a 390-point screen). The cache is
     // dropped when the display, whether it has a Dynamic Island (--dynamic-island, the
     // device tree's shape of it), or the overridden --device-model differs from the last

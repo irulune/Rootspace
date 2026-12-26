@@ -185,8 +185,8 @@ class HostWrapperTest(unittest.TestCase):
     def run_guest_wrapper(self, root: Path, *args: str, cxx_host: Path | None = None) -> subprocess.CompletedProcess:
         env = {
             **os.environ,
-            "IDROID_TARGET": "local",
-            "IDROID_PREPARE": "skip",
+            "ROOTSPACE_TARGET": "local",
+            "ROOTSPACE_PREPARE": "skip",
             "ANDROID_NDK": str(root / "no-such-ndk"),
         }
         if cxx_host is not None:
@@ -234,7 +234,7 @@ class HostWrapperTest(unittest.TestCase):
             for compiler in ("clang", "clang++"):
                 write_executable(ndk / bin_dir / compiler, '#!/bin/sh\nprintf "%s\\n" "${0%/*}" >> compiler.log\n')
 
-        env = dict(os.environ, HOME=str(home), IDROID_TARGET="local", JOBS="2")
+        env = dict(os.environ, HOME=str(home), ROOTSPACE_TARGET="local", JOBS="2")
         env.pop("ANDROID_HOME", None)
         env.pop("ANDROID_NDK", None)
         command = ["/bin/sh", "scripts/test-host.sh"]
@@ -346,7 +346,7 @@ class HostWrapperTest(unittest.TestCase):
                          '[ "$1" = push ] && exit 0\n'
                          '[ "$1" = shell ] || exit 2\n'
                          'exec "build/host/${2##*/}"\n')
-        env = {**os.environ, "IDROID_TARGET": "shell", "ANDROID_NDK": str(ndk),
+        env = {**os.environ, "ROOTSPACE_TARGET": "shell", "ANDROID_NDK": str(ndk),
                "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "JOBS": "2"}
         for output, status, expected in (
             ("", 0, 1), ("done\n", 0, 0), ("done\r\n", 0, 0), ("done\r\n", 17, 17),
@@ -372,7 +372,7 @@ class HostWrapperTest(unittest.TestCase):
         write_executable(root / "build/host/aiotest", "#!/bin/sh\nexit 0\n")
         write_executable(root / "build/host/locktest", "#!/bin/sh\nprintf 'done\\r\\n'\n")
         res = subprocess.run(["/bin/sh", "scripts/test-guest.sh"], cwd=root,
-                             env={**env, "IDROID_TARGET": "app", "IDROID_PREPARE": "skip"},
+                             env={**env, "ROOTSPACE_TARGET": "app", "ROOTSPACE_PREPARE": "skip"},
                              capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res)
         self.assertIn("ok      locktest (host)", res.stdout)
@@ -381,7 +381,7 @@ class HostWrapperTest(unittest.TestCase):
         root, _ = self.make_workspace()
         tmpdir = root / "tmp"
         tmpdir.mkdir()
-        env = {**os.environ, "IDROID_TARGET": "local", "ANDROID_NDK": str(root / "no-such-ndk"),
+        env = {**os.environ, "ROOTSPACE_TARGET": "local", "ANDROID_NDK": str(root / "no-such-ndk"),
                "TMPDIR": str(tmpdir)}
         res = subprocess.run(["/bin/sh", "scripts/test-host.sh"], cwd=root,
                              env=env, capture_output=True, text=True)

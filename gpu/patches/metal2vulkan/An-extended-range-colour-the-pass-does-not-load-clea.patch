@@ -7,7 +7,7 @@ Subject: [PATCH] An extended-range colour the pass does not load clears to
 The clear of a DontCare load goes through clear_color for a bias-encoded XR10 attachment, so
 it holds Metal's 0.0 (code 384), not the raw code 0 (-0.7529).
 
-iDroid: 51a400f (#128)
+Rootspace: 51a400f (#128)
 Upstream-Status: Pending
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---

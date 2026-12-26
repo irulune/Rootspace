@@ -8,7 +8,7 @@ Where vkCreateGraphicsPipelines fails, stderr says what the driver was asked to 
 modules, the formats, the samples, the topology). With M2V_DUMP_SPIRV naming a directory, every
 module's words are kept there by its handle and every pipeline is described.
 
-iDroid: c4c9bb0
+Rootspace: c4c9bb0
 Upstream-Status: Pending
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---

@@ -4,7 +4,7 @@ package android.content;
 
 import android.content.res.Configuration;
 import android.content.res.Resources;
-import dev.idroid.panel.R;
+import dev.irulune.rootspace.R;
 
 import java.io.File;
 

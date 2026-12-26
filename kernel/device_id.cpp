@@ -18,11 +18,11 @@
 #include "log.h"
 #include "path.h"
 
-namespace idroid::device_id {
+namespace rootspace::device_id {
 namespace {
 
-constexpr char kRelPath[] = "/private/var/db/idroid/device-identity";
-constexpr char kLockRelPath[] = "/private/var/db/idroid/.device-identity.lock";
+constexpr char kRelPath[] = "/private/var/db/rootspace/device-identity";
+constexpr char kLockRelPath[] = "/private/var/db/rootspace/.device-identity.lock";
 constexpr char kSerialFirst[] = "CDFGHJKMNP";
 constexpr char kSerialChars[] = "0123456789ACDEFGHJKLMNPQRTUVWXYZ";
 
@@ -434,12 +434,12 @@ void init(bool* created) {
   if (stat(var_dir, &vst) != 0 || !S_ISDIR(vst.st_mode)) return;
 
   char db_dir[path::kMax];
-  char idroid_dir[path::kMax];
+  char rootspace_dir[path::kMax];
   char lock_path[path::kMax];
   if (path::resolve("/private/var/db", true, db_dir) != 0 ||
-      path::resolve("/private/var/db/idroid", true, idroid_dir) != 0 ||
+      path::resolve("/private/var/db/rootspace", true, rootspace_dir) != 0 ||
       path::resolve(kLockRelPath, true, lock_path) != 0 ||
-      !ensure_dir(db_dir) || !ensure_dir(idroid_dir)) {
+      !ensure_dir(db_dir) || !ensure_dir(rootspace_dir)) {
     logf("ikernel: cannot prepare device identity directory under %s; keeping legacy identity", var_dir);
     return;
   }
@@ -543,4 +543,4 @@ const uint8_t* mac_wifi() { return g_active ? g_data.mac_wifi : kFallbackMacWifi
 const uint8_t* mac_bt() { return g_active ? g_data.mac_bt : kFallbackMacBt; }
 const uint8_t* mac_eth() { return g_active ? g_data.mac_eth : kFallbackMacEth; }
 
-}  // namespace idroid::device_id
+}  // namespace rootspace::device_id

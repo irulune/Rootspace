@@ -12,7 +12,7 @@ sequence number is reported from the window draw's own hold of the surface: at s
 GPU-ordered writes, at successful completion for other sources. A timed-out waiter is removed
 before a late notice can reach it, and a notice stays pending across a draw that did not run.
 
-iDroid: 4dd9653
+Rootspace: 4dd9653
 Upstream-Status: Pending
 Signed-off-by: 刘企翔 <iwyxdxl@gmail.com>
 Signed-off-by: weishu <twsxtd@gmail.com>

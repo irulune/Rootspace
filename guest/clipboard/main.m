@@ -12,8 +12,8 @@ static void serveClipboard(void) {
     char in[PATH_MAX], out[PATH_MAX];
     __attribute__((objc_precise_lifetime)) NSString *directory = NSHomeDirectory();
     const char *home = directory.fileSystemRepresentation;
-    snprintf(in, sizeof in, "%s/Library/Caches/idroid-clip-in", home);
-    snprintf(out, sizeof out, "%s/Library/Caches/idroid-clip-out", home);
+    snprintf(in, sizeof in, "%s/Library/Caches/rootspace-clip-in", home);
+    snprintf(out, sizeof out, "%s/Library/Caches/rootspace-clip-out", home);
     signal(SIGPIPE, SIG_IGN);
 
     for (int i = 0; i < 2; i++) {

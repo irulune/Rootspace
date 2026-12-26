@@ -23,7 +23,7 @@
 #include "signals.h"
 #include "trap.h"
 
-namespace idroid::fileport {
+namespace rootspace::fileport {
 namespace {
 
 // A port carries a generation as well as a slot. Never recycle a live port
@@ -492,4 +492,4 @@ void port_gone(uint64_t key) {
   }
 }
 
-}  // namespace idroid::fileport
+}  // namespace rootspace::fileport

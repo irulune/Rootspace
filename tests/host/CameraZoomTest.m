@@ -168,7 +168,7 @@ static int drainPeerPackets(int fd, float *lastOut) {
 
 int main(void) {
   @autoreleasepool {
-    NSDictionary *wide = @{@"uniqueName": @"Back Camera", @"iDroidStream": @5};
+    NSDictionary *wide = @{@"uniqueName": @"Back Camera", @"RootspaceStream": @5};
     NSDictionary *dual = @{@"uniqueName": @"Back Dual Wide Camera"};
     NSDictionary *ultra = @{@"uniqueName": @"Back Ultra Wide Camera"};
     assert(!separateWideStream(nil));

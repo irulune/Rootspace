@@ -14,9 +14,9 @@ D=stage
 DEV=$D
 IK=$D/ikernel
 AS=
-if [ "$IDROID_TARGET" = app ]; then
+if [ "$ROOTSPACE_TARGET" = app ]; then
   DEV=$D/dev
-  AS='run-as dev.idroid.panel'
+  AS='run-as dev.irulune.rootspace'
 fi
 dstop() { :; }
 dkill() { :; }
@@ -25,7 +25,7 @@ dsh() { sh -c "$1"; }
 adb() {
   case "$1 $2" in
     "push "*|"shell sh stage/kill-guests.sh") return ;;
-    "shell run-as dev.idroid.panel stage/dev/ikernel "*) sh -c "${2#run-as dev.idroid.panel }" ;;
+    "shell run-as dev.irulune.rootspace stage/dev/ikernel "*) sh -c "${2#run-as dev.irulune.rootspace }" ;;
     "exec-in run-as") command tar xf - -C stage/root/usr/local/bin ;;
     "shell stage/ikernel "*) sh -c "$2" ;;
     *) exit 2 ;;
@@ -56,7 +56,7 @@ printf '%s\\0' "$@"
     def invoke(self, target, args, prepare="skip"):
         result = subprocess.run(
             ["sh", "scripts/run.sh", *args], cwd=self.root, capture_output=True,
-            env={"PATH": "/usr/bin:/bin", "IDROID_TARGET": target, "IDROID_PREPARE": prepare},
+            env={"PATH": "/usr/bin:/bin", "ROOTSPACE_TARGET": target, "ROOTSPACE_PREPARE": prepare},
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.decode().split("\0")[:-1]
@@ -91,7 +91,7 @@ printf '%s\\0' "$@"
             script.write('tar() { command tar "$@" && return 17; }\n')
         result = subprocess.run(
             ["sh", "scripts/run.sh", "/usr/local/bin/hello"], cwd=self.root, capture_output=True,
-            env={"PATH": "/usr/bin:/bin", "IDROID_TARGET": "app"},
+            env={"PATH": "/usr/bin:/bin", "ROOTSPACE_TARGET": "app"},
         )
         self.assertEqual(result.returncode, 17, result.stderr)
         self.assertEqual(result.stdout, b"")

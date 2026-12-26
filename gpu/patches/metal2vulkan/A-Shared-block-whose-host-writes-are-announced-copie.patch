@@ -25,7 +25,7 @@ reims-vgpu's copies of guest pages are such a consumer (its patch that announces
 
 Test: tests::announced_overs::an_announced_blocks_texture_is_copied_in_once_a_write (runtime).
 
-iDroid: #745
+Rootspace: #745
 Upstream-Status: Pending
 Signed-off-by: declan-wright <177784234+declan-wright@users.noreply.github.com>
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

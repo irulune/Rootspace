@@ -8,7 +8,7 @@ Apple GPU answers zeros there, which Core Animation's compositor relies on for i
 attachments. Vulkan's DONT_CARE hands a tiled GPU's read what the memory last held: such a load
 is a clear to zero.
 
-iDroid: f0847dc
+Rootspace: f0847dc
 Upstream-Status: Pending
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---

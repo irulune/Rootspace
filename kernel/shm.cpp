@@ -21,7 +21,7 @@
 #include "commpage.h"
 #include "log.h"
 
-namespace idroid::shm {
+namespace rootspace::shm {
 namespace {
 
 // Arena: a header, then memory handed out in size classes (powers of two from 32 bytes to
@@ -609,4 +609,4 @@ void free(void* p) {
   }
 }
 
-}  // namespace idroid::shm
+}  // namespace rootspace::shm

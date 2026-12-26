@@ -16,9 +16,9 @@
 #include "proc.h"
 #include "threads.h"
 
-namespace idroid::trap {
+namespace rootspace::trap {
 
-namespace d = idroid::darwin;
+namespace d = rootspace::darwin;
 
 Sys do_fcntl_lock(int fd, int cmd, uint64_t arg) {
   // Darwin's struct flock: start, len, pid, type (1 read, 2 unlock, 3 write), whence.
@@ -87,4 +87,4 @@ Sys do_fcntl_lock(int fd, int cmd, uint64_t arg) {
   return Sys::ok();
 }
 
-}  // namespace idroid::trap
+}  // namespace rootspace::trap

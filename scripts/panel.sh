@@ -14,4 +14,4 @@ if [[ ! $PORT =~ ^[0-9]{1,5}$ ]] || (( 10#$PORT < 1 || 10#$PORT + offset > 65535
     exit 1
 fi
 adb forward "tcp:$((10#$PORT + offset))" "tcp:$((27042 + offset))" >/dev/null || exit
-IDROID_PANEL_PORT=$PORT exec python3 "$HERE/../tools/panel.py" "$@"
+ROOTSPACE_PANEL_PORT=$PORT exec python3 "$HERE/../tools/panel.py" "$@"

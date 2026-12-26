@@ -6,7 +6,7 @@ Subject: [PATCH] Test the barrier before the first in-place attachment read
 The reading pipeline already orders later colour writes where the
 device provides raster order. The load still needs its own barrier.
 
-iDroid: 905be2f (#163)
+Rootspace: 905be2f (#163)
 Upstream-Status: Pending
 Signed-off-by: Martin Donadieu <martindonadieu@gmail.com>
 Signed-off-by: suiyuan <69583108+FollowVocal@users.noreply.github.com>

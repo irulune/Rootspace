@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // IOKit, as the kernel side of IOKitLib sees it: the registry (loaded from
-// /System/Library/Caches/idroid/registry.bin, built by tools/fwprep/registry.go), matching,
+// /System/Library/Caches/rootspace/registry.bin, built by tools/fwprep/registry.go), matching,
 // properties in binary and XML form, iterators and user-client connections.
 #pragma once
 #include <string>
 
 #include "mig.h"
 
-namespace idroid::iokit {
+namespace rootspace::iokit {
 
 // Allocates the shared input queue before guest processes fork.
 void init_input();
@@ -88,4 +88,4 @@ uint64_t sample_gpu_utilization(GpuBusyState& state, uint64_t now_ns, bool allow
                                 bool (*read_sample)(char* buf, size_t size, void* ctx),
                                 void* ctx);
 
-}  // namespace idroid::iokit
+}  // namespace rootspace::iokit

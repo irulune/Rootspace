@@ -11,9 +11,9 @@
 #       is enough to make a device object and nothing more (metaldev); runs on the emulator too
 #   scripts/test-gpu.sh --script gpu/tests/stress.sh
 #       one of the device's own test scripts (gpu/tests), in the same place
-# IDROID_TARGET says whose firmware (scripts/device.sh):
-#   shell (default)  the root in /data/local/tmp/idroid, as adb's shell user; the programs go
-#                    to /data/local/tmp/idroid-gpu/test
+# ROOTSPACE_TARGET says whose firmware (scripts/device.sh):
+#   shell (default)  the root in /data/local/tmp/rootspace, as adb's shell user; the programs go
+#                    to /data/local/tmp/rootspace-gpu/test
 #   app              the app's own, as the app's user (run-as): the one copy of the firmware a
 #                    device with the app has. The programs go to the app's files/dev (the
 #                    library without its debug information, 12 MB). Nothing of the package is
@@ -33,14 +33,14 @@ esac
 ROOT=$D/root
 mkdir -p "$GPU_OUT/tmp"
 LIB=$GPU_OUT/host/lib/libreims_vgpu.so
-if [ "${IDROID_TARGET:-shell}" = app ]; then
+if [ "${ROOTSPACE_TARGET:-shell}" = app ]; then
     T=$DEV
-    SOCKET=${GPU_SOCKET:-@dev.idroid.panel.gpu-test}
+    SOCKET=${GPU_SOCKET:-@dev.irulune.rootspace.gpu-test}
     [ "$GPU_OUT/tmp/libreims_vgpu.so" -nt "$LIB" ] || "$NDK_BIN/llvm-strip" -o "$GPU_OUT/tmp/libreims_vgpu.so" "$LIB"
     LIB=$GPU_OUT/tmp/libreims_vgpu.so
 else
     T=$GPU_DEV/test
-    SOCKET=${GPU_SOCKET:-@idroid-gpu-test}
+    SOCKET=${GPU_SOCKET:-@rootspace-gpu-test}
 fi
 IK=$T/ikernel
 HOST=$T/bin/gpu-host
@@ -97,9 +97,9 @@ BODY
         script) cat "$SCRIPT" ;;
     esac
 } > "$GPU_OUT/tmp/test.sh"
-adb push -q "$GPU_OUT/tmp/test.sh" /data/local/tmp/idroid-gpu-test.sh
+adb push -q "$GPU_OUT/tmp/test.sh" /data/local/tmp/rootspace-gpu-test.sh
 # shellcheck disable=SC2086
-adb shell $AS sh /data/local/tmp/idroid-gpu-test.sh "$@"
-adb shell rm -f /data/local/tmp/idroid-gpu-test.sh
+adb shell $AS sh /data/local/tmp/rootspace-gpu-test.sh "$@"
+adb shell rm -f /data/local/tmp/rootspace-gpu-test.sh
 adb exec-out $AS cat $T/guest.log > "$GPU_OUT/guest.log" 2>/dev/null || true
 adb exec-out $AS cat $T/test-host.log > "$GPU_OUT/host.log" 2>/dev/null || true

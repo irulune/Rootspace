@@ -8,7 +8,7 @@
 
 #include "../../kernel/plain_forms.h"
 
-using namespace idroid::plain_forms;
+using namespace rootspace::plain_forms;
 
 namespace {
 

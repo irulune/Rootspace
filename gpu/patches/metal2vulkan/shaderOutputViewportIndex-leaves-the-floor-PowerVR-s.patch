@@ -15,7 +15,7 @@ the floor with the feature added, and the golden hashes' runtime-floor column mo
 rows of the fixtures that write or read the viewport index; the runtime floor's opened chains
 are blessed again (one member fewer each).
 
-iDroid: #21
+Rootspace: #21
 Upstream-Status: Pending
 Signed-off-by: RodrigoTomeES <hi@rodrigotome.es>
 Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -109,7 +109,7 @@ index c040ecd0cce6b1602b0435501f0bbd15db44f07e..682242cc6d74032f63ef63a6a19bd75c
 +/// (written 0 for an index at or past the encoder's viewport count). Without it, a device with
 +/// `multiViewport` refuses the function (`Feature::ShaderOutputViewportIndex`), and one without
 +/// stores no index, its one viewport drawn. No answer chooses a second form. Optional in Vulkan
-+/// 1.2, and not reported by PowerVR's C-Series driver (iDroid).
++/// 1.2, and not reported by PowerVR's C-Series driver (Rootspace).
 +pub(crate) const VIEWPORT_INDEX: &[Feature] =
 +    &[feature!(vulkan12.shader_output_viewport_index => ShaderOutputViewportIndex)];
 +

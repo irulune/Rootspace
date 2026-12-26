@@ -24,7 +24,7 @@
 #include "../../kernel/commpage.h"
 #include "../../kernel/shm.h"
 
-namespace idroid {
+namespace rootspace {
 void logf(const char* fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
@@ -39,9 +39,9 @@ void logf(const char* fmt, ...) {
   va_end(ap);
   abort();
 }
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
+using namespace rootspace;
 
 static int failures;
 

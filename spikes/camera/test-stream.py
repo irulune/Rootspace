@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Read previews and stills from each Camera2 stream of a foreground iDroid app."""
+"""Read previews and stills from each Camera2 stream of a foreground Rootspace app."""
 import argparse
 import json
 import struct
@@ -47,7 +47,7 @@ def check_stream(run_as, name, mode, shots):
 
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--package", default="dev.idroid.panel")
+parser.add_argument("--package", default="dev.irulune.rootspace")
 parser.add_argument("--burst", action="store_true", help="request two stills in one write")
 args = parser.parse_args()
 run_as = ["adb", "shell", "-T", "run-as", args.package]

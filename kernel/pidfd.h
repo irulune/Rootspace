@@ -9,7 +9,7 @@
 
 #include <cerrno>
 
-namespace idroid::pidfd {
+namespace rootspace::pidfd {
 
 // Android's app filter can deliver SIGSYS instead of ENOSYS. The two calls
 // became available to apps in different releases. A static Android build
@@ -45,4 +45,4 @@ inline int duplicate(pid_t pid, int fd) {
   return copy;
 }
 
-}  // namespace idroid::pidfd
+}  // namespace rootspace::pidfd

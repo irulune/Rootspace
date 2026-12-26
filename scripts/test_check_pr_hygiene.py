@@ -736,7 +736,7 @@ class PrHygieneTest(unittest.TestCase):
         )
         self.write(
             "gpu/patches/metal2vulkan/inappropriate.patch",
-            make_patch("inappropriate", upstream_status="Inappropriate [iDroid specific]"),
+            make_patch("inappropriate", upstream_status="Inappropriate [Rootspace specific]"),
         )
         # Multi-group trailer paragraphs (blank lines between trailer groups) and attribution line.
         self.write(

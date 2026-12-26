@@ -48,7 +48,7 @@ dsh() (
 )
 """)
             (root / "records").write_text("other log line\n" + "frames: drawn\n" * frames)
-            env = dict(os.environ, IDROID_TARGET=target, READY_AT=str(ready_at),
+            env = dict(os.environ, ROOTSPACE_TARGET=target, READY_AT=str(ready_at),
                        FAILURE=str(failure), BOOT_FAILURE=str(boot_failure))
             if boot_failure:
                 shutil.copy(root / "records", root / "ikernel.log")

@@ -12,8 +12,8 @@ static const char* const feedback_layout = "VK_EXT_attachment_feedback_loop_layo
 static const char* const feedback_dynamic = "VK_EXT_attachment_feedback_loop_dynamic_state";
 
 static void reset_filter(void) {
-    unsetenv("IDROID_VULKAN_HIDE_EXTENSIONS");
-    unsetenv("IDROID_VULKAN_HIDE_FEEDBACK_LOOP");
+    unsetenv("ROOTSPACE_VULKAN_HIDE_EXTENSIONS");
+    unsetenv("ROOTSPACE_VULKAN_HIDE_FEEDBACK_LOOP");
     hidden_extension_count = 0;
 }
 
@@ -34,9 +34,9 @@ int main(void) {
 
     // Full custom list: the two PanVK defaults keep their entries, the tail is ignored.
     reset_filter();
-    setenv("IDROID_VULKAN_HIDE_FEEDBACK_LOOP", "1", 1);
+    setenv("ROOTSPACE_VULKAN_HIDE_FEEDBACK_LOOP", "1", 1);
     custom_list(16, 0, list, sizeof list);
-    setenv("IDROID_VULKAN_HIDE_EXTENSIONS", list, 1);
+    setenv("ROOTSPACE_VULKAN_HIDE_EXTENSIONS", list, 1);
     load_hidden_extensions(1);
     assert(hidden_extension_count == HIDDEN_EXTENSION_MAX);
     assert(is_hidden_extension(feedback_layout));
@@ -48,9 +48,9 @@ int main(void) {
 
     // 15 custom entries leave room for both defaults but only 14 custom entries.
     reset_filter();
-    setenv("IDROID_VULKAN_HIDE_FEEDBACK_LOOP", "1", 1);
+    setenv("ROOTSPACE_VULKAN_HIDE_FEEDBACK_LOOP", "1", 1);
     custom_list(15, 0, list, sizeof list);
-    setenv("IDROID_VULKAN_HIDE_EXTENSIONS", list, 1);
+    setenv("ROOTSPACE_VULKAN_HIDE_EXTENSIONS", list, 1);
     load_hidden_extensions(1);
     assert(hidden_extension_count == HIDDEN_EXTENSION_MAX);
     assert(is_hidden_extension(feedback_layout));
@@ -60,8 +60,8 @@ int main(void) {
 
     // Opting out of the feedback-loop defaults still allows custom names.
     reset_filter();
-    setenv("IDROID_VULKAN_HIDE_FEEDBACK_LOOP", "0", 1);
-    setenv("IDROID_VULKAN_HIDE_EXTENSIONS", " VK_TEST_one , VK_TEST_two ", 1);
+    setenv("ROOTSPACE_VULKAN_HIDE_FEEDBACK_LOOP", "0", 1);
+    setenv("ROOTSPACE_VULKAN_HIDE_EXTENSIONS", " VK_TEST_one , VK_TEST_two ", 1);
     load_hidden_extensions(1);
     assert(hidden_extension_count == 2);
     assert(is_hidden_extension("VK_TEST_one"));
@@ -71,9 +71,9 @@ int main(void) {
 
     // With defaults off, 16 custom names fit without truncation.
     reset_filter();
-    setenv("IDROID_VULKAN_HIDE_FEEDBACK_LOOP", "0", 1);
+    setenv("ROOTSPACE_VULKAN_HIDE_FEEDBACK_LOOP", "0", 1);
     custom_list(16, 0, list, sizeof list);
-    setenv("IDROID_VULKAN_HIDE_EXTENSIONS", list, 1);
+    setenv("ROOTSPACE_VULKAN_HIDE_EXTENSIONS", list, 1);
     load_hidden_extensions(1);
     assert(hidden_extension_count == HIDDEN_EXTENSION_MAX);
     assert(!is_hidden_extension(feedback_layout));
@@ -81,8 +81,8 @@ int main(void) {
 
     // A default repeated in the custom list is deduplicated.
     reset_filter();
-    setenv("IDROID_VULKAN_HIDE_FEEDBACK_LOOP", "1", 1);
-    setenv("IDROID_VULKAN_HIDE_EXTENSIONS", "VK_EXT_attachment_feedback_loop_layout,VK_TEST_x", 1);
+    setenv("ROOTSPACE_VULKAN_HIDE_FEEDBACK_LOOP", "1", 1);
+    setenv("ROOTSPACE_VULKAN_HIDE_EXTENSIONS", "VK_EXT_attachment_feedback_loop_layout,VK_TEST_x", 1);
     load_hidden_extensions(1);
     assert(hidden_extension_count == 3);
     assert(is_hidden_extension(feedback_layout));

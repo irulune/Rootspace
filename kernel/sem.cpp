@@ -6,7 +6,7 @@
 #include "shm.h"
 #include "signals.h"
 
-namespace idroid::sem {
+namespace rootspace::sem {
 
 int wait(std::atomic<uint32_t>* value) {
   while (!thread_ending()) {
@@ -33,4 +33,4 @@ void post(std::atomic<uint32_t>* value) {
   shm::futex_wake_all(value);
 }
 
-}  // namespace idroid::sem
+}  // namespace rootspace::sem

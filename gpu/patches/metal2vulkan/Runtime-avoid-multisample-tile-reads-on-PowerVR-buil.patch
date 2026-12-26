@@ -4,7 +4,7 @@ Date: Sun, 20 Dec 2026 12:31:45 -0800
 Subject: [PATCH] Runtime: avoid multisample tile reads on PowerVR build
  6967606
 
-Pixel 10 Pro aborts creating pipelines with SampleId and OpColorAttachmentReadEXT. The iDroid metalroute guest test shows the missing four-sample draw. Keep coherent single-sample reads for the compositor. Use subpass inputs for MSAA so destination-dependent XR blends can read each sample on the affected driver build and separate the render records across driver changes. Bump RUNTIME_VERSION to 2707 for the change in attachment tracking.
+Pixel 10 Pro aborts creating pipelines with SampleId and OpColorAttachmentReadEXT. The Rootspace metalroute guest test shows the missing four-sample draw. Keep coherent single-sample reads for the compositor. Use subpass inputs for MSAA so destination-dependent XR blends can read each sample on the affected driver build and separate the render records across driver changes. Bump RUNTIME_VERSION to 2707 for the change in attachment tracking.
 
 Upstream-Status: Pending
 Signed-off-by: Everett <everettjf@live.com>

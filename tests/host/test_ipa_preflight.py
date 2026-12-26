@@ -57,7 +57,7 @@ class Installer(unittest.TestCase):
         adb.write_text("""#!/bin/sh
 case "$4" in
   "su -c true") exit 1 ;;
-  "run-as dev.idroid.panel true") exit 0 ;;
+  "run-as dev.irulune.rootspace true") exit 0 ;;
   *) cat > "$OUTPUT" ;;
 esac
 """)
@@ -91,7 +91,7 @@ class AppGroup(Installer):
                 xml = data[data.index(b"<?xml"):data.index(b"</plist>") + len(b"</plist>")]
                 entitlements = plistlib.loads(xml)
                 self.assertEqual(entitlements["com.apple.security.application-groups"], ["group.dev.demo"])
-                self.assertEqual(entitlements["keychain-access-groups"], ["IDROIDAPPS." + identifier])
+                self.assertEqual(entitlements["keychain-access-groups"], ["ROOTSPACEAPPS." + identifier])
 
     def test_reject_unrelated_group(self):
         result = self.install("group.other")

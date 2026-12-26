@@ -61,11 +61,11 @@
 #include "threads.h"
 #include "vm.h"
 
-namespace idroid {
+namespace rootspace {
 extern char g_exe_path[1024];
 }
 
-namespace idroid::proc {
+namespace rootspace::proc {
 // A knote lives in its owner's private address space. Keep its last status
 // in shared memory so collection in another process can precede delivery.
 struct ExitWatch {
@@ -82,7 +82,7 @@ bool g_tweaks_enabled = false;
 const char* g_panel_env = nullptr;
 namespace {
 
-namespace d = idroid::darwin;
+namespace d = rootspace::darwin;
 enum : uint32_t { kIdle, kStarting, kStarted };
 std::atomic<uint32_t> g_reaper{kIdle};
 
@@ -636,10 +636,10 @@ int guest_env(const char* gpath, const char** out) {
     for (int i = 0; i < n; ++i)
       if (std::string_view(out[i]).starts_with("DYLD_INSERT_LIBRARIES=")) return n;
     char host[path::kMax];
-    if (path::resolve("/usr/libexec/idroid-status-bar.dylib", true, host) == 0 && access(host, R_OK) == 0) {
-      out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/idroid-status-bar.dylib";
-      static const char* hole = getenv("IDROID_CAMERA_HOLE");
-      static const std::string variable = std::string("IDROID_CAMERA_HOLE=") + (hole ? hole : "");
+    if (path::resolve("/usr/libexec/rootspace-status-bar.dylib", true, host) == 0 && access(host, R_OK) == 0) {
+      out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/rootspace-status-bar.dylib";
+      static const char* hole = getenv("ROOTSPACE_CAMERA_HOLE");
+      static const std::string variable = std::string("ROOTSPACE_CAMERA_HOLE=") + (hole ? hole : "");
       if (hole) out[n++] = variable.c_str();
     }
   }
@@ -650,8 +650,8 @@ int guest_env(const char* gpath, const char** out) {
     char identifier[64], host[path::kMax];
     if (trap::entitlement(gpath, "application-identifier", identifier, sizeof identifier) &&
         std::string_view(identifier) == "com.apple.camera" &&
-        path::resolve("/usr/libexec/idroid-camera-zoom.dylib", true, host) == 0 && access(host, R_OK) == 0)
-      out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/idroid-camera-zoom.dylib";
+        path::resolve("/usr/libexec/rootspace-camera-zoom.dylib", true, host) == 0 && access(host, R_OK) == 0)
+      out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/rootspace-camera-zoom.dylib";
   }
   // The Maps widget can request a snapshot before loading Metal. Load its MapKit
   // adapter at exec, only where installed and without replacing a developer's override.
@@ -660,8 +660,8 @@ int guest_env(const char* gpath, const char** out) {
     for (int i = 0; i < n; ++i)
       if (std::string_view(out[i]).starts_with("DYLD_INSERT_LIBRARIES=")) return n;
     char host[path::kMax];
-    if (path::resolve("/usr/libexec/idroid-map-snapshot.dylib", true, host) == 0 && access(host, R_OK) == 0)
-      out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/idroid-map-snapshot.dylib";
+    if (path::resolve("/usr/libexec/rootspace-map-snapshot.dylib", true, host) == 0 && access(host, R_OK) == 0)
+      out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/rootspace-map-snapshot.dylib";
   }
   // AirDrop's window in the share sheet: its adapter hands what is shared to Android's Quick
   // Share, since there is no AWDL here to find anyone with (guest/airdrop/AirDrop.m).
@@ -669,8 +669,8 @@ int guest_env(const char* gpath, const char** out) {
     for (int i = 0; i < n; ++i)
       if (std::string_view(out[i]).starts_with("DYLD_INSERT_LIBRARIES=")) return n;
     char host[path::kMax];
-    if (path::resolve("/usr/libexec/idroid-airdrop.dylib", true, host) == 0 && access(host, R_OK) == 0)
-      out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/idroid-airdrop.dylib";
+    if (path::resolve("/usr/libexec/rootspace-airdrop.dylib", true, host) == 0 && access(host, R_OK) == 0)
+      out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/rootspace-airdrop.dylib";
   }
   // The JDK's ZGC on macOS takes 47-bit addresses as given and puts its heap at 4 TiB and up
   // (from 4 to 8 TiB at the least). Guest addresses end below that (vm::guest_hi; Android's
@@ -686,8 +686,8 @@ int guest_env(const char* gpath, const char** out) {
     for (int i = 0; i < n; ++i)
       if (std::string_view(out[i]).starts_with("DYLD_INSERT_LIBRARIES=")) return n;
     char host[path::kMax];
-    if (path::resolve("/usr/libexec/idroid-sensors.dylib", true, host) == 0 && access(host, R_OK) == 0)
-      out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/idroid-sensors.dylib";
+    if (path::resolve("/usr/libexec/rootspace-sensors.dylib", true, host) == 0 && access(host, R_OK) == 0)
+      out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/rootspace-sensors.dylib";
   }
   return n;
 }
@@ -843,7 +843,7 @@ uint32_t pty_owner(unsigned n) {
 void load_tweak_daemons() {
   if (!g || !g_tweaks_enabled) return;
   char hp[path::kMax];
-  if (path::resolve("/System/Library/Caches/idroid/tweak-daemons", true, hp) != 0) return;
+  if (path::resolve("/System/Library/Caches/rootspace/tweak-daemons", true, hp) != 0) return;
   int fd = open(hp, O_RDONLY | O_CLOEXEC);
   if (fd < 0) return;
   char buf[kMaxTweakDaemons * 48];
@@ -854,9 +854,9 @@ void load_tweak_daemons() {
   for (char* line = buf; line && *line && g->tweak_daemon_count < kMaxTweakDaemons;) {
     char* nl = strchr(line, '\n');
     if (nl) *nl = 0;
-    // Never launchd, which every process hangs on, nor iDroid's own daemons.
+    // Never launchd, which every process hangs on, nor Rootspace's own daemons.
     if (*line && !strchr(line, '/') && strlen(line) < sizeof g->tweak_daemons[0].name &&
-        strcmp(line, "launchd") != 0 && strncmp(line, "idroid-", 7) != 0) {
+        strcmp(line, "launchd") != 0 && strncmp(line, "rootspace-", 10) != 0) {
       snprintf(g->tweak_daemons[g->tweak_daemon_count++].name, sizeof g->tweak_daemons[0].name, "%s", line);
       logf("ikernel: tweaks may be loaded into %s", line);
     }
@@ -1423,9 +1423,9 @@ static void publish_dyld(const loader::Image& dyld, bool notify_exec) {
         logf("ikernel: SpringBoard crashed %u times with tweaks (culprit: %s); booting SpringBoard in safe mode",
              crashes, culprit[0] ? culprit : "unknown");
         char dir_hp[path::kMax], part_hp[path::kMax], final_hp[path::kMax];
-        if (path::resolve("/private/var/idroid", true, dir_hp) == 0) mkdir(dir_hp, 0755);
-        if (path::resolve("/private/var/idroid/safe-mode.txt.part", false, part_hp) == 0 &&
-            path::resolve("/private/var/idroid/safe-mode.txt", false, final_hp) == 0) {
+        if (path::resolve("/private/var/rootspace", true, dir_hp) == 0) mkdir(dir_hp, 0755);
+        if (path::resolve("/private/var/rootspace/safe-mode.txt.part", false, part_hp) == 0 &&
+            path::resolve("/private/var/rootspace/safe-mode.txt", false, final_hp) == 0) {
           int sfd = open(part_hp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
           if (sfd >= 0) {
             char msg[384];
@@ -1539,7 +1539,7 @@ static void publish_dyld(const loader::Image& dyld, bool notify_exec) {
     if (path::resolve(resolved, true, host_path, canonical_path) == 0) {
       struct stat st;
       if (stat(host_path, &st) == 0) {
-        idroid::darwin::apply_guest_mode(st, host_path, -1, true, true, true);
+        rootspace::darwin::apply_guest_mode(st, host_path, -1, true, true, true);
         const uint32_t mode = static_cast<uint32_t>(st.st_mode);
         Cred& cr = self().cred;
         cred::Ids uid{cr.ruid, cr.euid, cr.svuid};
@@ -1662,7 +1662,7 @@ static void publish_dyld(const loader::Image& dyld, bool notify_exec) {
   r.pc = dyld.entry;
   r.sp = sp;
   wait_task_hold();  // pid_suspend while this process was being made
-  idroid_enter_guest_regs(&r.x[0]);
+  rootspace_enter_guest_regs(&r.x[0]);
 }
 
 void exec_image(const char* path_in, const char* invoked_path, const char* const* argv_in, const char* const* envp_in) {
@@ -1859,7 +1859,7 @@ void on_exit(int status) {
 // (LMK-killed, every guest process in it). So pid 1, from poll_children, watches the host's
 // MemAvailable and under pressure kills restartable guest processes: on-demand extensions
 // (widget and poster .appex processes, which launchd starts again when asked) below 12%,
-// and non-core system daemons below 6%. Core daemons (including iDroid's own installer and
+// and non-core system daemons below 6%. Core daemons (including Rootspace's own installer and
 // DNS daemons), active camera capture, and foreground apps are never shed.
 MemoryPressure memory_pressure() {
   return g ? g->pressure.load() : MemoryPressure{80, false};
@@ -1899,10 +1899,10 @@ bool host_mem_available_bytes(uint64_t* out) {
 bool is_protected_daemon(const char* path) {
   if (!path || !*path) return false;
   static constexpr std::string_view kProtectedPaths[] = {
-      "/usr/libexec/idroid-installd",
-      "/usr/libexec/idroid-dns",
-      "/usr/libexec/idroid-location",
-      "/usr/libexec/idroid-cellular",
+      "/usr/libexec/rootspace-installd",
+      "/usr/libexec/rootspace-dns",
+      "/usr/libexec/rootspace-location",
+      "/usr/libexec/rootspace-cellular",
       "/usr/libexec/cameracaptured",
   };
   const std::string_view p(path);
@@ -1923,8 +1923,8 @@ bool is_protected_daemon(const char* path) {
       "keybagd",              "usermanagerd",        "MobileFileIntegrity", "apfs_iosd",
       "syslogd",              "bluetoothd",          "wifid",            "WirelessRadioManager",
       "PerfPowerServices",    "seld",                "aonsensed",        "dhcp6d",
-      "sntpd",                "ClarityBoard",        "checkerboard",     "idroid-installd",
-      "idroid-dns",           "idroid-location",     "idroid-cellular",  "cameracaptured",
+      "sntpd",                "ClarityBoard",        "checkerboard",     "rootspace-installd",
+      "rootspace-dns",           "rootspace-location",     "rootspace-cellular",  "cameracaptured",
       // macOS core session, input, display, directory, and sandbox daemons.
       "WindowServer",         "hidd",                "opendirectoryd",   "diskarbitrationd",
       "logind",               "loginwindow",         "coreaudiod",       "iconservicesd",
@@ -3492,15 +3492,15 @@ int set_groups(const uint32_t* gids, uint32_t n) {
   return 0;
 }
 
-bool set_ids(bool gid, idroid::cred::Which which, uint32_t a, uint32_t b, Cred* result) {
+bool set_ids(bool gid, rootspace::cred::Which which, uint32_t a, uint32_t b, Cred* result) {
   // Serialize the decision and commit with other setters and fork's credential snapshot.
   shm::Hold h(g->lock);
   Cred& cr = cred();
   uint32_t& real = gid ? cr.rgid : cr.ruid;
   uint32_t& eff = gid ? cr.egid : cr.euid;
   uint32_t& saved = gid ? cr.svgid : cr.svuid;
-  idroid::cred::Ids ids{real, eff, saved};
-  if (!idroid::cred::set_ids(ids, which, a, b, cr.euid == 0)) return false;
+  rootspace::cred::Ids ids{real, eff, saved};
+  if (!rootspace::cred::set_ids(ids, which, a, b, cr.euid == 0)) return false;
   // XNU's kauth_cred_proc_update(PROC_SETTOKEN_SETUGID): a credential that changes taints
   // the process until its next exec.
   if (real != ids.real || eff != ids.eff || saved != ids.saved) cr.sugid = true;
@@ -3597,7 +3597,7 @@ bool consume_container(const char* path) {
     // A process keeps its own container. containermanagerd issues the same class of token for
     // another app's container it may use (Safari gets Passwords'): that is an extension only.
     // Uncontainerized daemons with container-bypass / container-manager entitlements (such as
-    // idroid-installd looking up an app's containers via MobileContainerManager) and non-Data
+    // rootspace-installd looking up an app's containers via MobileContainerManager) and non-Data
     // container paths (Bundle, Shared/AppGroup, SystemGroup) must not adopt the target as their
     // own container, or Sandbox call 0x43 will tell their children a container is expected.
     if (!p.container[0] && !p.sandbox_bypass && is_data_container_path(p.pending_container)) {
@@ -4879,4 +4879,4 @@ int task_suspend_resume(int task, bool suspend) {
   return r.err ? 4 : 0;
 }
 
-}  // namespace idroid::proc
+}  // namespace rootspace::proc

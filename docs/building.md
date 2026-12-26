@@ -1,6 +1,6 @@
 # Building & Staging
 
-How to build iDroid from source, package the Android APK, deploy from a computer with
+How to build Rootspace from source, package the Android APK, deploy from a computer with
 `scripts/demo.sh`, and organize host-side firmware files under `work/`.
 
 ## Build requirements
@@ -34,7 +34,7 @@ The repository carries a `.gitattributes` that keeps shell scripts, Python scrip
 A clone made before that file existed may still have CRLF in those files, and
 `git add --renormalize .` does not fix that: it only re-applies the conversion to the index and
 leaves the working-tree files as they are. After pulling the attributes, save any local work,
-then make a fresh clone or add a new worktree (`git worktree add --detach ../idroid-lf HEAD`,
+then make a fresh clone or add a new worktree (`git worktree add --detach ../rootspace-lf HEAD`,
 which works even when the branch is already checked out), and check with `git ls-files --eol`
 that the covered files show `w/lf`. No configuration change or
 normalization commit is needed.
@@ -53,7 +53,7 @@ scripts/build-dns.sh        # DNS for Network.framework -> build/guest-dns
 scripts/build-installer.sh  # IPA installer, Maps/share/sensors, stopwatch pair and Mac input agent -> build/guest-installer
 scripts/build-location.sh   # the location daemon       -> build/guest-location
 scripts/build-cellular.sh   # the mobile signal daemon  -> build/guest-cellular
-scripts/build-apk.sh        # the Android app           -> build/apk/idroid.apk
+scripts/build-apk.sh        # the Android app           -> build/apk/rootspace.apk
 ```
 
 `scripts/build-apk.sh` also compiles `tools/fwprep` for Android (with Go) and packs whatever
@@ -87,10 +87,10 @@ scripts/demo.sh stop        # stop iOS and the app
 
 What `scripts/demo.sh` does:
 
-- Installs `build/apk/idroid.apk` over `adb` and launches `dev.idroid.panel`.
+- Installs `build/apk/rootspace.apk` over `adb` and launches `dev.irulune.rootspace`.
 - If the app does not have a root yet, stages one into the app's data directory (the debug
   build is debuggable, so `run-as` can write there): copies the System volume from
-  `/data/local/tmp/idroid/root` and creates a fresh Data volume from
+  `/data/local/tmp/rootspace/root` and creates a fresh Data volume from
   `work/rootfs/private/var`.
 - On every run, regenerates the IOKit registry from `work/fw/dt/d27ap.dtree` and brings Data
   volume preparation (`fwprep data`) up to date.

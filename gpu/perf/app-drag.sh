@@ -82,10 +82,10 @@ size=$(wm size | awk '/size: [0-9]+x[0-9]+$/ {s=$NF} END {print s}')
 w=${size%x*}
 h=${size#*x}
 [ "$w" -gt 0 ] && [ "$h" -gt "$w" ] || { echo "Expected portrait dimensions" >&2; exit 1; }
-log() { run-as dev.idroid.panel "$@" files/gpu-host.log; }
+log() { run-as dev.irulune.rootspace "$@" files/gpu-host.log; }
 drag() {
-    dumpsys window | grep mCurrentFocus | grep -qE 'dev[.]idroid[.]panel/(dev[.]idroid[.]panel)?[.]MainActivity' ||
-        { echo "iDroid lost focus" >&2; exit 1; }
+    dumpsys window | grep mCurrentFocus | grep -qE 'dev[.]rootspace[.]panel/(dev[.]rootspace[.]panel)?[.]MainActivity' ||
+        { echo "Rootspace lost focus" >&2; exit 1; }
     input swipe "$1" "$y" "$2" "$y" 850
 }
 left=$((w * 18 / 100))
@@ -97,7 +97,7 @@ if [ "$1" = widgets ]; then
     right=$tmp
 fi
 dumpsys battery | awk '$1 == "temperature:" {print "battery", $2}'
-layer=$(dumpsys SurfaceFlinger --list | grep -oE 'iDroid panel#[0-9]+' | head -1)
+layer=$(dumpsys SurfaceFlinger --list | grep -oE 'Rootspace panel#[0-9]+' | head -1)
 latency() {
     dumpsys SurfaceFlinger --latency "$layer" | awk -v tag="$1" 'NF == 3 {print tag, $1, $2, $3}'
 }

@@ -14,7 +14,7 @@
 
 #include "../../kernel/sigpending.h"
 
-using idroid::sigpending_set;
+using rootspace::sigpending_set;
 
 static int failures;
 

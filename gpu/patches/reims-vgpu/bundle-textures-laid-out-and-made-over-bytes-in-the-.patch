@@ -15,7 +15,7 @@ GPU's own texture layout, and the bundle had neither half:
   texture of its own and runs the deallocator once that texture is released. Unanswered, the
   call ended the process (an unrecognized selector).
 
-iDroid: c4c9bb0 6d31b8a
+Rootspace: c4c9bb0 6d31b8a
 Upstream-Status: Pending
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---

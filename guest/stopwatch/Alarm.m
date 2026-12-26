@@ -150,13 +150,13 @@ static void session(int fd) {
 }
 
 __attribute__((constructor)) static void begin(void) {
-  if (!getenv("IDROID_SYNC_ALARMS"))
+  if (!getenv("ROOTSPACE_SYNC_ALARMS"))
     return;
   dispatch_async(dispatch_get_main_queue(), ^{
-    NSString *bundle = IDROID_WATCH ? @"com.apple.NanoAlarm" : @"com.apple.mobiletimer";
+    NSString *bundle = ROOTSPACE_WATCH ? @"com.apple.NanoAlarm" : @"com.apple.mobiletimer";
     if ([[NSBundle mainBundle].bundleIdentifier isEqualToString:bundle])
       dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        serve("/private/var/tmp/idroid-alarm.sock", ^(int fd) { session(fd); });
+        serve("/private/var/tmp/rootspace-alarm.sock", ^(int fd) { session(fd); });
       });
   });
 }

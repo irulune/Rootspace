@@ -36,7 +36,7 @@ static int owner_check_open(const char* path, int flags);
 #include "../../kernel/shm.cpp"
 #undef open
 
-namespace idroid {
+namespace rootspace {
 void logf(const char* fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
@@ -52,9 +52,9 @@ void logf(const char* fmt, ...) {
   fputc('\n', stderr);
   abort();
 }
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
+using namespace rootspace;
 
 namespace {
 

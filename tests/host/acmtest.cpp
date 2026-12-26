@@ -43,7 +43,7 @@ std::vector<uint8_t> request(const std::vector<uint32_t>& input,
 // The answer's length, or -1 for a request refused.
 long answer(const std::vector<uint8_t>& v, size_t size) {
   uint32_t length = 0xffffffff;
-  return idroid::acm::sep_control(v.data(), size, length) ? static_cast<long>(length) : -1;
+  return rootspace::acm::sep_control(v.data(), size, length) ? static_cast<long>(length) : -1;
 }
 long answer(const std::vector<uint8_t>& v) { return answer(v, v.size()); }
 
@@ -58,7 +58,7 @@ std::vector<uint8_t> verify(const char* policy) {
 }
 
 bool owner(const std::vector<uint8_t>& v, size_t size) {
-  return idroid::acm::device_owner_policy(v.data(), size);
+  return rootspace::acm::device_owner_policy(v.data(), size);
 }
 bool owner(const std::vector<uint8_t>& v) { return owner(v, v.size()); }
 
@@ -95,10 +95,10 @@ std::vector<uint8_t> acl_request(uint8_t cmd, const std::vector<uint8_t>& constr
 int main() {
   const auto v16 = env_var(16), v20 = env_var(20), v69 = env_var(69);
   check(v16.size() == 12, "GetEnvironmentVariable request is 12 bytes");
-  check(idroid::acm::absent_env_variable(v16.data(), v16.size()), "preboot variable 16 is absent");
-  check(idroid::acm::absent_env_variable(v20.data(), v20.size()), "preboot variable 20 is absent");
-  check(!idroid::acm::absent_env_variable(v69.data(), v69.size()), "pool info variable 69 keeps zero reply");
-  check(!idroid::acm::absent_env_variable(v16.data(), 8), "truncated env variable request is not absent");
+  check(rootspace::acm::absent_env_variable(v16.data(), v16.size()), "preboot variable 16 is absent");
+  check(rootspace::acm::absent_env_variable(v20.data(), v20.size()), "preboot variable 20 is absent");
+  check(!rootspace::acm::absent_env_variable(v69.data(), v69.size()), "pool info variable 69 keeps zero reply");
+  check(!rootspace::acm::absent_env_variable(v16.data(), 8), "truncated env variable request is not absent");
 
   const auto policy = verify("DeviceOwnerAuthentication");
   check(policy.size() == 59, "the device owner's request is the 59 bytes seen");
@@ -106,8 +106,8 @@ int main() {
   check(owner(verify("DeviceOwnerAuthenticationWithBiometrics")), "and with biometrics");
   check(!owner(verify("DeviceRegistration")), "another policy is not");
   check(!owner(policy, 24) && !owner(policy, 49), "a name cut short is refused");
-  const auto* reply = idroid::acm::kUnsatisfiedPasscode;
-  check(sizeof idroid::acm::kUnsatisfiedPasscode == 24, "verdict, header and data: 24 bytes");
+  const auto* reply = rootspace::acm::kUnsatisfiedPasscode;
+  check(sizeof rootspace::acm::kUnsatisfiedPasscode == 24, "verdict, header and data: 24 bytes");
   check(reply[0] == 0, "the policy is not satisfied");
   check(reply[1] == 1 && reply[4] == 4, "a passcode requirement with 4 bytes of data");
 
@@ -126,7 +126,7 @@ int main() {
   check(answer(bad) == -1, "a parameter longer than the request is refused");
 
   // External-form lookup (0x12 / 0x25)
-  using namespace idroid::acm;
+  using namespace rootspace::acm;
   std::vector<uint8_t> ext = {'D', 'R', 'C', 'S', 0x12, 0, 0, 2};
   ext.resize(24, 0);
   bool non_zero = true;

@@ -15,7 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace idroid::pacga {
+namespace rootspace::pacga {
 
 // PACGA Xd, Xn, Xm|SP.
 inline bool is_pacga(uint32_t insn) { return (insn & 0xffe0fc00u) == 0x9ac03000u; }
@@ -92,4 +92,4 @@ inline bool is_stub_branch(uint64_t site, uint32_t insn, const Region* regions, 
   return false;
 }
 
-}  // namespace idroid::pacga
+}  // namespace rootspace::pacga

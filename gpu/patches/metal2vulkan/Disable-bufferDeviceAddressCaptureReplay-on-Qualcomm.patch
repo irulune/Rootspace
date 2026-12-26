@@ -11,7 +11,7 @@ Qualcomm's proprietary driver (suspected capture-replay address-space
 exhaustion, even when no opaque address is requested), while the same
 allocations without the capture-replay flags succeed. Cascading refusals cause
 failed command buffers and corrupted rendering (seen on Adreno 830 / SM8750 in
-iDroid #4826, and independently reproduced on Adreno 750 / driver 512.762.44
+Rootspace #4826, and independently reproduced on Adreno 750 / driver 512.762.44
 `0x802fa02c`).
 
 Add DriverBug::CaptureReplay for vk::DriverId::QUALCOMM_PROPRIETARY (open
@@ -40,7 +40,7 @@ index a479be21f23bb2fd3e977bd8a262b41bc1ef6142..097eb1dfe8efef539b33df7924cf73e3
 +    // `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` after sustained texture/buffer churn (suspected
 +    // capture-replay address-space exhaustion, even when no opaque address is requested), while
 +    // the same allocations without the capture-replay flags succeed. Cascading failures cause
-+    // refused textures/buffers and corrupted rendering (seen on Adreno 830 / SM8750 in iDroid
++    // refused textures/buffers and corrupted rendering (seen on Adreno 830 / SM8750 in Rootspace
 +    // #4826, and independently reproduced on Adreno 750 / driver 512.762.44 `0x802fa02c`). No
 +    // fixed driver version is known, so the range is open.
 +    DriverBug {

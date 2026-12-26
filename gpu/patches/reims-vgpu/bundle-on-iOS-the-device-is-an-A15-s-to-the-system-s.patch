@@ -10,7 +10,7 @@ answers on the A15, and with it the Apple GPU families and the iOS feature sets,
 system's frameworks pick their paths by (MetalPerformanceShaders makes no device for one of no
 Apple family).
 
-iDroid: c4c9bb0
+Rootspace: c4c9bb0
 Upstream-Status: Pending
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---
@@ -41,7 +41,7 @@ index 4b20e9f0f96aa9b6a932790f675fae31be94e330..360720083235cd9958f8456d9db70331
 +// -[AGXG14FamilyDevice featureProfile], read from the iPhone14,7 firmware's shared cache). iOS's
 +// Metal has limits for the Apple GPUs' profiles alone (0 to 13 in 27.2.1's -[_MTLDevice
 +// initLimits]) and none for the x86 Macs': under 10002 its initLimits ends the process at
-+// "_limits.maxColorAttachments > 0" (measured under iDroid, 2026-12-08).
++// "_limits.maxColorAttachments > 0" (measured under Rootspace, 2026-12-08).
 +constexpr uint64_t kIPhoneA15 = 9;
 +
 +// The profile the device answers. On macOS: the x86 Macs' that the guest's Metal knows, 10002

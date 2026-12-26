@@ -35,16 +35,16 @@
 #include "signals.h"
 #include "vm.h"
 
-namespace idroid {
+namespace rootspace {
 extern bool g_carplay;
 extern char g_exe_path[1024];
 namespace trap { int carplay_socket_alias(int closing, dev_t dev, ino_t ino); }
 }
 
-namespace idroid::wifi {
+namespace rootspace::wifi {
 namespace {
 
-namespace d = idroid::darwin;
+namespace d = rootspace::darwin;
 using trap::Sys;
 
 // ---- Darwin kernel event constants (sys/kern_event.h, net/if_var.h, netinet/in_var.h) ----
@@ -790,7 +790,7 @@ Sys handle_get_a80211(uint64_t arg, A80211Req& req) {
       return put_req(arg, req);
     case 43:  // DRIVER_VERSION
     case 44: {  // HARDWARE_VERSION
-      char ver[256] = "iDroid Android Wi-Fi Bridge";
+      char ver[256] = "Rootspace Android Wi-Fi Bridge";
       if (!give_guest(req, ver, sizeof ver)) return Sys::fail(d::EFAULT_);
       return Sys::ok();
     }
@@ -1643,4 +1643,4 @@ void after_fork(bool child) {
   g_kev_lock.unlock();
 }
 
-}  // namespace idroid::wifi
+}  // namespace rootspace::wifi

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#ifndef IDROID_PKG_SPAWN_H
-#define IDROID_PKG_SPAWN_H
+#ifndef ROOTSPACE_PKG_SPAWN_H
+#define ROOTSPACE_PKG_SPAWN_H
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -32,4 +32,4 @@ static inline int pkgRelocatePipeAbove(int p[2], int minFd) {
 }
 #endif
 
-#endif  // IDROID_PKG_SPAWN_H
+#endif  // ROOTSPACE_PKG_SPAWN_H

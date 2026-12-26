@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Vulkan 1.3 adapter of libidroid_vulkan.so (vulkan_shim.c): where IDROID_VULKAN_ADAPT is
+// The Vulkan 1.3 adapter of librootspace_vulkan.so (vulkan_shim.c): where ROOTSPACE_VULKAN_ADAPT is
 // set, a device whose driver reports Vulkan 1.1 or 1.2 is shown to metal2vulkan's runtime as a
 // Vulkan 1.3 device, with what 1.3 made core done through the driver's extensions or in here:
 //
@@ -339,7 +339,7 @@ static Map instances = MAP_INIT, physicals = MAP_INIT, devices = MAP_INIT, comma
 
 static int enabled(void) {
     static int on = -1;
-    if (on < 0) on = getenv("IDROID_VULKAN_ADAPT") != NULL;
+    if (on < 0) on = getenv("ROOTSPACE_VULKAN_ADAPT") != NULL;
     return on;
 }
 

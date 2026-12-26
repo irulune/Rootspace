@@ -50,9 +50,9 @@ PREAMBLE = r'''
 #include "RgfxSharedEventPorts.hpp"
 #include "gpu/host/display_events.hpp"
 #include "kernel/gpu_link.h"
-using idroid::DisplayEvents;
-using idroid::EventPort;
-namespace gpulink = idroid::gpulink;
+using rootspace::DisplayEvents;
+using rootspace::EventPort;
+namespace gpulink = rootspace::gpulink;
 using namespace std::chrono_literals;
 constexpr int32_t kIOReturnSuccess = 0, kIOReturnAborted = -1,
                   kIOReturnTimeout = -2, kIOReturnNotReady = -3;

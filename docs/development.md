@@ -37,22 +37,22 @@ on demand. Use the option again on updates and quit the old process before relau
 Apps that switch from private to shared storage may show first-run setup again. The
 installer does not migrate data between containers.
 
-## Device targets (`IDROID_TARGET`)
+## Device targets (`ROOTSPACE_TARGET`)
 
-Two locations on a device can hold the firmware, selected via `IDROID_TARGET`
+Two locations on a device can hold the firmware, selected via `ROOTSPACE_TARGET`
 (`scripts/device.sh`); a third, `local`, takes no device at all:
 
-- **`shell` (default):** `/data/local/tmp/idroid`, run as `adb`'s shell user. Logs go to
-  `/data/local/tmp/idroid/boot.log` and any `ikernel` option can be passed directly to
+- **`shell` (default):** `/data/local/tmp/rootspace`, run as `adb`'s shell user. Logs go to
+  `/data/local/tmp/rootspace/boot.log` and any `ikernel` option can be passed directly to
   `scripts/boot.sh`.
-- **`app`:** the Android app's own data directory (`/data/user/0/dev.idroid.panel/files`),
-  accessed as the app's user via `run-as dev.idroid.panel`.
+- **`app`:** the Android app's own data directory (`/data/user/0/dev.irulune.rootspace/files`),
+  accessed as the app's user via `run-as dev.irulune.rootspace`.
 
 - **`local`:** this arm64 Linux machine (5.13 or later with PAuth, 4.19 or later
   without PAuth), with no device and no `adb`. `ikernel` is a static binary that
   needs only the Linux kernel, so the Android build (`build/android/ikernel`) runs there as
-  it is. The firmware lives in `work/local/root` (or `$IDROID_LOCAL_DIR/root`). See
-  [Running without a device](#running-without-a-device-idroid_targetlocal).
+  it is. The firmware lives in `work/local/root` (or `$ROOTSPACE_LOCAL_DIR/root`). See
+  [Running without a device](#running-without-a-device-rootspace_targetlocal).
 
 Both physical arm64 phones and the arm64 Android emulator work (the emulator renders on the
 CPU).
@@ -62,24 +62,24 @@ app's firmware installed, run tests directly against it — beside the running a
 without killing it:
 
 ```sh
-IDROID_TARGET=app scripts/run.sh /usr/local/bin/foundation
-IDROID_TARGET=app scripts/test-guest.sh
+ROOTSPACE_TARGET=app scripts/run.sh /usr/local/bin/foundation
+ROOTSPACE_TARGET=app scripts/test-guest.sh
 ```
 
-Under `IDROID_TARGET=app`, your newly built `ikernel` is pushed to the app's `files/dev/`
+Under `ROOTSPACE_TARGET=app`, your newly built `ikernel` is pushed to the app's `files/dev/`
 and executed from there with its own `--scratch` directory (`run-as` is permitted to execute
 files in the app's data directory even though the app process itself cannot), so testing a
 kernel change requires no APK rebuild.
 
-### Running without a device (`IDROID_TARGET=local`)
+### Running without a device (`ROOTSPACE_TARGET=local`)
 
 On an arm64 Linux machine (a server, a CI runner) the guest tests run directly:
 
 ```sh
 scripts/build-fwprep.sh host
 build/host/fwprep install -firmware DIR -root work/local/root -ikernel build/android/ikernel
-IDROID_TARGET=local scripts/run.sh /usr/local/bin/foundation
-IDROID_TARGET=local scripts/test-guest.sh
+ROOTSPACE_TARGET=local scripts/run.sh /usr/local/bin/foundation
+ROOTSPACE_TARGET=local scripts/test-guest.sh
 ```
 
 - `run.sh`, `test-guest.sh`, `test-host.sh` and `prepare-data.sh` support it. Booting the full
@@ -95,7 +95,7 @@ IDROID_TARGET=local scripts/test-guest.sh
 
 - **View iOS log in the app:**
   ```sh
-  adb shell run-as dev.idroid.panel cat files/ikernel.log
+  adb shell run-as dev.irulune.rootspace cat files/ikernel.log
   ```
 - **Pass `ikernel` flags to the app's next boot:** write one argument per line in
   `files/ikernel.args`.
@@ -125,7 +125,7 @@ Options accepted by `ikernel` (via `scripts/boot.sh [options]`, `scripts/run.sh`
 | `--only PROG,…` | Trace only the named programs |
 | `--guest-env K=V` | Add an environment variable to traced programs (`OS_ACTIVITY_DT_MODE=1` routes `os_log` to `stderr`) |
 | `--system-env K=V` | Add an environment variable to every program, whatever `--only` names (the app passes the GPU's settings this way, so tracing a few programs leaves rendering alone) |
-| `--direct-lookup` | On macOS, check ordinary absolute paths in writable trees with one Linux `openat2` lookup refusing symlink traversal. The normal walker handles contention or a returned error. Only enable this when the launching process allows `openat2`. A successful `adb shell` test does not establish APK support. The app's syscall filter can kill the process before it can fall back. Set `IDROID_TEST_DIRECT_LOOKUP=1` to exercise this mode in pathtest on a supported host. |
+| `--direct-lookup` | On macOS, check ordinary absolute paths in writable trees with one Linux `openat2` lookup refusing symlink traversal. The normal walker handles contention or a returned error. Only enable this when the launching process allows `openat2`. A successful `adb shell` test does not establish APK support. The app's syscall filter can kill the process before it can fall back. Set `ROOTSPACE_TEST_DIRECT_LOOKUP=1` to exercise this mode in pathtest on a supported host. |
 | `--probe ADDR[:HITS[:REG:OFF[:OFF2]]]` | Log registers (and optional memory dereference) when execution hits a guest address |
 | `--probe-after N` | Delay `--probe` activation until `N` traps have elapsed |
 | `--poke ADDR=INSN` | Patch a 32-bit instruction at a guest address |
@@ -135,7 +135,7 @@ Options accepted by `ikernel` (via `scripts/boot.sh [options]`, `scripts/run.sh`
 | `--carplay`, `--no-carplay` | The experimental [wireless CarPlay display](../guest/carplay/README.md#wireless-setup) of an ordinary iPhone boot: the Bluetooth transport, Android Wi-Fi request and AVC encoder. The app turns it on by default on Android 16+ and takes both options out of `ikernel.args`; `--no-carplay` there turns it off. `ikernel` itself knows only `--carplay` and has it off by default. |
 | `--carplay-bluetooth` | Only the [Wireless iAP2 over Bluetooth](architecture.md#wireless-iap2-over-bluetooth) part of CarPlay, for an already paired head unit: without `--carplay` beside it, the display stays off. Requires the phone panel's Bluetooth link on Android 16+. |
 | `--device-model MODEL` | Override the reported iOS/iPadOS device model identifier for this boot (canonical `iPhone<M>,<N>`, `iPad<M>,<N>`, or `iPod<M>,<N>`, with no built-in model table). Updates `hw.machine`, `hw.product`, and IOKit `model`, `compatible`, `sub-product-type`, and `fdr-product-type` properties. Board, target, CPU family, commpage, marketing names, installed firmware classification, GPU/display pipeline, host ISA features, and Bluetooth root compatibility checks remain unchanged. Remove `--device-model` and boot again to restore the original identity; MobileGestalt's cache is invalidated automatically when the override changes or reverts (and left untouched on ordinary unmodified iPad boots). |
-| `--dynamic-island activities\|always` | iPhone only: iOS shows its own Dynamic Island (Live Activities, compact and expanded) where the iPhone 14 has its notch. Its idle pill is black from the display's gain map, which the framebuffer does not carry: with `activities` the island shows only while a Live Activity runs; `always` also draws the idle pill via SpringBoard's `SBAlwaysRenderSystemApertureFillOnGPU` in `/private/var/Managed Preferences/mobile/com.apple.springboard.plist`, managed by `fwprep` (`fwprep job -island-fill yes\|no` in the app and `scripts/boot-gpu.sh`, `fwprep data -island-fill yes\|no\|keep` via `scripts/boot.sh` and `scripts/run.sh`; direct `ikernel` callers run `fwprep job -island-fill yes\|no` before booting) while preserving `SBDontLockEver` and any other keys (boots without `always` remove only that key). The device tree's `product` node gets an `island-notch-location` (MobileGestalt's `DeviceSupportsDynamicIsland`) and the `artwork-device-subtype` and `display-corner-radius` of the island iPhone whose screen in points is nearest the panel's (`kernel/gen/island_phones.inc`, generated from Xcode's simulator device types by `tools/gen_island_phones.py` for the firmware's iOS), from which UIKit takes the screen's shape. A firmware made for an island iPhone has its island without the option, its shape fitted the same way. Where the panel has a camera hole in the middle of its top edge, the app tells `ikernel` its centre, width and height in iOS's points (`IDROID_CAMERA_HOLE`) and SpringBoard puts the island and the status bar level with it. Settings → Display → Dynamic Island (Off, With Live Activities, Always) passes it. Takes effect at boot; turning it on or off drops MobileGestalt's cache |
+| `--dynamic-island activities\|always` | iPhone only: iOS shows its own Dynamic Island (Live Activities, compact and expanded) where the iPhone 14 has its notch. Its idle pill is black from the display's gain map, which the framebuffer does not carry: with `activities` the island shows only while a Live Activity runs; `always` also draws the idle pill via SpringBoard's `SBAlwaysRenderSystemApertureFillOnGPU` in `/private/var/Managed Preferences/mobile/com.apple.springboard.plist`, managed by `fwprep` (`fwprep job -island-fill yes\|no` in the app and `scripts/boot-gpu.sh`, `fwprep data -island-fill yes\|no\|keep` via `scripts/boot.sh` and `scripts/run.sh`; direct `ikernel` callers run `fwprep job -island-fill yes\|no` before booting) while preserving `SBDontLockEver` and any other keys (boots without `always` remove only that key). The device tree's `product` node gets an `island-notch-location` (MobileGestalt's `DeviceSupportsDynamicIsland`) and the `artwork-device-subtype` and `display-corner-radius` of the island iPhone whose screen in points is nearest the panel's (`kernel/gen/island_phones.inc`, generated from Xcode's simulator device types by `tools/gen_island_phones.py` for the firmware's iOS), from which UIKit takes the screen's shape. A firmware made for an island iPhone has its island without the option, its shape fitted the same way. Where the panel has a camera hole in the middle of its top edge, the app tells `ikernel` its centre, width and height in iOS's points (`ROOTSPACE_CAMERA_HOLE`) and SpringBoard puts the island and the status bar level with it. Settings → Display → Dynamic Island (Off, With Live Activities, Always) passes it. Takes effect at boot; turning it on or off drops MobileGestalt's cache |
 | `--avc-decoder` | Experimental [Android AVC decoder](../spikes/avplayer/README.md) for VideoToolbox on the app's iPhone and macOS guests. Off by default. |
 | `--hevc-decoder` | Experimental [Android HEVC decoder](../spikes/avplayer/README.md#exercise-hevc) for the same guests, including supported macOS Aerial movies. Off by default. |
 | `--vp9-decoder`, `--av1-decoder` | Experimental [macOS video playback](../spikes/avplayer/README.md#macos-video-playback) through Android hardware. Off by default. Each decoder flag can be used independently. |
@@ -170,7 +170,7 @@ Use `scripts/panel.sh` when targeting a second device via `ANDROID_SERIAL` on a 
 local port (`PANEL_PORT`, default `27142`).
 
 **Audio link (port `27043`):** streams stereo 48 kHz PCM (Float32 on iPhone, signed 16-bit on
-iPad and Mac) from `/dev/idroid-audio`
+iPad and Mac) from `/dev/irulune/rootspace-audio`
 whenever iOS plays sound, on the port after the panel link's (the app's system: on
 `files/audio.sock`, and on TCP with `--panel-port` as above):
 
@@ -189,7 +189,7 @@ Run automatically by `run.sh`, `boot.sh`, and `demo.sh`, `scripts/prepare-data.s
 and the sparse APFS image at `/dev/disk0s1` formatted by the firmware's `newfs_apfs`).
 
 By default `fwprep data` disables the lock screen via SpringBoard's `SBDontLockEver` managed
-preference. Set `IDROID_LOCKSCREEN=1` in the environment to keep the lock screen enabled.
+preference. Set `ROOTSPACE_LOCKSCREEN=1` in the environment to keep the lock screen enabled.
 
 ### Shared cache patches (`tools/fwprep/cache.go`)
 
@@ -222,9 +222,9 @@ host scripts. To add a new patch to the shared cache:
   with `scripts/sym.sh`. Note that it freezes the process for several seconds.
 - **Guest `stderr` and `os_log`:** reach the log only when `--log trap` is enabled for the
   programs listed in `--only` (add `--guest-env OS_ACTIVITY_DT_MODE=1` for `os_log`).
-- **`run.sh` vs booted system:** under `IDROID_TARGET=shell`, `scripts/run.sh` kills any
+- **`run.sh` vs booted system:** under `ROOTSPACE_TARGET=shell`, `scripts/run.sh` kills any
   booted `shell` system because both share the same arena directory. Running beside a booted
-  system requires `--scratch` (handled automatically by `IDROID_TARGET=app scripts/run.sh`
+  system requires `--scratch` (handled automatically by `ROOTSPACE_TARGET=app scripts/run.sh`
   and `scripts/test-gpu.sh`).
 - **Slow `/proc` walks as the app user:** scanning all of `/proc` takes ~8 seconds on a
   phone because every other user's directory is refused individually. Always filter first
@@ -237,7 +237,7 @@ host scripts. To add a new patch to the shared cache:
   front, because every frame of the progress bar crosses the panel link.
 - **`launchd` job cache:** this firmware's `launchd` loads jobs **only** from
   `/System/Library/xpc/launchd.plist`. A plist dropped into `LaunchDaemons` is ignored. To
-  add a permanent iDroid daemon, use `fwprep job`; to inject a temporary job for one test
+  add a permanent Rootspace daemon, use `fwprep job`; to inject a temporary job for one test
   boot, see `scripts/test-audio.sh`.
 - **Wireless CarPlay.** On a regular iPhone boot, unless `ikernel.args` has `--no-carplay`, the app
   installs the display encoder and supplies `-carplay` to `fwprep job`.
@@ -256,10 +256,10 @@ host scripts. To add a new patch to the shared cache:
   safe boot, none of them is in the cache.
 - **IOKit services of packages (experimental):** a package can publish an IOKit service
   that its own daemon answers. Its manifest, a property list in
-  `/var/jb/Library/idroid/IOKitServices/`, names the class (`IOClass`), the Unix socket under
+  `/var/jb/Library/rootspace/IOKitServices/`, names the class (`IOClass`), the Unix socket under
   `/var/jb` the daemon listens on (`Socket`) and, if wanted, `IOUserClientClass` and other
   `Properties` (`tools/fwprep/iokitsvc.go`). The same `fwprep job -packages` makes of the
-  manifests `/System/Library/Caches/idroid/package-services.bin`, and `ikernel --sileo` adds
+  manifests `/System/Library/Caches/rootspace/package-services.bin`, and `ikernel --sileo` adds
   the services under `IOResources` and passes what a client asks of one (open, methods with
   scalars and structures, close) to the daemon; `kernel/iokit_package.h` has what crosses the
   socket. Not passed on: asynchronous methods, notifications, mapped memory, traps. A class
@@ -274,8 +274,8 @@ host scripts. To add a new patch to the shared cache:
 - **Tweaks in daemons (experimental):** with tweak injection on, `ikernel` loads the
   injector into SpringBoard and the apps, and into the daemons a tweak's filter names
   under `Executables`. The same `fwprep job -packages` lists those names in
-  `/System/Library/Caches/idroid/tweak-daemons`, which `ikernel` reads when it starts, so
-  a tweak installed later reaches a daemon at the next boot. Never `launchd` or iDroid's own
+  `/System/Library/Caches/rootspace/tweak-daemons`, which `ikernel` reads when it starts, so
+  a tweak installed later reaches a daemon at the next boot. Never `launchd` or Rootspace's own
   daemons. A daemon that crashes three times with tweaks starts without them until the next
   boot (`ikernel.log` says so).
 - **Unsigned guest binaries:** `dyld` refuses unsigned code in the root; an ad hoc signature

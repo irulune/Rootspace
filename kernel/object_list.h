@@ -10,7 +10,7 @@
 
 #include "lock.h"
 
-namespace idroid {
+namespace rootspace {
 
 template <class T>
 class ObjectList {
@@ -49,4 +49,4 @@ class ObjectList {
   T* blocks_[48] = {};
 };
 
-}  // namespace idroid
+}  // namespace rootspace

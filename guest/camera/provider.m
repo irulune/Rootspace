@@ -23,7 +23,7 @@
 
 extern bool cameraEncoderStarting(void);
 
-#define TORCH_DEVICE "/dev/idroid-torch"
+#define TORCH_DEVICE "/dev/irulune/rootspace-torch"
 #define TORCH_REQUEST_MAGIC 0x52544449u /* 'IDTR' */
 #define TORCH_STATUS_MAGIC 0x53544449u  /* 'IDTS' */
 #define TORCH_REQUEST_OFF 0u
@@ -82,14 +82,14 @@ struct StreamState {
   int requestedMaxFps;
   bool front;
   /* The kernel device the stream opens (its byte to the app: 5 back, 6 ultra wide, 7 front),
-     the Fig port type and the profile's uniqueName (fwprep's iDroidStream, iDroidPortType). */
+     the Fig port type and the profile's uniqueName (fwprep's RootspaceStream, RootspacePortType). */
   const char *device;
   CFStringRef port;
   CFStringRef unique;
   int control; /* fd + 1 while active, zero-initialized by Core Media */
   uint8_t bias, point, focusPoint, exposurePoint;
   uint16_t cropWidth, cropHeight;
-  int torchFd; /* /dev/idroid-torch fd + 1 while active */
+  int torchFd; /* /dev/irulune/rootspace-torch fd + 1 while active */
   float torchLevel;
   bool torchConfirmedOn;
   uint64_t torchOnDeadlineNs;
@@ -1160,15 +1160,15 @@ int ISPCaptureDeviceCreate(CFAllocatorRef alloc, CFTypeRef deviceID,
     NSString *name = device[@"uniqueName"];
     if (![name isKindOfClass:[NSString class]]) continue;
     // fwprep names each prepared device's stream; a profile prepared before it did, by name.
-    int kind = [device[@"iDroidStream"] intValue];
+    int kind = [device[@"RootspaceStream"] intValue];
     if (!kind && [name isEqualToString:@"Front Camera"]) kind = 7;
     if (!kind && [name isEqualToString:@"Back Camera"]) kind = 5;
-    const char *path = kind == 5 ? "/dev/idroid-camera-stream"
-                     : kind == 6 ? "/dev/idroid-camera-ultrawide-stream"
-                     : kind == 7 ? "/dev/idroid-camera-front-stream" : NULL;
+    const char *path = kind == 5 ? "/dev/irulune/rootspace-camera-stream"
+                     : kind == 6 ? "/dev/irulune/rootspace-camera-ultrawide-stream"
+                     : kind == 7 ? "/dev/irulune/rootspace-camera-front-stream" : NULL;
     if (!path) continue;
     BOOL front = kind == 7;
-    NSString *port = device[@"iDroidPortType"];
+    NSString *port = device[@"RootspacePortType"];
     if (![port isKindOfClass:[NSString class]])
       port = front ? @"PortTypeFront" : kind == 6 ? @"PortTypeBackSuperWide" : @"PortTypeBack";
     NSDictionary *formats = device[@"MultiStream"][@"FigCaptureStreamFormats"];
@@ -1190,7 +1190,7 @@ int ISPCaptureDeviceCreate(CFAllocatorRef alloc, CFTypeRef deviceID,
     state->device = path;
     state->port = CFRetain((CFStringRef)port);
     state->unique = CFRetain((CFStringRef)name);
-    state->properties = [device[@"iDroidLensProperties"] mutableCopy];
+    state->properties = [device[@"RootspaceLensProperties"] mutableCopy];
     state->sceneMeta = (struct SceneMeta){
         SCENE_META_AE_STABLE, 400, 32.0f, 1.0f / 100.0f, 256};
     [streams addObject:(id)stream];

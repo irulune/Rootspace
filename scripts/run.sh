@@ -3,9 +3,9 @@
 
 # Pushes ikernel and the guest test programs to the device and runs one:
 #   scripts/run.sh [--log trap,missing] /usr/local/bin/hello [args...]
-# ANDROID_SERIAL selects the device (default: the emulator), IDROID_TARGET whose firmware
+# ANDROID_SERIAL selects the device (default: the emulator), ROOTSPACE_TARGET whose firmware
 # (scripts/device.sh):
-#   shell (default)  the root in /data/local/tmp/idroid. Ends the system booted there first:
+#   shell (default)  the root in /data/local/tmp/rootspace. Ends the system booted there first:
 #                    the two would share their kernel memory's files.
 #   app              the app's, as the app's user. This build's ikernel runs from the app's
 #                    files/dev with a scratch directory of its own there, beside the app's
@@ -13,10 +13,10 @@
 #                    no new package to be tried). The app has to have its firmware
 #                    (scripts/demo.sh).
 #   local            no device: this machine (arm64 Linux), the root in work/local/root (or
-#                    IDROID_LOCAL_DIR's). build/android/ikernel and build/guest are run as
+#                    ROOTSPACE_LOCAL_DIR's). build/android/ikernel and build/guest are run as
 #                    they are, so they may come from another machine's build. Ends what an
 #                    earlier run left there first. No panel is listened for.
-# IDROID_PREPARE controls staging (putting ikernel and build/guest in place and running
+# ROOTSPACE_PREPARE controls staging (putting ikernel and build/guest in place and running
 # scripts/prepare-data.sh):
 #   (unset)          stage, then run ikernel
 #   only             stage and exit without starting ikernel
@@ -53,11 +53,11 @@ case " $* " in
     dsh "test -e '$D/root/sbin/launchd' && mkdir -p '$run' '$D/root/usr/local/bin'"
     dput build/android/ikernel "$run/ikernel"
     dput "build/guest/$testname" "$D/root/usr/local/bin/$testname"
-    dsh "IDROID_PANEL_BIND=127.0.0.1 '$run/ikernel' --root '$D/root' --scratch '$run' --panel-port $port$(quote_args "$@") $port"
+    dsh "ROOTSPACE_PANEL_BIND=127.0.0.1 '$run/ikernel' --root '$D/root' --scratch '$run' --panel-port $port$(quote_args "$@") $port"
     exit ;;
 esac
-if [ "${IDROID_TARGET:-shell}" = app ]; then
-  if [ "${IDROID_PREPARE:-}" != skip ]; then
+if [ "${ROOTSPACE_TARGET:-shell}" = app ]; then
+  if [ "${ROOTSPACE_PREPARE:-}" != skip ]; then
     dsh "[ -e $D/root/sbin/launchd ]" || { echo "the app has no firmware on $ANDROID_SERIAL (scripts/demo.sh)" >&2; exit 1; }
     dstop $DEV/ikernel  # what an earlier run left running
     dsh "mkdir -p $DEV/run $D/root/usr/local/bin"
@@ -69,15 +69,15 @@ if [ "${IDROID_TARGET:-shell}" = app ]; then
       (cd build/guest && COPYFILE_DISABLE=1 tar cf - --exclude '*.dSYM' .) > "$archive"
       adb exec-in $AS tar xf - -C $D/root/usr/local/bin < "$archive"
     )
-    if [ "${IDROID_PREPARE:-}" = only ]; then exit 0; fi
+    if [ "${ROOTSPACE_PREPARE:-}" = only ]; then exit 0; fi
   else
     dstop $DEV/ikernel  # what an earlier run left running
   fi
   adb shell "$AS $DEV/ikernel --root $D/root --scratch $DEV/run --panel-port 0$(quote_args "$@")"
   exit
 fi
-if [ "${IDROID_TARGET:-shell}" = local ]; then
-  if [ "${IDROID_PREPARE:-}" != skip ]; then
+if [ "${ROOTSPACE_TARGET:-shell}" = local ]; then
+  if [ "${ROOTSPACE_PREPARE:-}" != skip ]; then
     [ -e "$D/root/sbin/launchd" ] || { echo "no firmware in $D/root (fwprep install -root $D/root)" >&2; exit 1; }
     dkill
     dput build/android/ikernel "$IK"
@@ -87,16 +87,16 @@ if [ "${IDROID_TARGET:-shell}" = local ]; then
       [ -f "$f" ] && cp "$f" "$D/root/usr/local/bin/"
     done
     resolve_island_fill "$@"
-    island_fill="$IDROID_ISLAND_FILL"
-    [ -n "$IDROID_ISLAND_SCRATCH" ] && island_fill=keep
-    IDROID_ISLAND_FILL="$island_fill" scripts/prepare-data.sh >/dev/null
-    if [ "${IDROID_PREPARE:-}" = only ]; then exit 0; fi
+    island_fill="$ROOTSPACE_ISLAND_FILL"
+    [ -n "$ROOTSPACE_ISLAND_SCRATCH" ] && island_fill=keep
+    ROOTSPACE_ISLAND_FILL="$island_fill" scripts/prepare-data.sh >/dev/null
+    if [ "${ROOTSPACE_PREPARE:-}" = only ]; then exit 0; fi
   else
     dkill
   fi
   exec "$IK" --root "$D/root" --panel-port 0 "$@"
 fi
-if [ "${IDROID_PREPARE:-}" != skip ]; then
+if [ "${ROOTSPACE_PREPARE:-}" != skip ]; then
   adb push -q scripts/kill-guests.sh $D/kill-guests.sh >/dev/null
   adb shell "sh $D/kill-guests.sh" || true
   adb push -q build/android/ikernel $D/ikernel >/dev/null
@@ -105,10 +105,10 @@ if [ "${IDROID_PREPARE:-}" != skip ]; then
     adb push -q "$f" $D/root/usr/local/bin/ >/dev/null
   done
   resolve_island_fill "$@"
-  island_fill="$IDROID_ISLAND_FILL"
-  [ -n "$IDROID_ISLAND_SCRATCH" ] && island_fill=keep
-  IDROID_ISLAND_FILL="$island_fill" scripts/prepare-data.sh >/dev/null
-  if [ "${IDROID_PREPARE:-}" = only ]; then exit 0; fi
+  island_fill="$ROOTSPACE_ISLAND_FILL"
+  [ -n "$ROOTSPACE_ISLAND_SCRATCH" ] && island_fill=keep
+  ROOTSPACE_ISLAND_FILL="$island_fill" scripts/prepare-data.sh >/dev/null
+  if [ "${ROOTSPACE_PREPARE:-}" = only ]; then exit 0; fi
 else
   adb shell "sh $D/kill-guests.sh" || true
 fi

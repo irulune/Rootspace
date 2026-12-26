@@ -9,7 +9,7 @@
 
 #include "../../kernel/avc.h"
 
-using namespace idroid::avc;
+using namespace rootspace::avc;
 
 namespace {
 
@@ -48,11 +48,11 @@ void test_admitted() {
 }
 
 void test_device_codec() {
-  check(device_codec("/dev/idroid-avc") == kAvc, "maps /dev/idroid-avc -> kAvc");
-  check(device_codec("/dev/idroid-hevc") == kHevc, "maps /dev/idroid-hevc -> kHevc");
-  check(device_codec("/dev/idroid-vp9") == kVp9, "maps /dev/idroid-vp9 -> kVp9");
-  check(device_codec("/dev/idroid-av1") == kAv1, "maps /dev/idroid-av1 -> kAv1");
-  check(device_codec("/dev/idroid-avc2") == 0, "rejects unknown device suffix");
+  check(device_codec("/dev/irulune/rootspace-avc") == kAvc, "maps /dev/irulune/rootspace-avc -> kAvc");
+  check(device_codec("/dev/irulune/rootspace-hevc") == kHevc, "maps /dev/irulune/rootspace-hevc -> kHevc");
+  check(device_codec("/dev/irulune/rootspace-vp9") == kVp9, "maps /dev/irulune/rootspace-vp9 -> kVp9");
+  check(device_codec("/dev/irulune/rootspace-av1") == kAv1, "maps /dev/irulune/rootspace-av1 -> kAv1");
+  check(device_codec("/dev/irulune/rootspace-avc2") == 0, "rejects unknown device suffix");
   check(device_codec("/dev/null") == 0, "rejects unrelated device");
 }
 

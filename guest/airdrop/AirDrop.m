@@ -19,10 +19,10 @@
 #include <time.h>
 #include <unistd.h>
 
-static NSString *const kAirDropDir = @"/private/var/mobile/Library/Caches/dev.idroid.airdrop";
+static NSString *const kAirDropDir = @"/private/var/mobile/Library/Caches/dev.irulune.rootspace.airdrop";
 static NSString *const kStringsFile = @".strings";
 
-@interface NSObject (iDroidAirDropPrivate)
+@interface NSObject (RootspaceAirDropPrivate)
 - (void)airDropViewServiceDidRequestDismissal;
 - (id)airDropViewController;
 - (void)setAirDropDelegate:(id)delegate;

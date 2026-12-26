@@ -11,7 +11,7 @@
 #include "avc.h"
 #include "log.h"
 
-namespace idroid::avc {
+namespace rootspace::avc {
 namespace {
 using Ref = void*;
 using Size = unsigned long;
@@ -757,4 +757,4 @@ int mac_create_session(void* a0, void* a1, void* a2, void* a3, void* a4, void* a
       reinterpret_cast<int (*)(void*, void*, void*, void*, void*, void*, void*)>(active.create_session);
   return real_create(a0, a1, a2, a3, a4, a5, a6);
 }
-}  // namespace idroid::avc
+}  // namespace rootspace::avc

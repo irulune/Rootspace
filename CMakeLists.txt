@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 cmake_minimum_required(VERSION 3.22)
-project(idroid LANGUAGES CXX ASM)
+project(rootspace LANGUAGES CXX ASM)
 
 # Android arm64 only: configure with the NDK toolchain (scripts/build.sh).
 set(CMAKE_CXX_STANDARD 20)

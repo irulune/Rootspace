@@ -1,6 +1,6 @@
-# iDroid Documentation
+# Rootspace Documentation
 
-Developer and technical documentation for iDroid.
+Developer and technical documentation for Rootspace.
 
 ## Documents
 
@@ -8,7 +8,7 @@ Developer and technical documentation for iDroid.
   preparation (`fwprep`), and the panel/audio links work, plus the full repository layout.
 - [Building & staging](building.md) — build toolchains, building every component, deploying
   from a computer (`scripts/demo.sh`), and host-side `work/` firmware paths.
-- [Development & debugging](development.md) — `IDROID_TARGET` (`shell`, `app` or
+- [Development & debugging](development.md) — `ROOTSPACE_TARGET` (`shell`, `app` or
   `local`), running tests, `ikernel` CLI options, `tools/panel.py`, `fwprep data`/`cache`
   workflows, and common debugging pitfalls.
 - [PACGA without a signal](pacga.md) — how `ikernel` rewrites the shared cache's trapping
@@ -26,4 +26,4 @@ Developer and technical documentation for iDroid.
   GPU support status.
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — license headers, DCO sign-off, and clean-room
   rules.
-- [TRADEMARKS.md](../TRADEMARKS.md) — rules for using the iDroid name and logo.
+- [TRADEMARKS.md](../TRADEMARKS.md) — rules for using the Rootspace name and logo.

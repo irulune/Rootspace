@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace idroid::plain_forms {
+namespace rootspace::plain_forms {
 
 struct Lacks {
   bool address_pac, rcpc, cntpct;
@@ -149,4 +149,4 @@ void each_code_section(uint64_t header, uint64_t len, F each) {
   }
 }
 
-}  // namespace idroid::plain_forms
+}  // namespace rootspace::plain_forms

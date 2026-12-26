@@ -28,7 +28,7 @@ quarantine was written counts no second time. An entry whose marker
 cannot be written is not made, and is kept.
 
 Signed-off-by: Arlia Étoile <70079806+Arlia-Etoile@users.noreply.github.com>
-Upstream-Status: Inappropriate [iDroid's app data directory and replay trigger]
+Upstream-Status: Inappropriate [Rootspace's app data directory and replay trigger]
 ---
  crates/reims-vgpu/src/graphics.rs            |  16 +-
  crates/reims-vgpu/src/graphics/precompile.rs | 263 ++++++++++++++++---

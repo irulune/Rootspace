@@ -55,11 +55,11 @@ class DisplayOut {
 
   bool start(uint32_t width, uint32_t height, const std::string& relay) {
     width_ = width, height_ = height, relay_ = relay;
-    const char* drv = getenv("IDROID_VULKAN_DRIVER_NAME");
+    const char* drv = getenv("ROOTSPACE_VULKAN_DRIVER_NAME");
     panvk_ = drv && strcmp(drv, "libvulkan_panfrost.so") == 0;
     reader_ = make_reader(&window_);
     if (!reader_) return false;
-    const pid_t parent = display_socket::direct_parent(getenv("IDROID_DISPLAY_DIRECT"), relay.c_str());
+    const pid_t parent = display_socket::direct_parent(getenv("ROOTSPACE_DISPLAY_DIRECT"), relay.c_str());
     std::thread([this, parent] { link_loop(parent); }).detach();
     return true;
   }
@@ -135,7 +135,7 @@ class DisplayOut {
   // A swap whose frame the screen has shown: when the panel lit it (CLOCK_MONOTONIC nanoseconds;
   // 0 where the app that shows it does not tell) and how long before that the screen's
   // compositor took it (0: not known).
-  using Shown = idroid::gpulink::Shown;
+  using Shown = rootspace::gpulink::Shown;
 
   // Waits up to `timeout_ms` for swaps shown that no one has been told of, and gives up to `max`
   // of them, oldest first: how many.
@@ -414,8 +414,8 @@ class DisplayOut {
       DisplayPacket p = {kDisplayFrame, static_cast<uint32_t>(id), static_cast<uint32_t>(id >> 32), seq,
                          (fence >= 0 ? kDisplayAcquireFence : 0u) |
                              (release_fences_ ? kDisplayReleaseFences : 0u) | (awaited ? kDisplayGlassTime : 0u) |
-                             (awaited && sure && (feedback_ & idroid::gpulink::kTimeline) ? kDisplayTimeline : 0u) |
-                             (awaited && sure && (feedback_ & idroid::gpulink::kTransit) ? kDisplayMeasure : 0u)};
+                             (awaited && sure && (feedback_ & rootspace::gpulink::kTimeline) ? kDisplayTimeline : 0u) |
+                             (awaited && sure && (feedback_ & rootspace::gpulink::kTransit) ? kDisplayMeasure : 0u)};
       iovec iov = {&p, sizeof p};
       msghdr msg = {};
       msg.msg_iov = &iov;
@@ -430,7 +430,7 @@ class DisplayOut {
         cm->cmsg_len = CMSG_LEN(sizeof(int));
         memcpy(CMSG_DATA(cm), &fence, sizeof(int));
       }
-      if (awaited && sure && (feedback_ & idroid::gpulink::kTransit)) sent_ns = mono_ns();
+      if (awaited && sure && (feedback_ & rootspace::gpulink::kTransit)) sent_ns = mono_ns();
       ok = sendmsg(link_, &msg, MSG_NOSIGNAL) == static_cast<ssize_t>(sizeof p);
     }
     if (!ok) {
@@ -514,7 +514,7 @@ class DisplayOut {
   // One transport per connection. A disconnect retires held images on either path.
   void link_loop(pid_t parent) {
     pthread_setname_np(pthread_self(), "display-link");
-    const char* name = getenv(IDROID_COMPANION_DISPLAY_ENV) ? IDROID_COMPANION_DISPLAY_NAME : IDROID_DISPLAY_LINK_NAME;
+    const char* name = getenv(ROOTSPACE_COMPANION_DISPLAY_ENV) ? ROOTSPACE_COMPANION_DISPLAY_NAME : ROOTSPACE_DISPLAY_LINK_NAME;
     for (;;) {
       auto link = display_socket::connect_parent(parent, name);
       if (link.retry) {

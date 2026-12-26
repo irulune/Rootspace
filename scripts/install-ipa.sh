@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Install an unencrypted .ipa from the host PC into iDroid's inbox on a connected Android device.
+# Install an unencrypted .ipa from the host PC into Rootspace's inbox on a connected Android device.
 # Usage: scripts/install-ipa.sh [--serial SERIAL] [--app-group ID] <path/to/app.ipa>
 set -euo pipefail
 
@@ -10,8 +10,8 @@ usage() {
 Usage: scripts/install-ipa.sh [--serial SERIAL] [--app-group ID] <path/to/app.ipa>
 
 Unpacks Payload/ from an unencrypted .ipa on the PC and installs it into
-iDroid's inbox on the connected Android device (requires root `su` or debuggable `run-as`).
-The app icon appears on the iOS Home Screen automatically once idroid-installd processes it.
+Rootspace's inbox on the connected Android device (requires root `su` or debuggable `run-as`).
+The app icon appears on the iOS Home Screen automatically once rootspace-installd processes it.
 
 --app-group ID   Sign an unsigned app and its extensions with group.<app bundle ID>.
                  Requires a host C compiler. The original IPA is unchanged.
@@ -59,7 +59,7 @@ done
 
 command -v adb >/dev/null 2>&1 || {
   echo "error: adb is not on PATH: install Android platform-tools" >&2
-  echo "       (or, with the .ipa already on the phone, share it to iDroid instead)" >&2
+  echo "       (or, with the .ipa already on the phone, share it to Rootspace instead)" >&2
   exit 1
 }
 
@@ -130,7 +130,7 @@ ENTRY="$(date +%Y%m%d-%H%M%S)-$$"
 echo "Installing $APP_NAME to $SERIAL (inbox entry $ENTRY)..."
 
 # Stream Payload/ into the selected guest's inbox under <entry>.part,
-# fix ownership when running as root, rename atomically, and wake idroid-installd.
+# fix ownership when running as root, rename atomically, and wake rootspace-installd.
 run_remote() {
   local mode="$1" files="$2"
   local chown_inbox="" chown_part=""
@@ -140,27 +140,27 @@ run_remote() {
   fi
 
   local script b64
-  script="set -e; FILES=$files; HOME_DIR=\"\$FILES\"; if [ -f \"\$FILES/device\" ] && [ \"\$(tr -d '\\r\\n ' < \"\$FILES/device\")\" = iPad14,1 ]; then HOME_DIR=\"\$FILES/pad\"; fi; [ -d \"\$HOME_DIR/root\" ] || { echo error: iDroid root is not initialized yet >&2; exit 1; }; INBOX=\"\$HOME_DIR/root/private/var/mobile/Media/iDroidInbox\"; mkdir -p \"\$INBOX\"; ${chown_inbox}PART=\"\$INBOX/$ENTRY.part\"; trap 'rm -rf \"\$PART\"' EXIT; mkdir -p \"\$PART\"; tar -C \"\$PART\" -xf -; ${chown_part}mv \"\$PART\" \"\$INBOX/$ENTRY\"; trap - EXIT; if [ -p \"\$INBOX/.wake\" ]; then timeout 1 sh -c 'printf x > \"\$1\"' _ \"\$INBOX/.wake\" 2>/dev/null || true; fi"
+  script="set -e; FILES=$files; HOME_DIR=\"\$FILES\"; if [ -f \"\$FILES/device\" ] && [ \"\$(tr -d '\\r\\n ' < \"\$FILES/device\")\" = iPad14,1 ]; then HOME_DIR=\"\$FILES/pad\"; fi; [ -d \"\$HOME_DIR/root\" ] || { echo error: Rootspace root is not initialized yet >&2; exit 1; }; INBOX=\"\$HOME_DIR/root/private/var/mobile/Media/RootspaceInbox\"; mkdir -p \"\$INBOX\"; ${chown_inbox}PART=\"\$INBOX/$ENTRY.part\"; trap 'rm -rf \"\$PART\"' EXIT; mkdir -p \"\$PART\"; tar -C \"\$PART\" -xf -; ${chown_part}mv \"\$PART\" \"\$INBOX/$ENTRY\"; trap - EXIT; if [ -p \"\$INBOX/.wake\" ]; then timeout 1 sh -c 'printf x > \"\$1\"' _ \"\$INBOX/.wake\" 2>/dev/null || true; fi"
   b64="$(printf '%s' "$script" | base64 | tr -d '\r\n')"
 
   # macOS's tar stores each file's extended attributes (the com.apple.provenance an unzipped
   # file gets) as an AppleDouble ._NAME beside it; the phone's tar unpacks those as files,
-  # and Payload/._NAME.app makes idroid-installd see two apps. COPYFILE_DISABLE leaves them out.
+  # and Payload/._NAME.app makes rootspace-installd see two apps. COPYFILE_DISABLE leaves them out.
   if [ "$mode" = su ]; then
     COPYFILE_DISABLE=1 tar -C "$TMP" -cf - Payload | adb -s "$SERIAL" shell "su -c \"eval \\\"\\\$(echo $b64 | base64 -d)\\\"\""
   else
-    COPYFILE_DISABLE=1 tar -C "$TMP" -cf - Payload | adb -s "$SERIAL" shell "run-as dev.idroid.panel sh -c 'eval \"\$(echo $b64 | base64 -d)\"'"
+    COPYFILE_DISABLE=1 tar -C "$TMP" -cf - Payload | adb -s "$SERIAL" shell "run-as dev.irulune.rootspace sh -c 'eval \"\$(echo $b64 | base64 -d)\"'"
   fi
 }
 
 if adb -s "$SERIAL" shell "su -c true" >/dev/null 2>&1; then
-  run_remote su /data/data/dev.idroid.panel/files
-elif adb -s "$SERIAL" shell "run-as dev.idroid.panel true" >/dev/null 2>&1; then
+  run_remote su /data/data/dev.irulune.rootspace/files
+elif adb -s "$SERIAL" shell "run-as dev.irulune.rootspace true" >/dev/null 2>&1; then
   run_remote run-as files
 else
-  echo "error: neither root (su) nor debuggable app (run-as dev.idroid.panel) is available on $SERIAL" >&2
+  echo "error: neither root (su) nor debuggable app (run-as dev.irulune.rootspace) is available on $SERIAL" >&2
   exit 1
 fi
 
-echo "Done! $APP_NAME queued in iDroidInbox ($ENTRY)."
+echo "Done! $APP_NAME queued in RootspaceInbox ($ENTRY)."
 echo "If iOS is running, it will appear on the Home Screen shortly; otherwise on next boot."

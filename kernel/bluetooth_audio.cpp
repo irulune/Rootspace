@@ -32,9 +32,9 @@
 #include "trap.h"
 #include "vm.h"
 
-namespace idroid::bluetooth::audio {
+namespace rootspace::bluetooth::audio {
 namespace {
-using namespace idroid::gen;
+using namespace rootspace::gen;
 using trap::Sys;
 using trap::copy_in;
 using trap::copy_out;
@@ -437,4 +437,4 @@ void closed(int fd) {
   }
   if (release) fileport::port_gone(release);
 }
-}  // namespace idroid::bluetooth::audio
+}  // namespace rootspace::bluetooth::audio

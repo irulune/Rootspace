@@ -17,7 +17,7 @@
 #include "../../kernel/shm.h"
 #include "../../kernel/signals.h"
 
-namespace idroid {
+namespace rootspace {
 // Force a caught signal just after the pending check, before FUTEX_WAIT.
 static bool inject, other_signal;
 static std::atomic<int> rechecks{0};
@@ -52,9 +52,9 @@ void logf(const char* fmt, ...) {
   fputc('\n', stderr);
   abort();
 }
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
+using namespace rootspace;
 
 static int failures = 0;
 

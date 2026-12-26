@@ -27,7 +27,7 @@
 
 #include <cstdint>
 
-namespace idroid::sigwait {
+namespace rootspace::sigwait {
 
 constexpr uint32_t bit(int dsig) { return 1u << (dsig - 1); }
 
@@ -150,4 +150,4 @@ int take(uint32_t set, uint32_t* thread_soft, uint32_t* process_soft, Env& env) 
   }
 }
 
-}  // namespace idroid::sigwait
+}  // namespace rootspace::sigwait

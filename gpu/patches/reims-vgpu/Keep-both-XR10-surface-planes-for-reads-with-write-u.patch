@@ -4,7 +4,7 @@ Date: Sun, 20 Dec 2026 15:23:08 -0800
 Subject: [PATCH] Keep both XR10 surface planes for reads with write usage
 
 The runtime accepts Unknown and ShaderWrite usage at texture creation.
-Keep iDroid's reads and renders on the same two-plane path as explicit
+Keep Rootspace's reads and renders on the same two-plane path as explicit
 ShaderRead, including views. A write-only or atomic texture still uses
 its shape. Upstream tracks the spans separately, including any gap.
 

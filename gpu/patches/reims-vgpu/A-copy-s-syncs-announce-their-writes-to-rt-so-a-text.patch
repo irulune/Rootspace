@@ -17,7 +17,7 @@ GPU nothing. A block rt refuses it keeps rt's Shared rules.
 
 Test: a_sync_announces_its_written_chunks_in_at_most_max_runs.
 
-iDroid: #745
+Rootspace: #745
 Upstream-Status: Pending
 Signed-off-by: declan-wright <177784234+declan-wright@users.noreply.github.com>
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

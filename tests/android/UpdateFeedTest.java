@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package dev.idroid.panel;
+package dev.irulune.rootspace;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -16,11 +16,11 @@ public class UpdateFeedTest {
                 + "<feed xmlns=\"http://www.w3c.org/2005/Atom\" xmlns:media=\"http://search.yahoo.com/mrss/\">\n"
                 + "  <link type=\"text/html\" rel=\"alternate\" href=\"https://github.com/tiann/iDroid\"/>\n"
                 + "  <link type=\"application/atom+xml\" rel=\"self\" href=\"https://github.com/tiann/iDroid/releases.atom\"/>\n"
-                + "  <title>Release notes from iDroid</title>\n  <updated>2026-12-16T09:54:22Z</updated>\n"
-                + "  <id>tag:github.com,2008:Repository/1489890511/iDroid</id>\n"
-                + entry(UpdateSite.BETA_TAG, "iDroid beta 0.9-86-gb8ea481", NOTES)
-                + entry("v0.9", "iDroid 0.9", "<p>Only English &amp; &lt;b&gt;bold&lt;/b&gt;.</p><ul><li>One</li><li>Two</li></ul>")
-                + entry("v0.8", "iDroid 0.8", "")
+                + "  <title>Release notes from Rootspace</title>\n  <updated>2026-12-16T09:54:22Z</updated>\n"
+                + "  <id>tag:github.com,2008:Repository/1489890511/Rootspace</id>\n"
+                + entry(UpdateSite.BETA_TAG, "Rootspace beta 0.9-86-gb8ea481", NOTES)
+                + entry("v0.9", "Rootspace 0.9", "<p>Only English &amp; &lt;b&gt;bold&lt;/b&gt;.</p><ul><li>One</li><li>Two</li></ul>")
+                + entry("v0.8", "Rootspace 0.8", "")
                 + "</feed>\n";
         UpdateFeed read = UpdateFeed.read(new ByteArrayInputStream(feed.getBytes(StandardCharsets.UTF_8)));
 

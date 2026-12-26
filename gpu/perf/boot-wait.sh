@@ -3,8 +3,8 @@
 
 # boot-wait.sh [ikernel options]: boots with the GPU and the frame log, brings the app to the
 # front, waits until the Home Screen has drawn, wakes the panel and unlocks.
-#   IDROID_TARGET=shell (default)  scripts/boot-gpu.sh boots, which takes the options
-#   IDROID_TARGET=app              the app boots its own system anew: the options are in its
+#   ROOTSPACE_TARGET=shell (default)  scripts/boot-gpu.sh boots, which takes the options
+#   ROOTSPACE_TARGET=app              the app boots its own system anew: the options are in its
 #                                  files/ikernel.args for this one boot, with the panel link
 #                                  on TCP too (--panel-port 27042), which scripts/panel.sh needs
 # The system is busy for some minutes after that (cpu.sh shows when it is quiet): rates
@@ -15,18 +15,18 @@ S=$HERE/../../scripts
 gpu_target
 # The app comes to the front: only over the launcher or itself (the phone's owner, or another
 # test, may have something else open).
-if ! adb shell 'dumpsys activity activities | grep -a topResumedActivity' | grep -q -E 'dev\.idroid\.panel/|launcher|Launcher'; then
+if ! adb shell 'dumpsys activity activities | grep -a topResumedActivity' | grep -q -E 'dev\.rootspace\.panel/|launcher|Launcher'; then
   echo "boot-wait.sh: something else is in front; nothing started" >&2
   exit 1
 fi
-if [ "${IDROID_TARGET:-shell}" = app ]; then
+if [ "${ROOTSPACE_TARGET:-shell}" = app ]; then
   dkill
   dsh "cd $D && { [ ! -e ikernel.args ] || mv ikernel.args ikernel.args.kept; } && printf '%s\n' --log frames --panel-port 27042 $* > ikernel.args && rm -f ikernel.log"
 else
   # A failed boot can leave frame records from the previous run behind.
   (set -o pipefail; timeout 170 bash "$S/boot-gpu.sh" --log frames "$@" 2>&1 | tail -1) || exit $?
 fi
-adb shell 'am start -n dev.idroid.panel/.MainActivity >/dev/null 2>&1'
+adb shell 'am start -n dev.irulune.rootspace/.MainActivity >/dev/null 2>&1'
 dsh "
   i=0
   while [ \$i -lt 45 ]; do
@@ -43,7 +43,7 @@ dsh "
   exit 1
 "
 poll_status=$?
-if [ "${IDROID_TARGET:-shell}" = app ]; then
+if [ "${ROOTSPACE_TARGET:-shell}" = app ]; then
   dsh "cd $D && rm -f ikernel.args; [ ! -e ikernel.args.kept ] || mv ikernel.args.kept ikernel.args"
 fi
 [ "$poll_status" -eq 0 ] || exit "$poll_status"

@@ -12,7 +12,7 @@ Adreno 750 this removes the black edges of rounded corners, with no copy of the 
 A draw whose function could observe the split (it reads the primitive's index or a draw base,
 writes memory, draws its stencil by bits) or that fetches through a plane stays whole.
 
-iDroid: 7f3a2b1 (#85)
+Rootspace: 7f3a2b1 (#85)
 Upstream-Status: Pending
 Signed-off-by: beeper32 <256769088+beeper32@users.noreply.github.com>
 Signed-off-by: weishu <twsxtd@gmail.com>

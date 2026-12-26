@@ -120,8 +120,8 @@ static void exerciseJBSync(void) {
   NSString *root = at(NSTemporaryDirectory(), NSUUID.UUID.UUIDString);
   NSString *jbApps = at(root, @"jb/Applications");
   NSString *containers = at(root, @"containers");
-  NSString *tracking = at(root, @"idroid/jb-apps.plist");
-  NSString *pkgClient = at(root, @"libexec/idroid-pkgclient");
+  NSString *tracking = at(root, @"rootspace/jb-apps.plist");
+  NSString *pkgClient = at(root, @"libexec/rootspace-pkgclient");
   makeDir(jbApps);
   makeDir(containers);
   makeDir(pkgClient.stringByDeletingLastPathComponent);

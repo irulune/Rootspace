@@ -19,7 +19,7 @@ For all that time, every screen opened for the first time hitched again.
 Two changes address this:
 
 1. **A narrower cache key.** `GpuCacheKey.content` hashed every `.so` in the native library
-   directory, `libikernel.so`, `libidroidpanel.so`, `libidroidrelay.so` and `libfwprep.so`
+   directory, `libikernel.so`, `librootspacepanel.so`, `librootspacerelay.so` and `libfwprep.so`
    included. So an update that changed only the kernel wiped the shaders. Those four are now
    left out.
 2. **Keep the inputs, not the outputs.** gpu-host keeps every pipeline create the guest makes,
@@ -101,8 +101,8 @@ would find nothing to do.
 For a measurement, a replay can be asked by hand, and ended with `stop`:
 
 ```
-adb shell run-as dev.idroid.panel touch files/gpu/precompile/force
-adb shell run-as dev.idroid.panel cat files/gpu/precompile/progress
+adb shell run-as dev.irulune.rootspace touch files/gpu/precompile/force
+adb shell run-as dev.irulune.rootspace cat files/gpu/precompile/progress
 ```
 
 ## How replay runs, and how it is throttled
@@ -196,7 +196,7 @@ App Switcher. It waits 4 s in each and returns Home. Around each open it snapsho
 | Arm | Setup |
 | --- | --- |
 | W: warm | Normal boot with warm caches. The floor. |
-| C: cold, no replay | `run-as dev.idroid.panel rm -rf files/gpu/.cache/reims-vgpu-rt`, boot, run the script right after the Home Screen. |
+| C: cold, no replay | `run-as dev.irulune.rootspace rm -rf files/gpu/.cache/reims-vgpu-rt`, boot, run the script right after the Home Screen. |
 | R: cold, replay done | Same wipe and `touch files/gpu/precompile/force`, boot, wait for `progress` to read `done`, then run the script. |
 | R0: cold, replay racing | Same wipe and `force`, run the script while `progress` still reads `running`. |
 

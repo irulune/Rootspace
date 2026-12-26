@@ -20,7 +20,7 @@ guest command or extra kernel options skip loading the adapter.
 ## Implementation and limits
 
 The experiment targets iOS 27.2.1 (24B156) and watchOS 27.2 (24S118).
-The guest model interfaces are firmware specific. iDroid's per-program
+The guest model interfaces are firmware specific. Rootspace's per-program
 guest environment loads an adapter into each clock. Each one accesses only
 its own native model on the main queue. A link lives in the Android watch
 process while the companion is running. Each socket has its own reader, so a
@@ -48,8 +48,8 @@ made about restoring identical stopwatch histories after an app restart,
 synchronizing more than 128 laps or running longer than a day.
 
 Run the host checks from the repository root with
-`javac -d build/test-pair app/src/dev/idroid/panel/StopwatchPair.java app/tests/StopwatchPairTest.java`
-and `java -cp build/test-pair dev.idroid.panel.StopwatchPairTest`.
+`javac -d build/test-pair app/src/dev/irulune/rootspace/StopwatchPair.java app/tests/StopwatchPairTest.java`
+and `java -cp build/test-pair dev.irulune.rootspace.StopwatchPairTest`.
 
 ## Automatic window regression checks
 
@@ -85,8 +85,8 @@ Only the duration, running deadline and paused time are mirrored. Labels,
 sounds and alert dismissal stay local. Each native app may keep recents.
 
 Run the state tests with
-`javac -d build/test-pair app/src/dev/idroid/panel/CountdownPair.java app/tests/CountdownPairTest.java`
-and `java -cp build/test-pair dev.idroid.panel.CountdownPairTest`.
+`javac -d build/test-pair app/src/dev/irulune/rootspace/CountdownPair.java app/tests/CountdownPairTest.java`
+and `java -cp build/test-pair dev.irulune.rootspace.CountdownPairTest`.
 
 ## Local time and alarm wake
 
@@ -107,7 +107,7 @@ a stopped guest. Do not rely on the guest as a wake-up alarm.
 
 ## Optional one-shot alarm sync
 
-Use a disposable pair. Long-press iDroid → Settings → Navigation and input
+Use a disposable pair. Long-press Rootspace → Settings → Navigation and input
 → Sync new Apple Watch alarms (off by default). Restart both guests. Open
 Clock → Alarms and watch Alarms. Wait for both lists to load, then:
 
@@ -139,8 +139,8 @@ disconnect can leave independent alarms that may still ring. Check both
 lists before relying on an edit or deletion. Turning this off takes effect
 on restart and leaves existing copies in place.
 
-Run `javac -d build/test-pair app/src/dev/idroid/panel/AlarmPair.java app/tests/AlarmPairTest.java`
-and `java -cp build/test-pair dev.idroid.panel.AlarmPairTest`.
+Run `javac -d build/test-pair app/src/dev/irulune/rootspace/AlarmPair.java app/tests/AlarmPairTest.java`
+and `java -cp build/test-pair dev.irulune.rootspace.AlarmPairTest`.
 
 ## watchOS health service regression checks
 

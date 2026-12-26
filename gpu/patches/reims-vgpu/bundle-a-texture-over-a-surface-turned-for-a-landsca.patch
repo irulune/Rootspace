@@ -19,7 +19,7 @@ drawing target for colour and resolve attachments only. Invert the turn
 on Load and turn the result back at Store or resolve, after the last
 parallel sub-encoder, using the usual IOSurface tracking.
 
-iDroid: 74a402a
+Rootspace: 74a402a
 Upstream-Status: Pending
 Signed-off-by: TangYuanqing <22631775+TangYuanqing@users.noreply.github.com>
 Co-Authored-By: Claude Code <noreply@anthropic.com>

@@ -845,7 +845,7 @@ var macCoreAgents = map[string]bool{
 // macCoreAgents above. Photos uses photolibraryd to open and create its library,
 // and its widget uses photoanalysisd. Keep their Mach services on demand.
 var macDisabledAgents = map[string]bool{
-	"dev.idroid.macos.desktop":                               true,
+	"dev.irulune.rootspace.macos.desktop":                               true,
 	"com.apple.Siri":                                         true,
 	"com.apple.Siri.agent":                                   true,
 	"com.apple.siriknowledged":                               true,
@@ -1188,8 +1188,8 @@ func macLaunchJobLost(root string) bool {
 	return false
 }
 
-const macInputJobKey = "/System/Library/LaunchAgents/dev.idroid.mac-input.plist"
-const macInputProgram = "/usr/libexec/idroid-mac-input"
+const macInputJobKey = "/System/Library/LaunchAgents/dev.irulune.rootspace.mac-input.plist"
+const macInputProgram = "/usr/libexec/rootspace-mac-input"
 
 // The input source belongs to the logged-in user. Keep the on-disk agent and
 // launchd's cached job in sync, including after re-pruning from .orig.
@@ -1203,7 +1203,7 @@ func syncMacInputJob(path string, jobs map[string]any, installed bool) (bool, er
 		return changed, nil
 	}
 	job := map[string]any{
-		"Label":                  "dev.idroid.mac-input",
+		"Label":                  "dev.irulune.rootspace.mac-input",
 		"ProgramArguments":       []any{macInputProgram},
 		"LimitLoadToSessionType": "Aqua",
 		"RunAtLoad":              true,
@@ -1223,17 +1223,17 @@ func syncMacInputJob(path string, jobs map[string]any, installed bool) (bool, er
 }
 
 // Register the Mac binaries installed by GuestFiles in one pass over launchd's
-// cache. dev.idroid.dns takes com.apple.dnssd.service over from mDNSResponder
+// cache. dev.irulune.rootspace.dns takes com.apple.dnssd.service over from mDNSResponder
 // while installed. The input agent is independent of the DNS service.
 func ensureMacGuestJobs(root string) error {
 	oldMask := syscall.Umask(0)
 	defer syscall.Umask(oldMask)
 
 	const service = "com.apple.dnssd.service"
-	dnsPlistPath := filepath.Join(root, "System/Library/LaunchDaemons/dev.idroid.dns.plist")
+	dnsPlistPath := filepath.Join(root, "System/Library/LaunchDaemons/dev.irulune.rootspace.dns.plist")
 	mdnsPlistPath := filepath.Join(root, "System/Library/LaunchDaemons/com.apple.mDNSResponder.plist")
 
-	_, binErr := os.Stat(filepath.Join(root, "usr/libexec/idroid-dns"))
+	_, binErr := os.Stat(filepath.Join(root, "usr/libexec/rootspace-dns"))
 	if binErr != nil && !os.IsNotExist(binErr) {
 		return binErr
 	}
@@ -1286,8 +1286,8 @@ func ensureMacGuestJobs(root string) error {
 	if services != nil && binErr == nil {
 		installed = true
 		job := map[string]any{
-			"Label":            "dev.idroid.dns",
-			"ProgramArguments": []any{"/usr/libexec/idroid-dns"},
+			"Label":            "dev.irulune.rootspace.dns",
+			"ProgramArguments": []any{"/usr/libexec/rootspace-dns"},
 			"UserName":         "root",
 			"MachServices":     map[string]any{service: true},
 			"RunAtLoad":        true,
@@ -1426,8 +1426,8 @@ func pruneMacLaunchd(root string) error {
 					}
 					if _, exists := le["com.apple.notifyd.matching"]; !exists {
 						le["com.apple.notifyd.matching"] = map[string]any{
-							"dev.idroid.notifyd.keep": map[string]any{
-								"Notification": "dev.idroid.notifyd.keep",
+							"dev.irulune.rootspace.notifyd.keep": map[string]any{
+								"Notification": "dev.irulune.rootspace.notifyd.keep",
 							},
 						}
 					}
@@ -1604,17 +1604,17 @@ func pruneMacLaunchDir(root, relDir string, core map[string]bool, reabsorbDisabl
 // and pre-scaled wallpaper left behind by roots prepared before native WallpaperAgent worked.
 func removeLegacyMacDesktopBackdrop(root string) error {
 	for _, rel := range []string{
-		"System/Library/LaunchAgents/dev.idroid.macos.desktop.plist",
-		"Library/LaunchAgents/dev.idroid.macos.desktop.plist",
-		"Library/Application Support/iDroid/desktop-init.rb",
-		"Library/Application Support/iDroid/wallpaper.jpg",
+		"System/Library/LaunchAgents/dev.irulune.rootspace.macos.desktop.plist",
+		"Library/LaunchAgents/dev.irulune.rootspace.macos.desktop.plist",
+		"Library/Application Support/Rootspace/desktop-init.rb",
+		"Library/Application Support/Rootspace/wallpaper.jpg",
 	} {
 		if err := os.Remove(filepath.Join(root, rel)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
-	// Remove the iDroid support directory only if empty.
-	_ = os.Remove(filepath.Join(root, "Library/Application Support/iDroid"))
+	// Remove the Rootspace support directory only if empty.
+	_ = os.Remove(filepath.Join(root, "Library/Application Support/Rootspace"))
 	return nil
 }
 
@@ -1624,11 +1624,11 @@ const (
 	macPasswordHint      = "Password: darwin"
 	macDarwinGUID        = "DAC00501-0000-4000-8000-000000000501"
 	macAdminGroupGUID    = "DAC00080-0000-4000-8000-000000000080"
-	macLoginHintStamp    = "System/Library/Caches/idroid/login-hint.version"
+	macLoginHintStamp    = "System/Library/Caches/rootspace/login-hint.version"
 	macLoginHintVersion  = "1\n"
-	macAdminGroupStamp   = "System/Library/Caches/idroid/admin-group.version"
+	macAdminGroupStamp   = "System/Library/Caches/rootspace/admin-group.version"
 	macAdminGroupVersion = "1\n"
-	macSetuidStamp       = "System/Library/Caches/idroid/setuid-modes.version"
+	macSetuidStamp       = "System/Library/Caches/rootspace/setuid-modes.version"
 	macSetuidVersion     = "1\n"
 )
 
@@ -1909,7 +1909,7 @@ const (
 	macDefaultWallpaperRelPath = "System/Library/Desktop Pictures/.wallpapers/Sonoma Horizon/Sonoma Horizon.heic"
 	macDefaultWallpaperURL     = "file:///System/Library/Desktop%20Pictures/.wallpapers/Sonoma%20Horizon/Sonoma%20Horizon.heic"
 	macWallpaperStoreRelPath   = "Users/darwin/Library/Application Support/com.apple.wallpaper/Store/Index.plist"
-	macWallpaperDefaultStamp   = "System/Library/Caches/idroid/wallpaper-default.version"
+	macWallpaperDefaultStamp   = "System/Library/Caches/rootspace/wallpaper-default.version"
 	macWallpaperDefaultVersion = "1\n"
 )
 
@@ -2156,7 +2156,7 @@ func ensureMacFramebufferPrefs(root string) error {
 	return ensureMacLinearWindowServerSurfaces(root)
 }
 
-// iDroid normalizes compressed IOSurface formats to linear storage. If
+// Rootspace normalizes compressed IOSurface formats to linear storage. If
 // WindowServer expects compressed display pages it can reject the returned
 // format and clear a page before each composite. Set the default in the
 // WindowServer domain, which is distinct from the lowercase framebuffer plist.
@@ -2189,7 +2189,7 @@ func ensureMacLinearWindowServerSurfaces(root string) error {
 
 // macIdentityPanel reads the panel geometry from the root's identity file.
 func macIdentityPanel(root string) (w, h, ppi uint32) {
-	b, err := os.ReadFile(filepath.Join(root, "System/Library/Caches/idroid/identity"))
+	b, err := os.ReadFile(filepath.Join(root, "System/Library/Caches/rootspace/identity"))
 	if err != nil {
 		return 0, 0, 0
 	}
@@ -2472,7 +2472,7 @@ func preferMacLoginJPEG(root string) error {
 	if st, err := os.Lstat(filepath.Join(root, aerial+".jpg")); err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
 		return nil
 	}
-	backup := heic + ".idroid-original"
+	backup := heic + ".rootspace-original"
 	if _, err := os.Lstat(backup); !os.IsNotExist(err) {
 		return err
 	}
@@ -2522,7 +2522,7 @@ func prepareMacOSData(root string) error {
 		"System/Volumes/Preboot/Cryptexes/OS",
 		"System/Volumes/Preboot/Cryptexes/App",
 		"System/Volumes/VM",
-		"System/Library/Caches/idroid",
+		"System/Library/Caches/rootspace",
 		"System/Library/LaunchAgents",
 		"private/tmp",
 		"private/var/tmp",
@@ -2621,7 +2621,7 @@ func prepareMacOSData(root string) error {
 		}
 	}
 
-	salt := sha256.Sum256([]byte("idroid-macos-darwin-501"))
+	salt := sha256.Sum256([]byte("rootspace-macos-darwin-501"))
 	const iterations = 40000
 	entropy := pbkdf2SHA512([]byte("darwin"), salt[:], iterations, 128)
 	shadowBytes, err := plist.Marshal(map[string]any{

@@ -3,7 +3,7 @@ From: wwrrj <54472974+wwrrj@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 13:25:06 +0800
 Subject: [PATCH] Android: the display's window can be replaced while it draws
 
-A host that returns its image reader's buffers by their release fences (iDroid's gpu-host) may
+A host that returns its image reader's buffers by their release fences (Rootspace's gpu-host) may
 be left holding images the display has not released when its link to the display closes: that
 reader cannot be used again, and the window given at the start was the only one a display took.
 
@@ -13,7 +13,7 @@ the old one, makes them anew over the new one and then answers: on true the host
 old reader. It answers false where there is no active display, the display is closing, or a
 replacement is already waiting. Other hosts have the function and answer false.
 
-iDroid: #292
+Rootspace: #292
 Upstream-Status: Pending
 Signed-off-by: wwrrj <54472974+wwrrj@users.noreply.github.com>
 Signed-off-by: weishu <twsxtd@gmail.com>

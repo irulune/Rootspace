@@ -11,7 +11,7 @@ extern OSStatus BWCMSampleBufferCreateCopyWithNewPixelBuffer(
     CMSampleBufferRef sample, CVPixelBufferRef image, CMVideoFormatDescriptionRef *format,
     CMSampleBufferRef *copy);
 
-@interface IDroidPreviewConverter : NSObject {
+@interface RootspacePreviewConverter : NSObject {
   VTPixelTransferSessionRef _transfer;
   CVPixelBufferPoolRef _pool;
   CMVideoFormatDescriptionRef _format;
@@ -55,7 +55,7 @@ static bool convertPreview(CVPixelBufferRef source, CVPixelBufferRef image) {
   return converted;
 }
 
-@implementation IDroidPreviewConverter
+@implementation RootspacePreviewConverter
 - (BOOL)shouldSkipPreview:(CMSampleBufferRef)sample {
   // The provider timestamps frames against the host clock. If the queue is
   // several frames behind, keep updating the viewfinder as it catches up.
@@ -120,9 +120,9 @@ static void renderPreview(id sink, SEL selector, CMSampleBufferRef sample, id in
     OSType format = source ? CVPixelBufferGetPixelFormatType(source) : 0;
     if (format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||
         format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange) {
-      IDroidPreviewConverter *converter = objc_getAssociatedObject(sink, &converterKey);
+      RootspacePreviewConverter *converter = objc_getAssociatedObject(sink, &converterKey);
       if (!converter) {
-        converter = [[IDroidPreviewConverter alloc] init];
+        converter = [[RootspacePreviewConverter alloc] init];
         objc_setAssociatedObject(sink, &converterKey, converter, OBJC_ASSOCIATION_RETAIN);
         [converter release];
       }

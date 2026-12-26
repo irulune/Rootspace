@@ -6,7 +6,7 @@
 #include <random>
 
 namespace {
-using idroid::SurfaceWrites;
+using rootspace::SurfaceWrites;
 
 // Replay the old first-unfinished-write predicate and the queue targets against
 // one completed sequence per step. Every completion is separately observable.
@@ -87,8 +87,8 @@ void test_targets() {
 int main() {
   test_backlog();
   test_targets();
-  using List = idroid::SurfaceWrites::List;
-  idroid::SurfaceWrites index;
+  using List = rootspace::SurfaceWrites::List;
+  rootspace::SurfaceWrites index;
   std::map<unsigned, List> actual, expected, snapshots;
   // Two queues, duplicate reports, later work during a CPU download.
   auto& a = actual[0];

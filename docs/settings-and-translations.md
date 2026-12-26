@@ -3,7 +3,7 @@
 
 ## Where does a new setting go?
 
-Give it one home in the Android launcher's [SettingsActivity](../app/src/dev/idroid/panel/SettingsActivity.java).
+Give it one home in the Android launcher's [SettingsActivity](../app/src/dev/irulune/rootspace/SettingsActivity.java).
 Its first page lists the categories and each one is a page of its own (a `Page` and its
 method). Group by what the person wants to do. Keep everyday controls first, advanced
 choices in a labelled group below them and feedback within reach without enabling a
@@ -16,7 +16,7 @@ Add a row to the page it belongs to, beside its peers.
 | Device (`device`) | Switch system, safe mode, watch charger, serial number, download connections, Sileo, delete a system | All devices. Safe mode and Sileo only on iPhone, charger only on Watch |
 | Display and graphics (`display`) | Interface size, Immersive, rendering quality, Dynamic Island, Lock Screen, brightness, refresh rate, performance overlay, advanced graphics | All devices. Size, Immersive, quality, Dynamic Island and the Lock Screen only on iPhone. Driver choices only in builds carrying a bundled Mesa driver (Turnip or PanVK) |
 | Navigation and input (`controls`) | Quick actions, floating button, picture in picture, Android bars, iPad zoom, Mac touch input | iPhone, iPad and Mac. Check PiP support and the Android version for the respective controls |
-| Apps and files (`apps`) | Install an IPA, install history, iDroid Assistant, clipboard, shared Android folder, extract Mac apps, Mac Downloads | iPhone, iPad, Mac and Apple TV. Clipboard only on iPhone. Mac only shows DMG extraction and Downloads. Apple TV only shows Install an IPA and install history |
+| Apps and files (`apps`) | Install an IPA, install history, Rootspace Assistant, clipboard, shared Android folder, extract Mac apps, Mac Downloads | iPhone, iPad, Mac and Apple TV. Clipboard only on iPhone. Mac only shows DMG extraction and Downloads. Apple TV only shows Install an IPA and install history |
 | Hardware and permissions (`hardware`) | Camera, microphone, system sound effects, background playback, location permission, mobile signal, local network, battery optimization | All devices (battery optimization on all devices; camera, microphone, sound effects and mobile signal only on iPhone; background playback and location on iPhone and iPad; local network on Android 17+) |
 | Language (`language`) | App language, guest system language | All devices. Guest language only on iPhone and iPad |
 | Feedback and diagnostics (`support`) | Feedback, share logs, network check, developer diagnostics | All devices. Network check and app crash reports only on iPhone and iPad |
@@ -39,7 +39,7 @@ which is also asked of a page restored after the device changed.
   would be shared.
 
 On the **Language** page, **App language** offers the system default
-and the translated languages listed in [AppLanguage](../app/src/dev/idroid/panel/AppLanguage.java);
+and the translated languages listed in [AppLanguage](../app/src/dev/irulune/rootspace/AppLanguage.java);
 it changes only this app's interface through wrapped contexts and leaves the guest's
 preferences alone. On iOS, **Guest system language** defaults to **Follow Android**, which
 passes Android's languages to `Locales.apply`; choosing a language there is the only way
@@ -47,7 +47,7 @@ to override the guest's language and region, at the next boot. `Locales.apply` a
 the simple keyboards it names by language and region; Japanese and Chinese input methods
 stay configured in iOS Settings.
 
-The refresh rate row uses the shared [Ui](../app/src/dev/idroid/panel/Ui.java) helper.
+The refresh rate row uses the shared [Ui](../app/src/dev/irulune/rootspace/Ui.java) helper.
 
 ```java
 ui.row(rate, getString(R.string.settings_refresh), getString(refresh.detail),
@@ -89,7 +89,7 @@ For example, a translation of the information button goes in
 
 - Keep the keys, formatting arguments, markup and array order. A numbered argument
   can move. A literal percent sign in formatted text is `%%`. Preserve device names
-  such as `iPhone` and `iOS` where [Device.words](../app/src/dev/idroid/panel/Device.java)
+  such as `iPhone` and `iOS` where [Device.words](../app/src/dev/irulune/rootspace/Device.java)
   substitutes the selected device. Omit untranslated keys. Avoid copying English
   placeholders into new locales just to reach full coverage.
 - A translation-only PR can cover one feature. Include the locale, tested screens

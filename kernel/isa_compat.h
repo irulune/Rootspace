@@ -6,7 +6,7 @@
 
 #include <cstdint>
 
-namespace idroid::isa_compat {
+namespace rootspace::isa_compat {
 
 void init();
 bool emulates_address_pac();
@@ -32,4 +32,4 @@ void forget(uint64_t addr, uint64_t len);
 void forget_all();
 void reset_after_fork();
 
-}  // namespace idroid::isa_compat
+}  // namespace rootspace::isa_compat

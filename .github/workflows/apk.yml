@@ -4,7 +4,7 @@
 # once (not a pre-release), which the app's check for new versions offers (UpdateCheck.java).
 #
 # A build of main (a push, or a run by hand) is the beta: the pre-release "beta", its tag
-# moved to the commit, its APK always iDroid-beta.apk, its name "iDroid beta VERSION", from
+# moved to the commit, its APK always Rootspace-beta.apk, its name "Rootspace beta VERSION", from
 # which the app reads the version (UpdateCheck.java) where the user turned on beta builds in
 # the settings.
 #
@@ -30,9 +30,9 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths-ignore: ['site/**', '**/*.md', '.github/workflows/site.yml', '.github/workflows/issues.yml', '.github/workflows/pr-review.yml', '.github/workflows/docker.yml', '.github/workflows/cache-prune.yml', '.github/ISSUE_TEMPLATE/**', '.github/scripts/**', '.github/prompts/**']
+    paths-ignore: ['**/*.md', '.github/workflows/docker.yml', '.github/workflows/cache-prune.yml', '.github/ISSUE_TEMPLATE/**', '.github/scripts/**']
   pull_request:
-    paths-ignore: ['site/**', '**/*.md', '.github/workflows/site.yml', '.github/workflows/issues.yml', '.github/workflows/pr-review.yml', '.github/workflows/docker.yml', '.github/workflows/cache-prune.yml', '.github/ISSUE_TEMPLATE/**', '.github/scripts/**', '.github/prompts/**']
+    paths-ignore: ['**/*.md', '.github/workflows/docker.yml', '.github/workflows/cache-prune.yml', '.github/ISSUE_TEMPLATE/**', '.github/scripts/**']
   workflow_dispatch:
 
 # A pull request's newer push ends its older run. A run on main or a tag goes to its end: it is
@@ -67,7 +67,7 @@ jobs:
       # key as a changed one is. Not scripts/gpu-sources.sh: a change to it changes no source.
       - id: key
         run: |
-          INPUTS=$(git ls-files -s -- guest site/idroid-logo.svg scripts/build-camera.sh scripts/build-airplay.sh \
+          INPUTS=$(git ls-files -s -- guest assets/rootspace-logo.svg scripts/build-camera.sh scripts/build-airplay.sh \
             scripts/build-audio.sh scripts/build-gamepad.sh scripts/build-installer.sh scripts/build-dns.sh \
             scripts/build-location.sh scripts/build-cellular.sh scripts/build-stopwatch.sh \
             scripts/test-ftvc.sh tests/host/FtvcEncoderTest.m tests/host/ftvctimingtest.c \
@@ -338,21 +338,21 @@ jobs:
           scripts/build-apk.sh | tee build/apk.log
           # Every part is in it: build-apk.sh only warns about a missing one.
           if grep '^build-apk.sh: no' build/apk.log; then exit 1; fi
-          unzip -p build/apk/idroid.apk assets/airplay/H264H7.videoencoder |
+          unzip -p build/apk/rootspace.apk assets/airplay/H264H7.videoencoder |
             cmp - build/guest-airplay/H264H7.videoencoder
           for side in phone watch; do
-            lib="native-clock-$side/idroid-stopwatch.dylib"
-            unzip -p build/apk/idroid.apk "assets/$lib" | cmp - "build/guest-stopwatch/$lib"
+            lib="native-clock-$side/rootspace-stopwatch.dylib"
+            unzip -p build/apk/rootspace.apk "assets/$lib" | cmp - "build/guest-stopwatch/$lib"
           done
-          unzip -l build/apk/idroid.apk > build/apk-contents.txt
-          for lib in libidroid_vulkan.so libvulkan_freedreno.so libvulkan_panfrost.so; do
+          unzip -l build/apk/rootspace.apk > build/apk-contents.txt
+          for lib in librootspace_vulkan.so libvulkan_freedreno.so libvulkan_panfrost.so; do
             grep -q "lib/arm64-v8a/$lib\$" build/apk-contents.txt ||
               { echo "::error::APK has no lib/arm64-v8a/$lib"; exit 1; }
           done
           echo "version=$(sed -n 's/^build-apk.sh: version \([^ ]*\) .*/\1/p' build/apk.log)" >> "$GITHUB_OUTPUT"
-          NAME=iDroid-${GITHUB_REF_NAME//\//-}
-          [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=iDroid-$(git rev-parse --short HEAD)
-          mkdir -p out && cp build/apk/idroid.apk "out/$NAME.apk"
+          NAME=Rootspace-${GITHUB_REF_NAME//\//-}
+          [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=Rootspace-$(git rev-parse --short HEAD)
+          mkdir -p out && cp build/apk/rootspace.apk "out/$NAME.apk"
           (cd out && sha256sum "$NAME.apk" | tee "$NAME.apk.sha256")
           echo "NAME=$NAME" >> "$GITHUB_ENV"
 
@@ -362,7 +362,7 @@ jobs:
           mkdir -p build/hid-tests
           for test in GamepadAudio GamepadInput GamepadPairing GamepadRumble GamepadTouch KeyboardUsage MouseState; do
             javac --release 8 -Xlint:-options -cp "$CP" -d build/hid-tests "tests/host/${test}Test.java"
-            java -cp "build/hid-tests:$CP" "dev.idroid.panel.${test}Test"
+            java -cp "build/hid-tests:$CP" "dev.irulune.rootspace.${test}Test"
           done
 
       - name: GPU driver selection and guest failure diagnostics
@@ -371,7 +371,7 @@ jobs:
           mkdir -p build/panel-tests
           for test in GpuDriver ExitArchive; do
             javac --release 8 -Xlint:-options -cp "$CP" -d build/panel-tests "tests/android/${test}Test.java"
-            java -cp "build/panel-tests:$CP" "dev.idroid.panel.${test}Test"
+            java -cp "build/panel-tests:$CP" "dev.irulune.rootspace.${test}Test"
           done
 
       - name: TV remote
@@ -379,7 +379,7 @@ jobs:
           CP="build/apk/classes:$ANDROID_HOME/platforms/android-37.0/android.jar"
           mkdir -p build/tv-tests
           javac --release 8 -Xlint:-options -cp "$CP" -d build/tv-tests tests/android/TvRemoteTest.java
-          java -cp "build/tv-tests:$CP" dev.idroid.panel.TvRemoteTest
+          java -cp "build/tv-tests:$CP" dev.irulune.rootspace.TvRemoteTest
 
       - uses: actions/upload-artifact@v7
         with:
@@ -400,12 +400,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: iDroid-*   # the APK's, not ios's parts
+          pattern: Rootspace-*   # the APK's, not ios's parts
           path: out
           merge-multiple: true
-      # A release this job publishes raises no release event (GitHub starts no workflow for
-      # what github.token does, except a dispatch), so it asks the Issues workflow itself. One
-      # a person published has raised that event already.
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -415,14 +412,9 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" out/*.apk --clobber
           else
-            gh release create "$TAG" out/*.apk --title "iDroid ${TAG#v}" --latest --generate-notes \
+            gh release create "$TAG" out/*.apk --title "Rootspace ${TAG#v}" --latest --generate-notes \
               --verify-tag
-            gh workflow run issues.yml --ref "${{ github.event.repository.default_branch }}" -f release_tag="$TAG" \
-              || echo "::warning::could not start the Issues workflow for $TAG"
           fi
-          # idroid.run's download page and release notes (site.yml), now that the APK is there.
-          gh workflow run site.yml --ref "${{ github.event.repository.default_branch }}" \
-            || echo "::warning::could not start the Site workflow for $TAG"
 
   # A build of main as the beta: the APK first, then the name that says its version, so the
   # app never offers a version whose APK is not there yet. Its notes, in English and Chinese
@@ -438,7 +430,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: iDroid-*   # the APK's, not ios's parts
+          pattern: Rootspace-*   # the APK's, not ios's parts
           path: out
           merge-multiple: true
       - name: Beta
@@ -451,8 +443,8 @@ jobs:
           TAG=beta
           [ -n "$VERSION" ]
           mkdir beta
-          mv out/*.apk beta/iDroid-beta.apk
-          (cd beta && sha256sum iDroid-beta.apk | tee iDroid-beta.apk.sha256)
+          mv out/*.apk beta/Rootspace-beta.apk
+          (cd beta && sha256sum Rootspace-beta.apk | tee Rootspace-beta.apk.sha256)
           SHORT=${GITHUB_SHA:0:7}
           LATEST=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
           LOG=""
@@ -486,9 +478,9 @@ jobs:
             gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" beta/iDroid-beta.apk beta/iDroid-beta.apk.sha256 --clobber
-            gh release edit "$TAG" --prerelease --latest=false --title "iDroid beta $VERSION" --notes-file notes.md
+            gh release upload "$TAG" beta/Rootspace-beta.apk beta/Rootspace-beta.apk.sha256 --clobber
+            gh release edit "$TAG" --prerelease --latest=false --title "Rootspace beta $VERSION" --notes-file notes.md
           else
-            gh release create "$TAG" beta/iDroid-beta.apk beta/iDroid-beta.apk.sha256 --verify-tag \
-              --prerelease --latest=false --title "iDroid beta $VERSION" --notes-file notes.md
+            gh release create "$TAG" beta/Rootspace-beta.apk beta/Rootspace-beta.apk.sha256 --verify-tag \
+              --prerelease --latest=false --title "Rootspace beta $VERSION" --notes-file notes.md
           fi

@@ -7,7 +7,7 @@
 # is); where ikernel means to differ, tests/abi/deviations.txt says so and why.
 # Needs scripts/build-guest.sh to have run (and scripts/build.sh, to run under ikernel).
 #   scripts/test-abi.sh [test...]          under ikernel (scripts/run.sh: ANDROID_SERIAL,
-#                                          IDROID_TARGET), against the kept records
+#                                          ROOTSPACE_TARGET), against the kept records
 #   scripts/test-abi.sh xnu [test...]      on this Mac's XNU, against the kept records: what
 #                                          says they still hold (another macOS may differ)
 #   scripts/test-abi.sh record [test...]   on this Mac's XNU, writing the kept records
@@ -73,14 +73,14 @@ if [ "$mode" != ikernel ]; then
   exec scripts/abi-compare.py --kernel "this Mac's XNU" tests/abi/expected $out $TESTS
 fi
 
-if [ "${IDROID_PREPARE:-}" != skip ]; then
-  IDROID_PREPARE=only scripts/run.sh || exit 1
+if [ "${ROOTSPACE_PREPARE:-}" != skip ]; then
+  ROOTSPACE_PREPARE=only scripts/run.sh || exit 1
 fi
 out=build/abi/ikernel-records
 mkdir -p $out || exit 1
-if [ "${IDROID_TARGET:-shell}" = local ]; then
+if [ "${ROOTSPACE_TARGET:-shell}" = local ]; then
   . scripts/device.sh
-  JOBS="${IDROID_ABI_JOBS:-$(nproc 2>/dev/null || echo 4)}"
+  JOBS="${ROOTSPACE_ABI_JOBS:-$(nproc 2>/dev/null || echo 4)}"
   pids=""
   running=0
   run_one() {
@@ -112,7 +112,7 @@ if [ "${IDROID_TARGET:-shell}" = local ]; then
   wait_batch
 else
   for t in $TESTS; do
-    IDROID_PREPARE=skip run_test scripts/run.sh "/usr/local/bin/abi-$t" > "$out/$t.out" 2>&1 || exit 1
+    ROOTSPACE_PREPARE=skip run_test scripts/run.sh "/usr/local/bin/abi-$t" > "$out/$t.out" 2>&1 || exit 1
     save_records || exit 1
   done
 fi

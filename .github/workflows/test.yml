@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # Runs what needs neither a device nor the firmware, on every pull request: fwprep's own
-# tests, and ikernel's host-side tests on an arm64 Linux runner (IDROID_TARGET=local,
+# tests, and ikernel's host-side tests on an arm64 Linux runner (ROOTSPACE_TARGET=local,
 # scripts/device.sh: ikernel needs nothing of Android's but the kernel).
 #
 # On pull requests, `plan` inspects the changed paths and enables only the jobs those files
@@ -42,9 +42,9 @@ name: Test
 on:
   push:
     branches: [main, 'ci/**']
-    paths-ignore: ['site/**', '**/*.md', '.github/ISSUE_TEMPLATE/**', '.github/prompts/**']
+    paths-ignore: ['**/*.md', '.github/ISSUE_TEMPLATE/**']
   pull_request:
-    paths-ignore: ['site/**', '**/*.md', '.github/ISSUE_TEMPLATE/**', '.github/prompts/**']
+    paths-ignore: ['**/*.md', '.github/ISSUE_TEMPLATE/**']
   workflow_dispatch:
 
 # A newer push to a pull request or a ci/** branch ends its older run. A run on main goes to its
@@ -135,15 +135,15 @@ jobs:
             # Host Python fixtures also exercise sources that need another job above.
             case "$f" in
               app/jni/display.c|\
-              app/src/dev/idroid/panel/BluetoothCarPlay.java|app/src/dev/idroid/panel/BluetoothPairing.java|\
-              app/src/dev/idroid/panel/BluetoothInquiry.java|app/src/dev/idroid/panel/BluetoothDiscovery.java|\
-              app/src/dev/idroid/panel/BluetoothCarPlay.java|app/src/dev/idroid/panel/BluetoothRfcomm.java|\
-              app/src/dev/idroid/panel/BluetoothHandoff.java|app/src/dev/idroid/panel/BootWait.java|\
-              app/src/dev/idroid/panel/BootStats.java|app/src/dev/idroid/panel/Kernel.java|\
-              app/src/dev/idroid/panel/CarPlay.java|app/src/dev/idroid/panel/CarPlayRoute.java|\
-              app/src/dev/idroid/panel/LocalSocketInput.java|app/src/dev/idroid/panel/LocationLink.java|\
-              app/src/dev/idroid/panel/Gpu.java|app/src/dev/idroid/panel/NetworkLink.java|app/src/dev/idroid/panel/PanelView.java|\
-              app/src/dev/idroid/panel/WifiLink.java|fw/isa_census.py|gpu/host/*|guest/dns/idroid-dns.c|kernel/*|\
+              app/src/dev/irulune/rootspace/BluetoothCarPlay.java|app/src/dev/irulune/rootspace/BluetoothPairing.java|\
+              app/src/dev/irulune/rootspace/BluetoothInquiry.java|app/src/dev/irulune/rootspace/BluetoothDiscovery.java|\
+              app/src/dev/irulune/rootspace/BluetoothCarPlay.java|app/src/dev/irulune/rootspace/BluetoothRfcomm.java|\
+              app/src/dev/irulune/rootspace/BluetoothHandoff.java|app/src/dev/irulune/rootspace/BootWait.java|\
+              app/src/dev/irulune/rootspace/BootStats.java|app/src/dev/irulune/rootspace/Kernel.java|\
+              app/src/dev/irulune/rootspace/CarPlay.java|app/src/dev/irulune/rootspace/CarPlayRoute.java|\
+              app/src/dev/irulune/rootspace/LocalSocketInput.java|app/src/dev/irulune/rootspace/LocationLink.java|\
+              app/src/dev/irulune/rootspace/Gpu.java|app/src/dev/irulune/rootspace/NetworkLink.java|app/src/dev/irulune/rootspace/PanelView.java|\
+              app/src/dev/irulune/rootspace/WifiLink.java|fw/isa_census.py|gpu/host/*|guest/dns/rootspace-dns.c|kernel/*|\
               tests/host/queuewaiterstest.cpp|tests/host/surfacewritestest.cpp)
                 host_py=true ;;
             esac
@@ -196,74 +196,74 @@ jobs:
         run: |
           mkdir -p build/host/java-classes
           javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -d build/host/java-classes \
-            app/src/dev/idroid/panel/PhoneDisplay.java tests/android/PhoneDisplayTest.java \
-            app/src/dev/idroid/panel/AudioCatchUp.java tests/android/AudioCatchUpTest.java \
-            app/src/dev/idroid/panel/AudioIdlePolicy.java app/tests/AudioIdlePolicyTest.java \
-            app/src/dev/idroid/panel/AlarmPair.java app/tests/AlarmPairTest.java \
-            app/src/dev/idroid/panel/CountdownPair.java app/tests/CountdownPairTest.java \
-            app/src/dev/idroid/panel/StopwatchPair.java app/tests/StopwatchPairTest.java \
-            app/src/dev/idroid/panel/RealPath.java \
-            app/src/dev/idroid/panel/SileoBootstrap.java app/src/dev/idroid/panel/SileoDownload.java app/src/dev/idroid/panel/Pin.java tests/host/PinTest.java \
+            app/src/dev/irulune/rootspace/PhoneDisplay.java tests/android/PhoneDisplayTest.java \
+            app/src/dev/irulune/rootspace/AudioCatchUp.java tests/android/AudioCatchUpTest.java \
+            app/src/dev/irulune/rootspace/AudioIdlePolicy.java app/tests/AudioIdlePolicyTest.java \
+            app/src/dev/irulune/rootspace/AlarmPair.java app/tests/AlarmPairTest.java \
+            app/src/dev/irulune/rootspace/CountdownPair.java app/tests/CountdownPairTest.java \
+            app/src/dev/irulune/rootspace/StopwatchPair.java app/tests/StopwatchPairTest.java \
+            app/src/dev/irulune/rootspace/RealPath.java \
+            app/src/dev/irulune/rootspace/SileoBootstrap.java app/src/dev/irulune/rootspace/SileoDownload.java app/src/dev/irulune/rootspace/Pin.java tests/host/PinTest.java \
             tests/host/SileoBootstrapTest.java tests/android/SileoDownloadTest.java \
-            app/src/dev/idroid/panel/PosterCache.java tests/android/PosterCacheTest.java \
-            app/src/dev/idroid/panel/IconCache.java tests/android/IconCacheTest.java \
-            app/src/dev/idroid/panel/MacDesktop.java tests/android/MacDesktopTest.java \
-            app/src/dev/idroid/panel/ScrollPacing.java tests/android/ScrollPacingTest.java \
-            app/src/dev/idroid/panel/PenState.java tests/android/PenStateTest.java \
-            app/src/dev/idroid/panel/MacKeyMap.java tests/android/MacKeyMapTest.java \
+            app/src/dev/irulune/rootspace/PosterCache.java tests/android/PosterCacheTest.java \
+            app/src/dev/irulune/rootspace/IconCache.java tests/android/IconCacheTest.java \
+            app/src/dev/irulune/rootspace/MacDesktop.java tests/android/MacDesktopTest.java \
+            app/src/dev/irulune/rootspace/ScrollPacing.java tests/android/ScrollPacingTest.java \
+            app/src/dev/irulune/rootspace/PenState.java tests/android/PenStateTest.java \
+            app/src/dev/irulune/rootspace/MacKeyMap.java tests/android/MacKeyMapTest.java \
             tests/host/MacKeyMapCharTest.java \
-            app/src/dev/idroid/panel/ExternalTrackpad.java tests/android/ExternalTrackpadTest.java \
-            app/src/dev/idroid/panel/AvcProtocol.java tests/android/AvcProtocolTest.java \
-            app/src/dev/idroid/panel/BluetoothDiscovery.java tests/android/BluetoothDiscoveryTest.java \
-            app/src/dev/idroid/panel/BluetoothAttributes.java tests/android/BluetoothAttributesTest.java \
-            app/src/dev/idroid/panel/BluetoothSbc.java app/src/dev/idroid/panel/BluetoothSink.java \
-            app/src/dev/idroid/panel/BluetoothRfcomm.java app/src/dev/idroid/panel/BluetoothRfcommClient.java \
+            app/src/dev/irulune/rootspace/ExternalTrackpad.java tests/android/ExternalTrackpadTest.java \
+            app/src/dev/irulune/rootspace/AvcProtocol.java tests/android/AvcProtocolTest.java \
+            app/src/dev/irulune/rootspace/BluetoothDiscovery.java tests/android/BluetoothDiscoveryTest.java \
+            app/src/dev/irulune/rootspace/BluetoothAttributes.java tests/android/BluetoothAttributesTest.java \
+            app/src/dev/irulune/rootspace/BluetoothSbc.java app/src/dev/irulune/rootspace/BluetoothSink.java \
+            app/src/dev/irulune/rootspace/BluetoothRfcomm.java app/src/dev/irulune/rootspace/BluetoothRfcommClient.java \
             tests/android/BluetoothSinkTest.java tests/android/BluetoothSbcTest.java tests/android/BluetoothRfcommTest.java \
-            app/src/dev/idroid/panel/CarPlayRoute.java app/src/dev/idroid/panel/BluetoothHandoff.java tests/android/BluetoothHandoffTest.java \
-            app/src/dev/idroid/panel/TorchLinkState.java tests/host/TorchLinkTest.java \
-            app/src/dev/idroid/panel/FirmwareChunkLog.java tests/host/FirmwareChunkLogTest.java \
-            app/src/dev/idroid/panel/FirmwareConnections.java tests/host/FirmwareConnectionsTest.java \
-            app/src/dev/idroid/panel/IpaPayload.java app/src/dev/idroid/panel/IpaSpace.java \
+            app/src/dev/irulune/rootspace/CarPlayRoute.java app/src/dev/irulune/rootspace/BluetoothHandoff.java tests/android/BluetoothHandoffTest.java \
+            app/src/dev/irulune/rootspace/TorchLinkState.java tests/host/TorchLinkTest.java \
+            app/src/dev/irulune/rootspace/FirmwareChunkLog.java tests/host/FirmwareChunkLogTest.java \
+            app/src/dev/irulune/rootspace/FirmwareConnections.java tests/host/FirmwareConnectionsTest.java \
+            app/src/dev/irulune/rootspace/IpaPayload.java app/src/dev/irulune/rootspace/IpaSpace.java \
             tests/host/IpaSpaceTest.java tests/host/IpaPayloadTest.java \
-            app/src/dev/idroid/panel/InstallJobs.java tests/host/InstallJobsTest.java \
-            app/src/dev/idroid/panel/GamepadRumble.java tests/host/GamepadRumbleTest.java \
-            app/src/dev/idroid/panel/GamepadTouch.java tests/host/GamepadTouchTest.java \
-            app/src/dev/idroid/panel/MotionAxes.java tests/host/MotionAxesTest.java \
-            app/src/dev/idroid/panel/LocationProviders.java tests/android/LocationProvidersTest.java \
-            app/src/dev/idroid/panel/BundleAssets.java tests/host/BundleAssetsTest.java \
-            app/src/dev/idroid/panel/FirmwareRange.java tests/host/FirmwareRangeTest.java \
-            app/src/dev/idroid/panel/PanelOutbox.java tests/host/PanelOutboxTest.java \
-            app/src/dev/idroid/panel/PanelOutput.java tests/host/PanelOutputTest.java \
-            app/src/dev/idroid/panel/VolumeKeys.java tests/android/VolumeKeysTest.java \
-            app/src/dev/idroid/panel/RimTouch.java tests/android/RimTouchTest.java \
-            app/src/dev/idroid/panel/TouchSlots.java tests/android/TouchSlotsTest.java \
-            app/src/dev/idroid/panel/OrientationLockSyncState.java tests/host/OrientationLockSyncTest.java \
-            app/src/dev/idroid/panel/IosFileTree.java tests/host/IosFileTreeTest.java \
-            app/src/dev/idroid/panel/SendToAndroidState.java tests/host/SendToAndroidStateTest.java \
-            app/src/dev/idroid/panel/FirmwareStaging.java tests/host/FirmwareStagingTest.java \
-            app/src/dev/idroid/panel/AppCrashes.java tests/android/AppCrashesTest.java \
-            app/src/dev/idroid/panel/GpuCacheKey.java tests/android/GpuCacheKeyTest.java \
-            app/src/dev/idroid/panel/LocalSocketInput.java tests/android/LocalSocketInputTest.java \
-            app/src/dev/idroid/panel/BootWait.java tests/android/BootWaitTest.java \
-            app/src/dev/idroid/panel/BootStats.java tests/android/BootStatsTest.java \
-            app/src/dev/idroid/panel/CameraSelection.java tests/android/CameraSelectionTest.java \
-            app/src/dev/idroid/panel/CameraLensGeometry.java tests/android/CameraLensGeometryTest.java \
-            app/src/dev/idroid/panel/CameraYuv.java tests/android/CameraYuvTest.java \
-            app/src/dev/idroid/panel/CameraMetering.java tests/android/CameraMeteringTest.java \
-            app/src/dev/idroid/panel/CameraFlash.java tests/android/CameraFlashTest.java \
-            app/src/dev/idroid/panel/ExitSummary.java tests/android/ExitSummaryTest.java \
-            app/src/dev/idroid/panel/HapticDetector.java tests/android/HapticDetectorTest.java \
-            app/src/dev/idroid/panel/RichTapWorker.java tests/android/RichTapWorkerTest.java \
-            app/src/dev/idroid/panel/NetworkReport.java tests/android/NetworkReportTest.java \
-            app/src/dev/idroid/panel/UpdateSite.java app/src/dev/idroid/panel/UpdateFeed.java \
-            app/src/dev/idroid/panel/UpdateVersion.java \
+            app/src/dev/irulune/rootspace/InstallJobs.java tests/host/InstallJobsTest.java \
+            app/src/dev/irulune/rootspace/GamepadRumble.java tests/host/GamepadRumbleTest.java \
+            app/src/dev/irulune/rootspace/GamepadTouch.java tests/host/GamepadTouchTest.java \
+            app/src/dev/irulune/rootspace/MotionAxes.java tests/host/MotionAxesTest.java \
+            app/src/dev/irulune/rootspace/LocationProviders.java tests/android/LocationProvidersTest.java \
+            app/src/dev/irulune/rootspace/BundleAssets.java tests/host/BundleAssetsTest.java \
+            app/src/dev/irulune/rootspace/FirmwareRange.java tests/host/FirmwareRangeTest.java \
+            app/src/dev/irulune/rootspace/PanelOutbox.java tests/host/PanelOutboxTest.java \
+            app/src/dev/irulune/rootspace/PanelOutput.java tests/host/PanelOutputTest.java \
+            app/src/dev/irulune/rootspace/VolumeKeys.java tests/android/VolumeKeysTest.java \
+            app/src/dev/irulune/rootspace/RimTouch.java tests/android/RimTouchTest.java \
+            app/src/dev/irulune/rootspace/TouchSlots.java tests/android/TouchSlotsTest.java \
+            app/src/dev/irulune/rootspace/OrientationLockSyncState.java tests/host/OrientationLockSyncTest.java \
+            app/src/dev/irulune/rootspace/IosFileTree.java tests/host/IosFileTreeTest.java \
+            app/src/dev/irulune/rootspace/SendToAndroidState.java tests/host/SendToAndroidStateTest.java \
+            app/src/dev/irulune/rootspace/FirmwareStaging.java tests/host/FirmwareStagingTest.java \
+            app/src/dev/irulune/rootspace/AppCrashes.java tests/android/AppCrashesTest.java \
+            app/src/dev/irulune/rootspace/GpuCacheKey.java tests/android/GpuCacheKeyTest.java \
+            app/src/dev/irulune/rootspace/LocalSocketInput.java tests/android/LocalSocketInputTest.java \
+            app/src/dev/irulune/rootspace/BootWait.java tests/android/BootWaitTest.java \
+            app/src/dev/irulune/rootspace/BootStats.java tests/android/BootStatsTest.java \
+            app/src/dev/irulune/rootspace/CameraSelection.java tests/android/CameraSelectionTest.java \
+            app/src/dev/irulune/rootspace/CameraLensGeometry.java tests/android/CameraLensGeometryTest.java \
+            app/src/dev/irulune/rootspace/CameraYuv.java tests/android/CameraYuvTest.java \
+            app/src/dev/irulune/rootspace/CameraMetering.java tests/android/CameraMeteringTest.java \
+            app/src/dev/irulune/rootspace/CameraFlash.java tests/android/CameraFlashTest.java \
+            app/src/dev/irulune/rootspace/ExitSummary.java tests/android/ExitSummaryTest.java \
+            app/src/dev/irulune/rootspace/HapticDetector.java tests/android/HapticDetectorTest.java \
+            app/src/dev/irulune/rootspace/RichTapWorker.java tests/android/RichTapWorkerTest.java \
+            app/src/dev/irulune/rootspace/NetworkReport.java tests/android/NetworkReportTest.java \
+            app/src/dev/irulune/rootspace/UpdateSite.java app/src/dev/irulune/rootspace/UpdateFeed.java \
+            app/src/dev/irulune/rootspace/UpdateVersion.java \
             tests/android/UpdateSiteTest.java tests/android/UpdateFeedTest.java tests/host/UpdateVersionTest.java \
-            app/src/dev/idroid/panel/ThermalSnapshot.java tests/android/ThermalSnapshotTest.java \
-            app/src/dev/idroid/panel/NetworkSummary.java tests/host/NetworkSummaryTest.java \
-            app/src/dev/idroid/panel/PhantomGuide.java tests/android/PhantomGuideTest.java \
-            app/src/dev/idroid/panel/BatteryPrompt.java tests/android/BatteryPromptTest.java \
-            app/src/dev/idroid/panel/LockScreen.java tests/android/LockScreenTest.java \
-            app/src/dev/idroid/panel/CellularMapping.java tests/android/CellularMappingTest.java
+            app/src/dev/irulune/rootspace/ThermalSnapshot.java tests/android/ThermalSnapshotTest.java \
+            app/src/dev/irulune/rootspace/NetworkSummary.java tests/host/NetworkSummaryTest.java \
+            app/src/dev/irulune/rootspace/PhantomGuide.java tests/android/PhantomGuideTest.java \
+            app/src/dev/irulune/rootspace/BatteryPrompt.java tests/android/BatteryPromptTest.java \
+            app/src/dev/irulune/rootspace/LockScreen.java tests/android/LockScreenTest.java \
+            app/src/dev/irulune/rootspace/CellularMapping.java tests/android/CellularMappingTest.java
           for cls in SileoBootstrapTest SileoDownloadTest PhoneDisplayTest AudioCatchUpTest PosterCacheTest IconCacheTest MacDesktopTest ScrollPacingTest MacKeyMapTest \
                      AudioIdlePolicyTest AlarmPairTest CountdownPairTest StopwatchPairTest \
                      ExternalTrackpadTest AvcProtocolTest BluetoothDiscoveryTest BluetoothAttributesTest \
@@ -277,15 +277,15 @@ jobs:
                      PenStateTest \
                      BootStatsTest GpuCacheKeyTest LocalSocketInputTest BootWaitTest CameraYuvTest CameraMeteringTest ExitSummaryTest HapticDetectorTest RichTapWorkerTest NetworkReportTest \
                      UpdateSiteTest UpdateFeedTest UpdateVersionTest NetworkSummaryTest ThermalSnapshotTest MacKeyMapCharTest PhantomGuideTest BatteryPromptTest LockScreenTest CellularMappingTest BluetoothSbcTest BluetoothRfcommTest PinTest; do
-            java -cp build/host/java-classes "dev.idroid.panel.$cls"
+            java -cp build/host/java-classes "dev.irulune.rootspace.$cls"
           done
           # Against small stand-ins for Android's classes, which are kept out of the other tests.
           mkdir -p build/host/airdrop-classes
           javac --release 8 -encoding UTF-8 -Xlint:-options -nowarn -d build/host/airdrop-classes \
             $(find tests/host/airdrop-stubs -name '*.java') \
-            app/src/dev/idroid/panel/AirDropProvider.java app/src/dev/idroid/panel/GuestAirDrop.java \
+            app/src/dev/irulune/rootspace/AirDropProvider.java app/src/dev/irulune/rootspace/GuestAirDrop.java \
             tests/host/AirDropProviderTest.java
-          java -cp build/host/airdrop-classes dev.idroid.panel.AirDropProviderTest
+          java -cp build/host/airdrop-classes dev.irulune.rootspace.AirDropProviderTest
           ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
           mkdir -p build/host/hidden-classes
           javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d build/host/hidden-classes \
@@ -293,11 +293,11 @@ jobs:
           PRIV_CP="$ANDROID_JAR:build/host/hidden-classes:build/host/java-classes"
           for rj in app/libs/runtime/*.jar; do PRIV_CP="$PRIV_CP:$rj"; done
           javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$PRIV_CP" -d build/host/java-classes \
-            app/src/dev/idroid/panel/PrivilegeBinderProvider.java \
-            app/src/dev/idroid/panel/PrivilegeRootServer.java \
-            app/src/dev/idroid/panel/HostPrivilege.java \
+            app/src/dev/irulune/rootspace/PrivilegeBinderProvider.java \
+            app/src/dev/irulune/rootspace/PrivilegeRootServer.java \
+            app/src/dev/irulune/rootspace/HostPrivilege.java \
             tests/android/HostPrivilegeTest.java
-          java -cp "$PRIV_CP" dev.idroid.panel.HostPrivilegeTest
+          java -cp "$PRIV_CP" dev.irulune.rootspace.HostPrivilegeTest
 
   build-ikernel:
     needs: plan
@@ -446,7 +446,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     env:
-      IDROID_TARGET: local
+      ROOTSPACE_TARGET: local
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -545,8 +545,8 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     env:
-      IDROID_TARGET: local
-      IDROID_LOCAL_DIR: ${{ github.workspace }}/work/local
+      ROOTSPACE_TARGET: local
+      ROOTSPACE_LOCAL_DIR: ${{ github.workspace }}/work/local
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -580,8 +580,8 @@ jobs:
         run: |
           # The IPSW (11.4 GB) and the root made of it (22 GB) are there together.
           df -h /
-          mkdir -p "$IDROID_LOCAL_DIR"
-          [ "$(df --output=avail -BG "$IDROID_LOCAL_DIR" | tail -1 | tr -dc 0-9)" -ge 40 ]
+          mkdir -p "$ROOTSPACE_LOCAL_DIR"
+          [ "$(df --output=avail -BG "$ROOTSPACE_LOCAL_DIR" | tail -1 | tr -dc 0-9)" -ge 40 ]
       - name: fwprep
         run: |
           chmod 755 build/android/ikernel build/guest/*
@@ -594,36 +594,36 @@ jobs:
           fi
           time aria2c -x 8 -s 8 -k 16M --file-allocation=none --max-tries=5 --retry-wait=3 \
             --console-log-level=warn --summary-interval=0 \
-            -d "$IDROID_LOCAL_DIR" -o fw.ipsw "$IPSW_URL"
-          ls -l "$IDROID_LOCAL_DIR/fw.ipsw"
+            -d "$ROOTSPACE_LOCAL_DIR" -o fw.ipsw "$IPSW_URL"
+          ls -l "$ROOTSPACE_LOCAL_DIR/fw.ipsw"
       - name: Install the firmware
         run: |
           # fwprep prints a line of progress per file: only its steps and its end are shown.
           set -o pipefail
-          time build/host/fwprep install -local-ipsw -firmware "$IDROID_LOCAL_DIR/firmware" \
-            -root "$IDROID_LOCAL_DIR/root" -ikernel "$PWD/build/android/ikernel" \
-            < "$IDROID_LOCAL_DIR/fw.ipsw" 2>&1 | grep -v '^progress ' | tail -60
-          rm -f "$IDROID_LOCAL_DIR/fw.ipsw"
-          df -h "$IDROID_LOCAL_DIR"
+          time build/host/fwprep install -local-ipsw -firmware "$ROOTSPACE_LOCAL_DIR/firmware" \
+            -root "$ROOTSPACE_LOCAL_DIR/root" -ikernel "$PWD/build/android/ikernel" \
+            < "$ROOTSPACE_LOCAL_DIR/fw.ipsw" 2>&1 | grep -v '^progress ' | tail -60
+          rm -f "$ROOTSPACE_LOCAL_DIR/fw.ipsw"
+          df -h "$ROOTSPACE_LOCAL_DIR"
       - name: Guest tests
         run: |
-          IDROID_PREPARE=only scripts/run.sh
-          IDROID_PREPARE=skip scripts/run.sh /usr/local/bin/hello 2>&1 | tail -20 || true
+          ROOTSPACE_PREPARE=only scripts/run.sh
+          ROOTSPACE_PREPARE=skip scripts/run.sh /usr/local/bin/hello 2>&1 | tail -20 || true
           # Host tests already ran in the `local` job.
-          time IDROID_PREPARE=skip scripts/test-guest.sh --no-host
+          time ROOTSPACE_PREPARE=skip scripts/test-guest.sh --no-host
           # The H.264 preset fix is specific to this job's iPhone cache.
-          IDROID_PREPARE=skip scripts/test-guest.sh --no-host avcpreset
+          ROOTSPACE_PREPARE=skip scripts/test-guest.sh --no-host avcpreset
       - name: Wallpaper preview and ABI tests
         run: |
           # This job pins the iPhone cache. A missing overlay must fail the test.
-          test -s "$IDROID_LOCAL_DIR/root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/idroid-cpu"
+          test -s "$ROOTSPACE_LOCAL_DIR/root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/rootspace-cpu"
           POSTER_SCRATCH="$RUNNER_TEMP/poster-scratch"
           mkdir -p "$POSTER_SCRATCH"
-          "$IDROID_LOCAL_DIR/ikernel" --root "$IDROID_LOCAL_DIR/root" --scratch "$POSTER_SCRATCH" \
+          "$ROOTSPACE_LOCAL_DIR/ikernel" --root "$ROOTSPACE_LOCAL_DIR/root" --scratch "$POSTER_SCRATCH" \
             --panel-port 0 /usr/local/bin/postersnapshot > "$RUNNER_TEMP/poster.log" 2>&1 &
           poster_pid=$!
           abi_rc=0
-          time IDROID_PREPARE=skip scripts/test-abi.sh || abi_rc=$?
+          time ROOTSPACE_PREPARE=skip scripts/test-abi.sh || abi_rc=$?
           poster_rc=0
           wait "$poster_pid" || poster_rc=$?
           cat "$RUNNER_TEMP/poster.log"
@@ -638,5 +638,5 @@ jobs:
         run: |
           # No base where the base did not build (the build-ikernel job says so).
           [ -e build/android/ikernel-base ] || { echo "no ikernel of the base: nothing to compare"; exit 0; }
-          scripts/bench-compare.py --summary "$GITHUB_STEP_SUMMARY" "$IDROID_LOCAL_DIR/root" \
+          scripts/bench-compare.py --summary "$GITHUB_STEP_SUMMARY" "$ROOTSPACE_LOCAL_DIR/root" \
             build/android/ikernel-base build/android/ikernel

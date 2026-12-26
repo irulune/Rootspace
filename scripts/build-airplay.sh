@@ -24,7 +24,7 @@ else
 fi
 cc -c guest/airplay/plugin.m -o "$obj/plugin.o"
 cc -c guest/camera/encoder.m -o "$obj/encoder.o"
-cc -DIDROID_FTVC_ENCODER -c guest/camera/encoder.m -o "$obj/ftvc.o"
+cc -DROOTSPACE_FTVC_ENCODER -c guest/camera/encoder.m -o "$obj/ftvc.o"
 cc -c guest/carplay/display.m -o "$obj/display.o"
 cc -dynamiclib -Wl,-not_for_dyld_shared_cache \
     -framework Foundation -framework CoreMedia -framework CoreVideo \

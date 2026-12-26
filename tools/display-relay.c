@@ -4,9 +4,9 @@
 // descriptors they hold, between a host that cannot connect to the app's socket and the app.
 // The host makes a socket pair and runs this as the app's user with one end inherited:
 //
-//   run-as dev.idroid.panel <this> FD
+//   run-as dev.irulune.rootspace <this> FD
 //
-// (the app's package carries it as lib/arm64-v8a/libidroidrelay.so, a file any user may run).
+// (the app's package carries it as lib/arm64-v8a/librootspacerelay.so, a file any user may run).
 // It connects to the app's socket and ends when either side does.
 #include <errno.h>
 #include <limits.h>
@@ -100,7 +100,7 @@ int main(int argc, char** argv) {
   int host = (int)parsed_fd;
   struct sockaddr_un sa = {0};
   sa.sun_family = AF_UNIX;
-  const char* name = getenv(IDROID_COMPANION_DISPLAY_ENV) ? IDROID_COMPANION_DISPLAY_NAME : IDROID_DISPLAY_LINK_NAME;
+  const char* name = getenv(ROOTSPACE_COMPANION_DISPLAY_ENV) ? ROOTSPACE_COMPANION_DISPLAY_NAME : ROOTSPACE_DISPLAY_LINK_NAME;
   const size_t n = strlen(name);
   memcpy(sa.sun_path + 1, name, n);
   const socklen_t length = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + n);
@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
     int app = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
     if (app < 0) return 1;
     if (connect(app, (struct sockaddr*)&sa, length) == 0) {
-      if (getenv(IDROID_COMPANION_DISPLAY_ENV)) {
+      if (getenv(ROOTSPACE_COMPANION_DISPLAY_ENV)) {
         struct ucred peer;
         socklen_t len = sizeof peer;
         if (getsockopt(app, SOL_SOCKET, SO_PEERCRED, &peer, &len) != 0 || len != sizeof peer || peer.uid != getuid()) {

@@ -5,7 +5,7 @@
 // calls H264H7EncoderRegister():
 // - avconferenced gets the HEVC encoder for AirPlay screen mirroring;
 // - airplayd gets the ftvc AVC encoder, for Wireless CarPlay and for the screen it mirrors
-//   itself, through /dev/idroid-carplay-encoder.
+//   itself, through /dev/irulune/rootspace-carplay-encoder.
 // Both paths reuse guest/camera/encoder.m and send frames to the Android app's MediaCodec.
 #include <CoreMedia/CoreMedia.h>
 #include <stdlib.h>
@@ -24,6 +24,6 @@ __attribute__((visibility("default"))) void H264H7EncoderRegister(void) {
     registerVideoEncoder(kCMVideoCodecType_HEVC, @"com.apple.videotoolbox.videoencoder.hevc");
     return;
   }
-  // ikernel exposes /dev/idroid-carplay-encoder to an iPhone's airplayd alone.
-  if (!strcmp(prog, "airplayd")) idroidRegisterCarPlayDisplay();
+  // ikernel exposes /dev/irulune/rootspace-carplay-encoder to an iPhone's airplayd alone.
+  if (!strcmp(prog, "airplayd")) rootspaceRegisterCarPlayDisplay();
 }

@@ -10,7 +10,7 @@
 # SurfaceFlinger refresh above 60 Hz. That takes root (`su`; adb's shell may not inject
 # input on this phone). The swipes' coordinates are for a 1220 x 2656 screen, the Settings
 # icon's place for the Home Screen as a new Data volume lays it out.
-# IDROID_TARGET (scripts/device.sh) says whose system: the log read is that one's (app: the
+# ROOTSPACE_TARGET (scripts/device.sh) says whose system: the log read is that one's (app: the
 # app's files/ikernel.log, which has the swaps when files/ikernel.args says `--log` and
 # `frames`, and the panel link is on TCP for scripts/panel.sh with `--panel-port 27042`
 # there, as after boot-wait.sh).
@@ -22,7 +22,7 @@ OUT=$GPU_OUT
 mkdir -p "$OUT"
 # The swipes go to whatever is in front: only when that is the panel (the phone's owner
 # may have opened something else meanwhile).
-if ! adb shell 'dumpsys activity activities | grep -a topResumedActivity' | grep -q 'dev.idroid.panel/'; then
+if ! adb shell 'dumpsys activity activities | grep -a topResumedActivity' | grep -q 'dev.irulune.rootspace/'; then
   echo "drag.sh: the panel is not in front; nothing sent" >&2
   exit 1
 fi
@@ -39,10 +39,10 @@ else
   SW='for i in 1 2 3 4; do swipe 1037 1328 183 1328 500; swipe 183 1328 1037 1328 500; done'
 fi
 swipe='swipe() {
-  dumpsys window | grep -aF mCurrentFocus= | grep -qF " dev.idroid.panel/" || exit 1
+  dumpsys window | grep -aF mCurrentFocus= | grep -qF " dev.irulune.rootspace/" || exit 1
   input swipe "$@" || exit 1
 }'
-L=$(adb shell "dumpsys SurfaceFlinger --list | grep -a -o 'iDroid panel#[0-9]*' | head -1")
+L=$(adb shell "dumpsys SurfaceFlinger --list | grep -a -o 'Rootspace panel#[0-9]*' | head -1")
 [ -n "$L" ] || { echo "drag.sh: no panel layer" >&2; exit 1; }
 # Accept grep's no-match status on the device, so a failed dsh still fails the run.
 n0=$(dsh "grep -a -c 'frames:' '$IOS_LOG' || [ \$? -eq 1 ]") || exit $?

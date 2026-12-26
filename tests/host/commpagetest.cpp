@@ -33,7 +33,7 @@ extern uint32_t g_fast_time_mode;
 }
 
 // What commpage.cpp needs of the rest of ikernel.
-namespace idroid {
+namespace rootspace {
 uint32_t g_log_mask = 0;
 void logf(const char*, ...) {}
 void fatal(const char* fmt, ...) {
@@ -48,9 +48,9 @@ bool probes_configured() { return false; }
 namespace vm {
 void mark(uint64_t, uint64_t, bool) {}
 }  // namespace vm
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
+using namespace rootspace;
 
 namespace {
 

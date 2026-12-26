@@ -19,7 +19,7 @@ Both default to off. A command-line kernel on its own has no Android listener.
 Look for `registered Android AVC decoder` or `registered Android HEVC decoder`
 in the kernel log. This only proves registration. Confirm a hardware component
 and frame counts with
-`adb logcat -s iDroidVideo:I` or the test app's records in
+`adb logcat -s RootspaceVideo:I` or the test app's records in
 `adb shell dumpsys media.metrics`. A short initial session can decode one
 preview picture before the main playback session starts.
 
@@ -46,7 +46,7 @@ an MP4 containing VP9 or AV1 before making any VideoToolbox call. Apps
 using a bundled decoder are unaffected.
 
 To check a boot, play a local movie with B frames in QuickTime, pause,
-resume and let it finish. Check `iDroidVideo` for the component, output
+resume and let it finish. Check `RootspaceVideo` for the component, output
 dimensions and counts after closing the player. The `direct` count is
 the number of frames written into shared surfaces. A skipped preview
 replay can make this one lower than the number decoded. Measure displayed
@@ -56,7 +56,7 @@ frames separately with the [panel tools](../../gpu/README.md).
 
 `fwprep` normally seeds a static Sonoma Horizon wallpaper. Boot the Mac
 guest with `--hevc-decoder`, select the installed Golden Gate movie in the
-guest's screen saver picker and start its preview. Check `iDroidVideo`
+guest's screen saver picker and start its preview. Check `RootspaceVideo`
 for the decoder name, output size and frame counts. For a baseline,
 repeat on a fresh boot without the flag, using the same original movie.
 

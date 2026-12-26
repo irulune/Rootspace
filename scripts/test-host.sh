@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # Builds and runs the host-side tests (tests/host) on the device, or on this machine with
-# IDROID_TARGET=local (scripts/device.sh). Only there may a build/host/ binary brought from
+# ROOTSPACE_TARGET=local (scripts/device.sh). Only there may a build/host/ binary brought from
 # another machine's build be run, where there is no NDK (it has none for arm64 Linux).
 #   scripts/test-host.sh [build]    build: only builds (for another machine to run)
 set -e
@@ -193,17 +193,17 @@ push_host_tests() {
   for t in $HOST_TESTS locktest; do
     set -- "$@" "build/host/$t"
   done
-  adb push -q "$@" /data/local/tmp/idroid/ >/dev/null
+  adb push -q "$@" /data/local/tmp/rootspace/ >/dev/null
 }
 
 export ANDROID_SERIAL="${ANDROID_SERIAL:-emulator-5554}"
 SDK="${ANDROID_HOME:-$HOME/dev/env/android-sdk}"
 NDK="${ANDROID_NDK:-$SDK/ndk/29.0.14206865}"
 CXX="$(ls -d "$NDK"/toolchains/llvm/prebuilt/*/bin 2>/dev/null | head -1)/clang++"
-TARGET="${IDROID_TARGET:-shell}"
+TARGET="${ROOTSPACE_TARGET:-shell}"
 case "$TARGET" in
   shell|app|local) ;;
-  *) echo "IDROID_TARGET=$TARGET: shell, app or local" >&2; exit 1 ;;
+  *) echo "ROOTSPACE_TARGET=$TARGET: shell, app or local" >&2; exit 1 ;;
 esac
 mkdir -p build/host
 JOBS="${JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
@@ -263,8 +263,8 @@ if [ -x "$CXX" ]; then
   link_test bluetoothtest  tests/host/bluetoothtest.cpp kernel/bluetooth.cpp
   link_test bluetoothaudiotest -Wl,-z,separate-code tests/host/bluetoothaudiotest.cpp kernel/bluetooth_audio.cpp \
     "$OBJ/fileport.o" "$OBJ/ipc.o" "$OBJ/shm.o" "$OBJ/counter.o" "$OBJ/darwin.o" "$OBJ/log.o"
-  link_test proccredtest   -Wl,--wrap=_ZN6idroid4cred7set_idsERNS0_3IdsENS0_5WhichEjjb \
-                          -Wl,--wrap=_ZN6idroid3shm4Lock4lockEv \
+  link_test proccredtest   -Wl,--wrap=_ZN6rootspace4cred7set_idsERNS0_3IdsENS0_5WhichEjjb \
+                          -Wl,--wrap=_ZN6rootspace3shm4Lock4lockEv \
                           tests/host/proccredtest.cpp "$OBJ/proc.o" "$OBJ/cred.o" "$OBJ/shm.o" "$OBJ/counter.o"
   link_test fdtest         tests/host/fdtest.cpp "$OBJ/bsd_fd.o" "$OBJ/darwin.o" "$OBJ/path.o"
   link_test socktest       -Wl,--wrap=unlink,--wrap=fopen,--wrap=sendmsg,--wrap=getifaddrs,--wrap=setsockopt tests/host/socktest.cpp "$OBJ/bsd_net.o" "$OBJ/shm.o" "$OBJ/counter.o" "$OBJ/darwin.o"
@@ -284,7 +284,7 @@ if [ -x "$CXX" ]; then
   link_test loaderheadertest tests/host/loaderheadertest.cpp
   link_test msgtest        tests/host/msgtest.cpp "$OBJ/ipc.o" "$OBJ/shm.o" "$OBJ/counter.o"
   link_test psettest       tests/host/psettest.cpp "$OBJ/ipc.o" "$OBJ/shm.o" "$OBJ/counter.o"
-  link_test memobjtest     -DIDROID_MEMOBJ_REAL_VM -Wl,--wrap=mmap,--wrap=fallocate tests/host/memobjtest.cpp "$OBJ/memobj.o" "$OBJ/vm.o" "$OBJ/shm.o" "$OBJ/counter.o"
+  link_test memobjtest     -DROOTSPACE_MEMOBJ_REAL_VM -Wl,--wrap=mmap,--wrap=fallocate tests/host/memobjtest.cpp "$OBJ/memobj.o" "$OBJ/vm.o" "$OBJ/shm.o" "$OBJ/counter.o"
   link_test memobjsparsetest tests/host/memobjsparsetest.cpp "$OBJ/shm.o" "$OBJ/counter.o"
   link_test memobjsnapshotpintest tests/host/memobjsnapshotpintest.cpp "$OBJ/shm.o" "$OBJ/counter.o"
   link_test memobjsharedsnapshottest tests/host/memobjsharedsnapshottest.cpp "$OBJ/shm.o" "$OBJ/counter.o"
@@ -452,8 +452,8 @@ fi
 if [ "$TARGET" = local ] && [ ! -x build/host/proccredtest ]; then
   "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
     -ffunction-sections -fdata-sections -Wl,--gc-sections \
-    -Wl,--wrap=_ZN6idroid4cred7set_idsERNS0_3IdsENS0_5WhichEjjb \
-    -Wl,--wrap=_ZN6idroid3shm4Lock4lockEv \
+    -Wl,--wrap=_ZN6rootspace4cred7set_idsERNS0_3IdsENS0_5WhichEjjb \
+    -Wl,--wrap=_ZN6rootspace3shm4Lock4lockEv \
     tests/host/proccredtest.cpp kernel/proc.cpp kernel/cred.cpp kernel/shm.cpp kernel/counter.cpp \
     -o build/host/proccredtest
 fi
@@ -482,7 +482,7 @@ fi
 if [ "$TARGET" = local ] && [ ! -x build/host/memobjtest ]; then
   "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
     -ffunction-sections -fdata-sections -Wl,--gc-sections \
-    -DIDROID_MEMOBJ_REAL_VM -Wl,--wrap=mmap,--wrap=fallocate tests/host/memobjtest.cpp kernel/memobj.cpp kernel/vm.cpp kernel/shm.cpp kernel/counter.cpp -o build/host/memobjtest
+    -DROOTSPACE_MEMOBJ_REAL_VM -Wl,--wrap=mmap,--wrap=fallocate tests/host/memobjtest.cpp kernel/memobj.cpp kernel/vm.cpp kernel/shm.cpp kernel/counter.cpp -o build/host/memobjtest
 fi
 if [ "$TARGET" = local ] && [ ! -x build/host/identitytest ]; then
   "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti \
@@ -832,9 +832,9 @@ if [ "$TARGET" = local ]; then
 else
   push_host_tests
   for t in $HOST_TESTS; do
-    adb shell "/data/local/tmp/idroid/$t"
+    adb shell "/data/local/tmp/rootspace/$t"
   done
-  set -- adb shell /data/local/tmp/idroid/locktest
+  set -- adb shell /data/local/tmp/rootspace/locktest
 fi
 
 # Earlier tests also print "done". Check only locktest's stdout and keep its exit status.

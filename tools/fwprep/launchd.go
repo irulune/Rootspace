@@ -515,7 +515,7 @@ var launchdCoreKeepLabels = map[string]bool{
 	"com.apple.PerfPowerServices":              true,
 	"com.apple.seld":                           true,
 	"com.apple.aonsensed":                      true,
-	"dev.idroid.installd":                      true,
+	"dev.irulune.rootspace.installd":                      true,
 }
 
 const launchdCacheSumFile = ".launchd.sha256"
@@ -566,7 +566,7 @@ func validBinaryPlist(path string) bool {
 // A pruned cache may contain only our jobs. It is not a firmware source.
 func hasNativeJobs(jobs map[string]any) bool {
 	for key, raw := range jobs {
-		if _, ok := raw.(map[string]any); ok && !strings.HasPrefix(key, "/System/Library/LaunchDaemons/dev.idroid.") {
+		if _, ok := raw.(map[string]any); ok && !strings.HasPrefix(key, "/System/Library/LaunchDaemons/dev.irulune.rootspace.") {
 			return true
 		}
 	}
@@ -700,7 +700,7 @@ func pruneLaunchdCache(root string) error {
 	if jobs, ok := doc["LaunchDaemons"].(map[string]any); origErr == nil && !watch && (!ok || !hasNativeJobs(jobs)) {
 		return fmt.Errorf("launchd.plist.orig has no usable LaunchDaemons after pruning; restore the matching firmware's original and retry")
 	}
-	// iDroid's own jobs go into the same write: a cache made again from .orig never stands
+	// Rootspace's own jobs go into the same write: a cache made again from .orig never stands
 	// without them, whatever happens after this.
 	if lds, ok := doc["LaunchDaemons"].(map[string]any); ok && !watch {
 		ownJobs(root, lds)
@@ -847,16 +847,16 @@ func pruneLaunchdDocWith(doc map[string]any, watch, appCryptex, tv bool) {
 }
 
 // GuestFiles installs the bundled daemons in /usr/libexec before launchd starts.
-const installerJobKey = "/System/Library/LaunchDaemons/dev.idroid.installd.plist"
-const dnsJobKey = "/System/Library/LaunchDaemons/dev.idroid.dns.plist"
-const locationJobKey = "/System/Library/LaunchDaemons/dev.idroid.location.plist"
-const cellularJobKey = "/System/Library/LaunchDaemons/dev.idroid.cellular.plist"
+const installerJobKey = "/System/Library/LaunchDaemons/dev.irulune.rootspace.installd.plist"
+const dnsJobKey = "/System/Library/LaunchDaemons/dev.irulune.rootspace.dns.plist"
+const locationJobKey = "/System/Library/LaunchDaemons/dev.irulune.rootspace.location.plist"
+const cellularJobKey = "/System/Library/LaunchDaemons/dev.irulune.rootspace.cellular.plist"
 const mdnsJobKey = "/System/Library/LaunchDaemons/com.apple.mDNSResponder.plist"
 
 func installerJob() map[string]any {
 	return map[string]any{
-		"Label":            "dev.idroid.installd",
-		"ProgramArguments": []any{"/usr/libexec/idroid-installd"},
+		"Label":            "dev.irulune.rootspace.installd",
+		"ProgramArguments": []any{"/usr/libexec/rootspace-installd"},
 		"UserName":         "root",
 		"RunAtLoad":        true,
 		"KeepAlive":        true,
@@ -866,8 +866,8 @@ func installerJob() map[string]any {
 
 func locationJob() map[string]any {
 	return map[string]any{
-		"Label":            "dev.idroid.location",
-		"ProgramArguments": []any{"/usr/libexec/idroid-location"},
+		"Label":            "dev.irulune.rootspace.location",
+		"ProgramArguments": []any{"/usr/libexec/rootspace-location"},
 		"UserName":         "root",
 		"RunAtLoad":        true,
 		"KeepAlive":        map[string]any{"SuccessfulExit": false},
@@ -877,8 +877,8 @@ func locationJob() map[string]any {
 
 func cellularJob() map[string]any {
 	return map[string]any{
-		"Label":            "dev.idroid.cellular",
-		"ProgramArguments": []any{"/usr/libexec/idroid-cellular"},
+		"Label":            "dev.irulune.rootspace.cellular",
+		"ProgramArguments": []any{"/usr/libexec/rootspace-cellular"},
 		"UserName":         "root",
 		"RunAtLoad":        true,
 		"KeepAlive":        map[string]any{"SuccessfulExit": false},
@@ -890,10 +890,10 @@ func cellularJob() map[string]any {
 const ownJobsStampVersion = "own-v3"
 
 func ownJobsStamp(root string, st os.FileInfo) string {
-	_, instErr := os.Stat(filepath.Join(root, "usr/libexec/idroid-installd"))
-	_, dnsErr := os.Stat(filepath.Join(root, "usr/libexec/idroid-dns"))
-	_, locErr := os.Stat(filepath.Join(root, "usr/libexec/idroid-location"))
-	_, cellErr := os.Stat(filepath.Join(root, "usr/libexec/idroid-cellular"))
+	_, instErr := os.Stat(filepath.Join(root, "usr/libexec/rootspace-installd"))
+	_, dnsErr := os.Stat(filepath.Join(root, "usr/libexec/rootspace-dns"))
+	_, locErr := os.Stat(filepath.Join(root, "usr/libexec/rootspace-location"))
+	_, cellErr := os.Stat(filepath.Join(root, "usr/libexec/rootspace-cellular"))
 	var ino uint64
 	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
 		ino = sys.Ino
@@ -902,12 +902,12 @@ func ownJobsStamp(root string, st os.FileInfo) string {
 		ownJobsStampVersion, instErr == nil, dnsErr == nil, locErr == nil, cellErr == nil, st.Size(), st.ModTime().UnixNano(), ino)
 }
 
-// ensureOwnJobs puts iDroid's daemons into /System/Library/xpc/launchd.plist where they are
+// ensureOwnJobs puts Rootspace's daemons into /System/Library/xpc/launchd.plist where they are
 // missing or differ (`fwprep data`, and `fwprep job`, which the app runs before each boot).
 // pruneLaunchdCache puts them in too when it makes the cache again from the firmware's.
 func ensureOwnJobs(root string) error {
 	if isWatch(root) {
-		return nil // watchOS has no iDroid daemons
+		return nil // watchOS has no Rootspace daemons
 	}
 	xpcDir := filepath.Join(root, "System/Library/xpc")
 	cachePath := filepath.Join(xpcDir, "launchd.plist")
@@ -951,12 +951,12 @@ func ensureOwnJobs(root string) error {
 	return nil
 }
 
-// ownJobs puts iDroid's jobs into a cache's LaunchDaemons: the installer on iOS (and on
+// ownJobs puts Rootspace's jobs into a cache's LaunchDaemons: the installer on iOS (and on
 // tvOS when GuestFiles has staged its retargeted binary), and the DNS/location/cellular
 // daemons where their binaries are. Says whether anything changed.
 func ownJobs(root string, lds map[string]any) bool {
 	changed := false
-	_, instErr := os.Stat(filepath.Join(root, "usr/libexec/idroid-installd"))
+	_, instErr := os.Stat(filepath.Join(root, "usr/libexec/rootspace-installd"))
 	if instErr == nil || !isTV(root) {
 		want := installerJob()
 		if !reflect.DeepEqual(lds[installerJobKey], want) {
@@ -970,14 +970,14 @@ func ownJobs(root string, lds map[string]any) bool {
 	mdns, _ := lds[mdnsJobKey].(map[string]any)
 	services, _ := mdns["MachServices"].(map[string]any)
 	const service = "com.apple.dnssd.service"
-	_, err := os.Stat(filepath.Join(root, "usr/libexec/idroid-dns"))
+	_, err := os.Stat(filepath.Join(root, "usr/libexec/rootspace-dns"))
 	if err == nil && services != nil {
 		// Started with the system, not by its first DNS-SD request: libc's lookups reach
-		// mDNSResponder through its own socket, and resolve only once idroid-dns has published
-		// en0's service with its server (guest/dns/idroid-dns.c).
+		// mDNSResponder through its own socket, and resolve only once rootspace-dns has published
+		// en0's service with its server (guest/dns/rootspace-dns.c).
 		job := map[string]any{
-			"Label":            "dev.idroid.dns",
-			"ProgramArguments": []any{"/usr/libexec/idroid-dns"},
+			"Label":            "dev.irulune.rootspace.dns",
+			"ProgramArguments": []any{"/usr/libexec/rootspace-dns"},
 			"UserName":         "mobile",
 			"MachServices":     map[string]any{service: true},
 			"RunAtLoad":        true,
@@ -994,7 +994,7 @@ func ownJobs(root string, lds map[string]any) bool {
 	// The location daemon (guest/location), where the app has put it there: it runs from the
 	// start and is started again unless it ended by itself (an iOS without the interface it
 	// uses).
-	_, err = os.Stat(filepath.Join(root, "usr/libexec/idroid-location"))
+	_, err = os.Stat(filepath.Join(root, "usr/libexec/rootspace-location"))
 	if err == nil {
 		job := locationJob()
 		changed = changed || !reflect.DeepEqual(lds[locationJobKey], job)
@@ -1004,7 +1004,7 @@ func ownJobs(root string, lds map[string]any) bool {
 		changed = true
 	}
 	// The daemon that shows the phone's SIM cards (guest/cellular), while its setting is on.
-	_, err = os.Stat(filepath.Join(root, "usr/libexec/idroid-cellular"))
+	_, err = os.Stat(filepath.Join(root, "usr/libexec/rootspace-cellular"))
 	if err == nil {
 		job := cellularJob()
 		changed = changed || !reflect.DeepEqual(lds[cellularJobKey], job)
@@ -1024,7 +1024,7 @@ func phoneRoot(root string) bool {
 	default:
 		return false
 	}
-	b, err := os.ReadFile(filepath.Join(root, "System/Library/Caches/idroid", identityFile))
+	b, err := os.ReadFile(filepath.Join(root, "System/Library/Caches/rootspace", identityFile))
 	if err != nil {
 		return os.IsNotExist(err)
 	}
@@ -1055,7 +1055,7 @@ func jobCmd(args []string) (result error) {
 		usage()
 	}
 	// The TV has no phone helpers, IPA migration or phone-specific cache updates,
-	// but registers idroid-installd when GuestFiles has staged it.
+	// but registers rootspace-installd when GuestFiles has staged it.
 	if isTV(*root) {
 		clearSetAside(*root)
 		if err := disableDaemons(filepath.Join(*root, "private/var/db/com.apple.xpc.launchd"), false); err != nil {
@@ -1129,7 +1129,7 @@ func jobCmd(args []string) (result error) {
 	}
 	// A root prepared by an older fwprep gets this one's daemon lists without a firmware
 	// install. The disabled overrides first, then the cache, which is made again from .orig
-	// with iDroid's jobs in it and stamped only once written (pruneLaunchdCache does nothing
+	// with Rootspace's jobs in it and stamped only once written (pruneLaunchdCache does nothing
 	// where the stamp is this version): a step that fails leaves the next run to finish it.
 	// A broken staged bundle must not strand the independent launchd migration.
 	// Packages' daemons go first where this boot is to have none (the setting off, a safe

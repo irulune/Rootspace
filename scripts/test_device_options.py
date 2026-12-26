@@ -9,10 +9,10 @@ class DeviceOptionsTest(unittest.TestCase):
     def resolve(self, *args):
         result = subprocess.run(
             ["sh", "-ec", """
-                IDROID_TARGET=shell
+                ROOTSPACE_TARGET=shell
                 . ./device.sh
                 resolve_island_fill "$@"
-                printf '%s,%s,%s' "$IDROID_ISLAND_FILL" "$IDROID_ISLAND_SCRATCH" "$IDROID_ISLAND_SILEO"
+                printf '%s,%s,%s' "$ROOTSPACE_ISLAND_FILL" "$ROOTSPACE_ISLAND_SCRATCH" "$ROOTSPACE_ISLAND_SILEO"
             """, "sh", *args],
             cwd=Path(__file__).resolve().parent, capture_output=True, text=True, check=True,
         )

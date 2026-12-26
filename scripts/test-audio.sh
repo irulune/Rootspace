@@ -10,8 +10,8 @@
 # Needs scripts/build.sh, scripts/build-audio.sh and scripts/build-guest.sh to have run.
 set -e
 cd "$(dirname "$0")/.."
-IDROID_TARGET=shell
-export IDROID_TARGET
+ROOTSPACE_TARGET=shell
+export ROOTSPACE_TARGET
 . scripts/device.sh
 CACHE=$D/root/System/Library/xpc/launchd.plist
 dkill
@@ -26,14 +26,14 @@ adb pull -q $CACHE "$T/was.plist" >/dev/null
 python3 - "$T" <<'EOF'
 import plistlib, shutil, sys
 t = sys.argv[1]
-key = "/System/Library/LaunchDaemons/dev.idroid.tone.plist"
+key = "/System/Library/LaunchDaemons/dev.irulune.rootspace.tone.plist"
 cache = plistlib.load(open(t + "/was.plist", "rb"))
 if cache["LaunchDaemons"].pop(key, None) is None:
     shutil.copy(t + "/was.plist", t + "/without.plist")  # as the firmware has it, byte for byte
 else:  # left by a run that did not finish
     plistlib.dump(cache, open(t + "/without.plist", "wb"), fmt=plistlib.FMT_BINARY)
 cache["LaunchDaemons"][key] = {
-    "Label": "dev.idroid.tone", "UserName": "mobile", "RunAtLoad": True, "POSIXSpawnType": "Interactive",
+    "Label": "dev.irulune.rootspace.tone", "UserName": "mobile", "RunAtLoad": True, "POSIXSpawnType": "Interactive",
     "ProgramArguments": ["/usr/local/bin/tone", "16", "4", "440"],  # 16 s after it starts: 4 s of 440 Hz
     "StandardOutPath": "/private/var/tmp/tone.log", "StandardErrorPath": "/private/var/tmp/tone.log"}
 plistlib.dump(cache, open(t + "/with.plist", "wb"), fmt=plistlib.FMT_BINARY)

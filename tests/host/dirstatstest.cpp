@@ -29,7 +29,7 @@
 #include "../../kernel/trap.h"
 #include "../../kernel/vm.h"
 
-namespace idroid {
+namespace rootspace {
 uint32_t g_log_mask = 0;
 char g_exe_path[1024];
 void logf(const char* fmt, ...) {
@@ -47,9 +47,9 @@ void logf(const char* fmt, ...) {
   fputc('\n', stderr);
   abort();
 }
-}  // namespace idroid
+}  // namespace rootspace
 
-namespace idroid::trap {
+namespace rootspace::trap {
 bool copy_in(void* dst, uint64_t src, size_t n) {
   memcpy(dst, reinterpret_cast<const void*>(src), n);
   return true;
@@ -58,10 +58,10 @@ bool copy_out(uint64_t dst, const void* src, size_t n) {
   memcpy(reinterpret_cast<void*>(dst), src, n);
   return true;
 }
-}  // namespace idroid::trap
+}  // namespace rootspace::trap
 
-using namespace idroid;
-using namespace idroid::trap;
+using namespace rootspace;
+using namespace rootspace::trap;
 
 static int failures;
 

@@ -12,7 +12,7 @@ clear, a load and a second clear at 16 x 16 and 14 x 10. An odd 15 x 9
 ShaderWrite alone is retained on the descriptor without a storage
 view. The runtime also accepts a converted render target.
 
-iDroid: tiann/iDroid#838
+Rootspace: tiann/iDroid#838
 Upstream-Status: Inappropriate [camera usage and guard-byte checks]
 Signed-off-by: Xingjian <xingjian.zhang@qq.com>
 Signed-off-by: weishu <twsxtd@gmail.com>

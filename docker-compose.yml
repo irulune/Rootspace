@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 services:
-  idroid:
+  rootspace:
     build:
       context: .
       dockerfile: Dockerfile
@@ -9,22 +9,22 @@ services:
     security_opt:
       - seccomp=unconfined
     ports:
-      # Bound to host loopback by default. Set IDROID_BIND_HOST=0.0.0.0 to expose on the network.
-      - "${IDROID_BIND_HOST:-127.0.0.1}:8080:8080"     # Interactive web viewer
-      - "${IDROID_BIND_HOST:-127.0.0.1}:27042:27042"   # Raw panel link (tools/panel.py)
-      - "${IDROID_BIND_HOST:-127.0.0.1}:27043:27043"   # Raw audio link (requires mounted iDroidAudio.driver)
+      # Bound to host loopback by default. Set ROOTSPACE_BIND_HOST=0.0.0.0 to expose on the network.
+      - "${ROOTSPACE_BIND_HOST:-127.0.0.1}:8080:8080"     # Interactive web viewer
+      - "${ROOTSPACE_BIND_HOST:-127.0.0.1}:27042:27042"   # Raw panel link (tools/panel.py)
+      - "${ROOTSPACE_BIND_HOST:-127.0.0.1}:27043:27043"   # Raw audio link (requires mounted RootspaceAudio.driver)
     environment:
-      IDROID_DEVICE: "${IDROID_DEVICE:-iPhone14,7}"
-      IDROID_PANEL_BIND: "0.0.0.0"
-      IDROID_WEB_PORT: "8080"
-      IDROID_KEEP_FIRMWARE: "${IDROID_KEEP_FIRMWARE:-0}"
-      IDROID_ARGS: "${IDROID_ARGS:-}"
+      ROOTSPACE_DEVICE: "${ROOTSPACE_DEVICE:-iPhone14,7}"
+      ROOTSPACE_PANEL_BIND: "0.0.0.0"
+      ROOTSPACE_WEB_PORT: "8080"
+      ROOTSPACE_KEEP_FIRMWARE: "${ROOTSPACE_KEEP_FIRMWARE:-0}"
+      ROOTSPACE_ARGS: "${ROOTSPACE_ARGS:-}"
     volumes:
-      - idroid-data:/data
+      - rootspace-data:/data
       # Optional macOS/Xcode-built guest components (see Dockerfile for details):
-      # - ./build/guest-dns/idroid-dns:/opt/idroid/guest/idroid-dns:ro
-      # - ./build/guest-audio/iDroidAudio.driver:/opt/idroid/guest/iDroidAudio.driver:ro
-      # - ./build/guest-installer/idroid-installd:/opt/idroid/guest/idroid-installd:ro
+      # - ./build/guest-dns/rootspace-dns:/opt/rootspace/guest/rootspace-dns:ro
+      # - ./build/guest-audio/RootspaceAudio.driver:/opt/rootspace/guest/RootspaceAudio.driver:ro
+      # - ./build/guest-installer/rootspace-installd:/opt/rootspace/guest/rootspace-installd:ro
 
 volumes:
-  idroid-data:
+  rootspace-data:

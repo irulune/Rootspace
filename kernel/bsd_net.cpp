@@ -57,9 +57,9 @@
 #include "trap.h"
 #include "vm.h"
 
-namespace idroid { extern char g_exe_path[1024]; }
+namespace rootspace { extern char g_exe_path[1024]; }
 
-namespace idroid::trap {
+namespace rootspace::trap {
 bool net_route_fd(int fd);
 bool net_lo_reconnect(int fd);
 bool net_ctl_fd(int fd);
@@ -102,8 +102,8 @@ NetworkRoute network_route() {
 }
 
 namespace {
-using namespace idroid::gen;
-namespace d = idroid::darwin;
+using namespace rootspace::gen;
+namespace d = rootspace::darwin;
 
 Sys host(long r) { return r < 0 ? Sys::fail(d::err(errno)) : Sys::ok(static_cast<uint64_t>(r)); }
 
@@ -6029,4 +6029,4 @@ bool net_call(int n, const uint64_t* a, Sys* out) {
     default: return false;
   }
 }
-}  // namespace idroid::trap
+}  // namespace rootspace::trap

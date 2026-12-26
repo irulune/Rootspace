@@ -33,9 +33,9 @@
 #include "trap.h"
 #include "vm.h"
 
-namespace idroid { extern char g_exe_path[1024]; }
+namespace rootspace { extern char g_exe_path[1024]; }
 
-namespace idroid::iosurface {
+namespace rootspace::iosurface {
 namespace {
 
 constexpr int32_t kIOReturnBadArgument = static_cast<int32_t>(0xe00002c2);
@@ -1851,4 +1851,4 @@ void cpu_writes(uint32_t id) {
   word(l, kStSeed)->fetch_add(1);
 }
 
-}  // namespace idroid::iosurface
+}  // namespace rootspace::iosurface

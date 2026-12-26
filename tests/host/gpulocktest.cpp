@@ -32,7 +32,7 @@
 #include "../../kernel/shm.h"
 #include "../../kernel/vm.h"
 
-namespace idroid {
+namespace rootspace {
 bool thread_ending() { return false; }
 char g_exe_path[1024] = "gpulocktest";
 uint32_t g_log_mask = 0;
@@ -98,9 +98,9 @@ void reset_after_fork() {}
 QuiesceGuard::QuiesceGuard() {}
 QuiesceGuard::~QuiesceGuard() {}
 }  // namespace shm
-}  // namespace idroid
+}  // namespace rootspace
 
-using namespace idroid;
+using namespace rootspace;
 
 namespace {
 

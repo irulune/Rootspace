@@ -8,7 +8,7 @@ Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
 When the host does not negotiate POOL_ADDRESSES / IMPORT_ADDRESSES (as in
-iDroid's gpu-host), buffers allocated from guest region slabs or device
+Rootspace's gpu-host), buffers allocated from guest region slabs or device
 allocations carry a guest-picked virtual address in [RGFX_CONTEXT_VA_BASE,
 RGFX_CONTEXT_VA_END) while the Vulkan runtime places the underlying VkBuffer
 at its own VkDeviceAddress. Directly-bound buffers still work because the

@@ -103,8 +103,8 @@ func TestTVGraphics(t *testing.T) {
 
 func TestTVBinary(t *testing.T) {
 	dir := t.TempDir()
-	from := filepath.Join(dir, "iDroidAudio.ios")
-	to := filepath.Join(dir, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver/iDroidAudio")
+	from := filepath.Join(dir, "RootspaceAudio.ios")
+	to := filepath.Join(dir, "Library/Audio/Plug-Ins/HAL/RootspaceAudio.driver/RootspaceAudio")
 	// Standalone Mach-O with 0 special slots (no Info.plist hash in CodeDirectory).
 	makeBin := func(platform uint32) []byte {
 		const page = 4096
