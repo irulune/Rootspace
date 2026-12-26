@@ -30,6 +30,27 @@ emulation:
 - The rootfs runs under rootless PRoot: no DRM device, so pacman's sandbox is off and rendering is
   software or Zink.
 
+## Current work: Linux boot time and performance (PR #1, branch `rebrand-rootspace`)
+
+For the next agent or session. Update this section as you go; remove it before merging.
+
+Goal: boot in about 30 s and a smoother desktop. Test device: Infinix X1103, MT8781 (Mali-G57),
+6 GB, Android 16, no computer/adb. The user sends the ZIP from Settings (logs).
+
+Done: logs in Settings, `bwrap` stand-in for glycin (fixed the Xfce crash), `TMPDIR=/tmp`,
+Firefox content sandbox off (tabs not yet confirmed), some autostarts hidden, `TIMING:` lines,
+Native resolution.
+
+Measured 2026-12-27 at 2560x1600: user reports 3:13 boot. `xfdesktop` runs 9 s after the session
+script starts, so process startup inside the script is not most of it. The display bridge exited
+at once (`unsupported Xvfb XWD 0x0 bpp=0`), so what reached the screen is unclear.
+
+Next:
+1. Confirm the bridge race fix on device; get a stopwatch time at 1280x720 and the ZIP.
+2. Time app + PRoot startup before the script, and first painted frame.
+3. `linux/display` sends the whole frame each update: send only changed areas.
+4. Optional, off by default: PanVK (kbase) + Zink for Mali-G57; pin a version, check source and license.
+
 ## Non-negotiable rules
 
 - **Nothing of Apple's & license compatibility ([CONTRIBUTING.md](CONTRIBUTING.md)).**
