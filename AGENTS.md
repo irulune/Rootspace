@@ -51,7 +51,9 @@ with `xrandr` on an Xvfb 26.1.0 build; not yet confirmed on device.
 
 Next:
 1. Confirm the monitor size fix on device; get a stopwatch time at 1280x720 and the ZIP.
-2. Time app + PRoot startup before the script, and first painted frame.
+2. `TIMING:` lines now give ms from boot to the script start and to the first picture (first
+   non-black pixel at the screen's middle). Read them in the next ZIP. The 2026-12-27 01:06 ZIP had
+   `xfdesktop running after 18s` of script time.
 3. `linux/display` sends the whole frame each update: send only changed areas.
 4. Optional, off by default: PanVK (kbase) + Zink for Mali-G57; pin a version, check source and license.
 

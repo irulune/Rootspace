@@ -477,6 +477,15 @@ static void *input_thread(void *arg) {
     return NULL;
 }
 
+/* Logs how long after the app's boot (ROOTSPACE_T0, epoch ms) the first picture appeared. */
+static void log_first_paint(void) {
+    const char *t0 = getenv("ROOTSPACE_T0");
+    struct timespec now;
+    if (!t0 || clock_gettime(CLOCK_REALTIME, &now) != 0) return;
+    long long ms = (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000 - strtoll(t0, NULL, 10);
+    fprintf(stderr, "TIMING: first picture %lld ms after boot\n", ms);
+}
+
 /* Big-endian u32 read for XWD header fields */
 static inline uint32_t read_be32(const uint8_t *p) {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
@@ -583,6 +592,7 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
 
     const uint8_t *src_base = xmap + pixel_off;
     bool first_frame = true;
+    bool painted = false; /* the root window is black until the desktop draws over it */
     uint64_t last_active_ns = monotonic_ns();
     const uint64_t active_interval_us = 16666ull; /* 60 Hz */
     const uint64_t idle_interval_us = 50000ull;   /* 20 Hz */
@@ -610,6 +620,11 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
             seq_end((_Atomic uint32_t *)&hdr->seq, odd);
             first_frame = false;
             last_active_ns = t0_ns;
+            const uint32_t *mid = (const uint32_t *)(prev_raw + (size_t)(copy_h / 2) * row_stride);
+            if (!painted && (mid[copy_w / 2] & 0x00FFFFFFu) != 0) {
+                painted = true;
+                log_first_paint();
+            }
         }
         if (atomic_exchange_explicit(&g_input_dirty, false, memory_order_acq_rel)) {
             last_active_ns = t0_ns;
