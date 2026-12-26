@@ -140,11 +140,11 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
     struct IlfbHeader *hdr = (struct IlfbHeader *)m;
     uint32_t *px = (uint32_t *)(m + ILFB_HEADER_SIZE);
 
-    const uint32_t bg = 0xFF1E140Bu;      /* deep slate */
-    const uint32_t bar = 0xFF422717u;     /* Arch blue-slate header */
-    const uint32_t accent = 0xFFD99317u;  /* Arch cyan-blue (RGBA LE: R=17 G=93 B=D9) */
-    const uint32_t fg = 0xFFF0E8E2u;
-    const uint32_t dim = 0xFFB8A394u;
+    const uint32_t bg = 0xFF17110Bu;      /* bg #0B1117 */
+    const uint32_t bar = 0xFF261D14u;     /* card #141D26 */
+    const uint32_t accent = 0xFFF0B44Cu;  /* accent #4CB4F0 (RGBA LE) */
+    const uint32_t fg = 0xFFF4EEE8u;
+    const uint32_t dim = 0xFFB5A493u;
 
     const int scale = (w >= 1400) ? 3 : 2;
     const int line_h = 9 * scale;
@@ -259,6 +259,11 @@ struct X11Api {
     int (*XTestFakeRelativeMotionEvent)(Display *, int, int, unsigned long);
     int (*XTestFakeButtonEvent)(Display *, unsigned int, int, unsigned long);
     int (*XTestFakeKeyEvent)(Display *, unsigned int, int, unsigned long);
+    int (*XSync)(Display *, int);
+    int (*XDisplayKeycodes)(Display *, int *, int *);
+    KeySym *(*XGetKeyboardMapping)(Display *, KeyCode, int, int *);
+    int (*XChangeKeyboardMapping)(Display *, int, int, KeySym *, int);
+    int (*XFree)(void *);
 };
 
 static bool load_x11(struct X11Api *api, const char *display_name) {
@@ -276,6 +281,12 @@ static bool load_x11(struct X11Api *api, const char *display_name) {
     api->XTestFakeButtonEvent = dlsym(api->libxtst, "XTestFakeButtonEvent");
     api->XTestFakeKeyEvent = dlsym(api->libxtst, "XTestFakeKeyEvent");
 
+    api->XSync = dlsym(api->libx11, "XSync");
+    api->XDisplayKeycodes = dlsym(api->libx11, "XDisplayKeycodes");
+    api->XGetKeyboardMapping = dlsym(api->libx11, "XGetKeyboardMapping");
+    api->XChangeKeyboardMapping = dlsym(api->libx11, "XChangeKeyboardMapping");
+    api->XFree = dlsym(api->libx11, "XFree");
+
     if (!api->XOpenDisplay || !api->XFlush || !api->XKeysymToKeycode ||
         !api->XTestFakeMotionEvent || !api->XTestFakeButtonEvent || !api->XTestFakeKeyEvent) {
         return false;
@@ -287,6 +298,43 @@ static bool load_x11(struct X11Api *api, const char *display_name) {
         usleep(20000);
     }
     return false;
+}
+
+#define PAGE_UNICODE 0xFF10u
+#define SPARE_KEYS 8
+
+/*
+ * A keycode that types code point cp: an unused one is bound to it. Several are kept, so a
+ * client that reads the new mapping late does not find the next character there.
+ */
+static KeyCode unicode_keycode(struct X11Api *x11, uint32_t cp) {
+    static KeyCode codes[SPARE_KEYS];
+    static uint32_t bound[SPARE_KEYS];
+    static int count = -1, next = 0;
+    if (!x11->XSync || !x11->XDisplayKeycodes || !x11->XGetKeyboardMapping ||
+        !x11->XChangeKeyboardMapping || !x11->XFree) return 0;
+    if (count < 0) {
+        int lo = 0, hi = 0, per = 0;
+        x11->XDisplayKeycodes(x11->dpy, &lo, &hi);
+        KeySym *map = x11->XGetKeyboardMapping(x11->dpy, (KeyCode)lo, hi - lo + 1, &per);
+        if (!map) return 0;
+        count = 0;
+        for (int k = hi; k >= lo && count < SPARE_KEYS; --k) {
+            int used = 0;
+            for (int i = 0; i < per; ++i) used |= map[(k - lo) * per + i] != 0;
+            if (!used) codes[count++] = (KeyCode)k;
+        }
+        x11->XFree(map);
+    }
+    if (count == 0) return 0;
+    for (int i = 0; i < count; ++i) if (bound[i] == cp) return codes[i];
+    int slot = next++ % count;
+    KeySym syms[2] = {0x01000000u | cp, 0x01000000u | cp};
+    x11->XChangeKeyboardMapping(x11->dpy, codes[slot], 2, syms, 1);
+    x11->XSync(x11->dpy, 0);
+    usleep(10000);
+    bound[slot] = cp;
+    return codes[slot];
 }
 
 /* USB HID usage (page 0x07) to X11 KeySym mapping */
@@ -461,13 +509,16 @@ static void *input_thread(void *arg) {
                 }
                 x11.XFlush(x11.dpy);
             } else if (ev.type == ILIN_KEY) {
-                KeySym ks = hid_to_keysym(ev.a, ev.b);
-                if (ks != 0) {
-                    KeyCode kc = x11.XKeysymToKeycode(x11.dpy, ks);
-                    if (kc != 0) {
-                        x11.XTestFakeKeyEvent(x11.dpy, kc, ev.c ? 1 : 0, 0);
-                        x11.XFlush(x11.dpy);
-                    }
+                KeyCode kc = 0;
+                if (ev.a == PAGE_UNICODE) {
+                    kc = unicode_keycode(&x11, ev.b);
+                } else {
+                    KeySym ks = hid_to_keysym(ev.a, ev.b);
+                    if (ks != 0) kc = x11.XKeysymToKeycode(x11.dpy, ks);
+                }
+                if (kc != 0) {
+                    x11.XTestFakeKeyEvent(x11.dpy, kc, ev.c ? 1 : 0, 0);
+                    x11.XFlush(x11.dpy);
                 }
             }
             atomic_store_explicit(&g_input_dirty, true, memory_order_release);

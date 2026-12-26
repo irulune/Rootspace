@@ -4,39 +4,30 @@ package dev.irulune.rootspace;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.view.inputmethod.InputMethodManager;
+import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * Compact collapsible overlay toolbar for Arch Linux ARM desktops:
- * provides quick Esc, Tab, Ctrl, Alt, Super, arrows, soft keyboard toggle, and Settings.
+ * Overlay for Arch Linux ARM desktops: one button opens a key row and the Android keyboard.
+ * Ctrl, Alt and Super stay on until the next key.
  */
 final class LinuxControls extends FrameLayout {
-    private static final int HID_ENTER = 0x28;
-    private static final int HID_ESC = 0x29;
-    private static final int HID_TAB = 0x2B;
-    private static final int HID_RIGHT = 0x4F;
-    private static final int HID_LEFT = 0x50;
-    private static final int HID_DOWN = 0x51;
-    private static final int HID_UP = 0x52;
-    private static final int HID_LCTRL = 0xE0;
-    private static final int HID_LALT = 0xE2;
-    private static final int HID_LSUPER = 0xE3;
+    private static final int[] MODIFIERS = {0xE0, 0xE2, 0xE3};
 
     private final PanelLinkProvider linkProvider;
-    private final LinearLayout bar;
-    private boolean expanded;
-    private boolean ctrlHeld, altHeld, superHeld;
-    private TextView ctrlBtn, altBtn, superBtn;
+    private final LinearLayout dock;
+    private final TextView[] modifierKeys = new TextView[3];
+    private final boolean[] held = new boolean[3];
+    private final LinuxKeyboard keyboard;
+    private final TextView toggle;
 
     interface PanelLinkProvider {
         PanelLink get();
@@ -45,125 +36,129 @@ final class LinuxControls extends FrameLayout {
     LinuxControls(Context c, PanelView panel, PanelLinkProvider linkProvider) {
         super(c);
         this.linkProvider = linkProvider;
-
         addView(panel, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        keyboard = new LinuxKeyboard(c, this::tap);
+        addView(keyboard, new LayoutParams(1, 1));
 
-        bar = new LinearLayout(c);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable barBg = new GradientDrawable();
-        barBg.setColor(0xD81E293B);
-        barBg.setCornerRadius(dp(12));
-        bar.setBackground(barBg);
-        bar.setPadding(dp(8), dp(4), dp(8), dp(4));
-        bar.setVisibility(View.GONE);
-
-        addKey(c, "Esc", v -> tap(HID_ESC));
-        addKey(c, "Tab", v -> tap(HID_TAB));
-        ctrlBtn = addKey(c, "Ctrl", v -> toggleCtrl());
-        altBtn = addKey(c, "Alt", v -> toggleAlt());
-        superBtn = addKey(c, "⌘", v -> toggleSuper());
-        addKey(c, "←", v -> tap(HID_LEFT));
-        addKey(c, "↓", v -> tap(HID_DOWN));
-        addKey(c, "↑", v -> tap(HID_UP));
-        addKey(c, "→", v -> tap(HID_RIGHT));
-        addKey(c, "↵", v -> tap(HID_ENTER));
-        addKey(c, "⌨", v -> showKeyboard(panel));
-        addKey(c, "⚙", v -> c.startActivity(new Intent(c, SettingsActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+        LinearLayout keys = new LinearLayout(c);
+        addKey(keys, "Esc", "Escape", 0x29);
+        addKey(keys, "Tab", "Tab", 0x2B);
+        String[] names = {"Ctrl", "Alt", "Super"};
+        for (int i = 0; i < 3; i++) {
+            final int index = i;
+            modifierKeys[i] = key(keys, names[i], names[i]);
+            modifierKeys[i].setOnClickListener(v -> setModifier(index, !held[index]));
+        }
+        addKey(keys, "\u2190", "Left", 0x50);
+        addKey(keys, "\u2193", "Down", 0x51);
+        addKey(keys, "\u2191", "Up", 0x52);
+        addKey(keys, "\u2192", "Right", 0x4F);
+        addKey(keys, "Home", "Home", 0x4A);
+        addKey(keys, "End", "End", 0x4D);
+        addKey(keys, "PgUp", "Page up", 0x4B);
+        addKey(keys, "PgDn", "Page down", 0x4E);
+        addKey(keys, "Del", "Delete", 0x4C);
+        key(keys, "Settings", "Settings").setOnClickListener(v -> c.startActivity(
+                new Intent(c, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
 
         HorizontalScrollView scroll = new HorizontalScrollView(c);
         scroll.setHorizontalScrollBarEnabled(false);
-        scroll.addView(bar);
+        scroll.addView(keys);
 
-        LayoutParams barLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        barLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        barLp.bottomMargin = dp(48);
-        barLp.leftMargin = dp(12);
-        barLp.rightMargin = dp(12);
-        addView(scroll, barLp);
+        dock = new LinearLayout(c);
+        dock.setGravity(Gravity.CENTER_VERTICAL);
+        dock.setBackgroundColor(c.getColor(R.color.card));
+        dock.setPadding(dp(4), dp(4), dp(4), dp(4));
+        dock.setVisibility(GONE);
+        dock.addView(scroll, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        TextView close = key(dock, "\u2715", "Close keyboard");
+        close.setOnClickListener(v -> setOpen(false));
+        addView(dock, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
-        TextView fab = new TextView(c);
-        fab.setText("⌨");
-        fab.setTextColor(Color.WHITE);
-        fab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        fab.setGravity(Gravity.CENTER);
-        GradientDrawable fabBg = new GradientDrawable();
-        fabBg.setColor(0xC00F172A);
-        fabBg.setStroke(dp(1), 0x6038BDF8);
-        fabBg.setShape(GradientDrawable.OVAL);
-        fab.setBackground(fabBg);
-        fab.setOnClickListener(v -> {
-            expanded = !expanded;
-            bar.setVisibility(expanded ? View.VISIBLE : View.GONE);
-        });
-        LayoutParams fabLp = new LayoutParams(dp(40), dp(40));
-        fabLp.gravity = Gravity.BOTTOM | Gravity.END;
-        fabLp.rightMargin = dp(12);
-        fabLp.bottomMargin = dp(12);
-        addView(fab, fabLp);
+        toggle = new TextView(c);
+        toggle.setText("\u2328");
+        toggle.setContentDescription("Open keyboard");
+        toggle.setTextColor(c.getColor(R.color.text_primary));
+        toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        toggle.setGravity(Gravity.CENTER);
+        GradientDrawable round = background(R.color.card, 28);
+        round.setStroke(dp(1), c.getColor(R.color.accent));
+        toggle.setBackground(round);
+        toggle.setFocusable(true);
+        toggle.setOnClickListener(v -> setOpen(true));
+        LayoutParams lp = new LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END);
+        lp.setMargins(0, 0, dp(16), dp(16));
+        addView(toggle, lp);
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            // The key row sits on top of the Android keyboard.
+            setOnApplyWindowInsetsListener((v, insets) -> {
+                LayoutParams at = (LayoutParams) dock.getLayoutParams();
+                at.bottomMargin = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                dock.setLayoutParams(at);
+                return insets;
+            });
+        }
     }
 
-    private TextView addKey(Context c, String label, OnClickListener listener) {
-        TextView btn = new TextView(c);
-        btn.setText(label);
-        btn.setTextColor(Color.WHITE);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        btn.setTypeface(Typeface.DEFAULT_BOLD);
-        btn.setGravity(Gravity.CENTER);
-        btn.setPadding(dp(10), dp(6), dp(10), dp(6));
-        btn.setBackground(keyBg(false));
+    private void setOpen(boolean open) {
+        dock.setVisibility(open ? VISIBLE : GONE);
+        toggle.setVisibility(open ? GONE : VISIBLE);
+        if (open) {
+            keyboard.show();
+        } else {
+            for (int i = 0; i < 3; i++) setModifier(i, false);
+            keyboard.hide();
+        }
+    }
+
+    private void addKey(LinearLayout row, String label, String name, int usage) {
+        key(row, label, name).setOnClickListener(v -> tap(PanelLink.PAGE_KEYBOARD, usage, false));
+    }
+
+    private TextView key(LinearLayout row, String label, String name) {
+        TextView key = new TextView(getContext());
+        key.setText(label);
+        key.setContentDescription(name);
+        key.setTextColor(getContext().getColor(R.color.text_primary));
+        key.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        key.setGravity(Gravity.CENTER);
+        key.setMinWidth(dp(48));
+        key.setMinHeight(dp(48));
+        key.setPadding(dp(8), 0, dp(8), 0);
+        key.setBackground(background(R.color.line, 8));
+        key.setFocusable(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = dp(3);
-        lp.rightMargin = dp(3);
-        btn.setOnClickListener(listener);
-        bar.addView(btn, lp);
-        return btn;
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(2), 0, dp(2), 0);
+        row.addView(key, lp);
+        return key;
     }
 
-    private GradientDrawable keyBg(boolean active) {
+    private GradientDrawable background(int color, int radius) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(active ? 0xFF0284C7 : 0xFF334155);
-        d.setCornerRadius(dp(6));
+        d.setColor(getContext().getColor(color));
+        d.setCornerRadius(dp(radius));
         return d;
     }
 
-    private void tap(int usage) {
+    private void setModifier(int i, boolean on) {
+        if (held[i] == on) return;
+        held[i] = on;
+        PanelLink link = linkProvider.get();
+        if (link != null) link.hidKey(PanelLink.PAGE_KEYBOARD, MODIFIERS[i], on);
+        modifierKeys[i].setBackground(background(on ? R.color.accent : R.color.line, 8));
+        modifierKeys[i].setTextColor(getContext().getColor(on ? R.color.bg : R.color.text_primary));
+        modifierKeys[i].setSelected(on);
+    }
+
+    private void tap(int page, int usage, boolean shift) {
         PanelLink link = linkProvider.get();
         if (link == null) return;
-        LinuxRuntime.sendKeyTap(link, usage);
-        if (ctrlHeld) toggleCtrl();
-        if (altHeld) toggleAlt();
-        if (superHeld) toggleSuper();
-    }
-
-    private void toggleCtrl() {
-        ctrlHeld = !ctrlHeld;
-        PanelLink link = linkProvider.get();
-        if (link != null) link.hidKey(PanelLink.PAGE_KEYBOARD, HID_LCTRL, ctrlHeld);
-        ctrlBtn.setBackground(keyBg(ctrlHeld));
-    }
-
-    private void toggleAlt() {
-        altHeld = !altHeld;
-        PanelLink link = linkProvider.get();
-        if (link != null) link.hidKey(PanelLink.PAGE_KEYBOARD, HID_LALT, altHeld);
-        altBtn.setBackground(keyBg(altHeld));
-    }
-
-    private void toggleSuper() {
-        superHeld = !superHeld;
-        PanelLink link = linkProvider.get();
-        if (link != null) link.hidKey(PanelLink.PAGE_KEYBOARD, HID_LSUPER, superHeld);
-        superBtn.setBackground(keyBg(superHeld));
-    }
-
-    private void showKeyboard(View anchor) {
-        anchor.setFocusableInTouchMode(true);
-        anchor.requestFocus();
-        InputMethodManager imm = anchor.getContext().getSystemService(InputMethodManager.class);
-        if (imm != null) imm.showSoftInput(anchor, InputMethodManager.SHOW_FORCED);
+        if (shift) link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE1, true);
+        link.keyPair(page, usage, true, usage, false);
+        if (shift) link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE1, false);
+        for (int i = 0; i < 3; i++) setModifier(i, false);
     }
 
     private int dp(float v) {

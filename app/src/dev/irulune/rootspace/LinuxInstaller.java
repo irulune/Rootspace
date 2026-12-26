@@ -744,8 +744,8 @@ final class LinuxInstaller {
                 + "rm -f /run/rootspace/Xvfb_screen0 /tmp/.X0-lock\n"
                 // Xvfb 26 keeps a 1280x1024 monitor whatever -screen says, and desktops draw to the
                 // monitor. Older Xvfb does not know -crtcs and would refuse to start.
-                + "_CRTC=\\n"
-                + "Xvfb -help 2>&1 | grep -q -- -crtcs && _CRTC=\"-crtcs 1@" + res.width + "x" + res.height + "\"\\n"
+                + "_CRTC=\n"
+                + "Xvfb -help 2>&1 | grep -q -- -crtcs && _CRTC=\"-crtcs 1@" + res.width + "x" + res.height + "\"\n"
                 + "Xvfb :0 -screen 0 " + res.width + "x" + res.height + "x24 $_CRTC -fbdir /run/rootspace -ac -nolisten tcp -noreset +extension RANDR -dpi 96 &\n"
                 + "XVFB_PID=$!\n"
                 + "for _ in $(seq 1 250); do\n"
