@@ -652,11 +652,11 @@ final class LinuxInstaller {
                 + "  echo '<channel name=\"xfwm4\" version=\"1.0\"><property name=\"general\" type=\"empty\">"
                 + "<property name=\"use_compositing\" type=\"bool\" value=\"false\"/></property></channel>' > \"$_XF/xfwm4.xml\"\n"
                 + "fi\n"
-                // A screen saver only paints the Xvfb screen black: keep it out of the session.
-                + "if [ ! -f /root/.config/autostart/xfce4-screensaver.desktop ]; then\n"
-                + "  mkdir -p /root/.config/autostart\n"
-                + "  printf '[Desktop Entry]\\nHidden=true\\n' > /root/.config/autostart/xfce4-screensaver.desktop\n"
-                + "fi\n"
+                // No system bus or power hardware here: skip autostarts that cannot work.
+                + "mkdir -p /root/.config/autostart\n"
+                + "for _A in xfce4-screensaver xfce4-power-manager polkit-gnome-authentication-agent-1; do\n"
+                + "  [ -f \"/root/.config/autostart/$_A.desktop\" ] || printf '[Desktop Entry]\\nHidden=true\\n' > \"/root/.config/autostart/$_A.desktop\"\n"
+                + "done\n"
                 : "";
 
         String content = "#!/bin/bash\n"
@@ -669,6 +669,9 @@ final class LinuxInstaller {
                 + "export DISPLAY=:0\n"
                 + "export XDG_RUNTIME_DIR=/tmp/runtime-0\n"
                 + "export NO_AT_BRIDGE=1\n"
+                // Firefox's process sandbox does not work under PRoot and its tabs crash.
+                + "export MOZ_FAKE_NO_SANDBOX=1\n"
+                + "export MOZ_DISABLE_CONTENT_SANDBOX=1\n"
                 + gpuEnv
                 + "mkdir -p \"$XDG_RUNTIME_DIR\" /run/rootspace /dev/shm\n"
                 + "chmod 700 \"$XDG_RUNTIME_DIR\"\n"
@@ -782,6 +785,8 @@ final class LinuxInstaller {
                 + "  fi\n"
                 + ") &\n"
                 + "WATCH_PID=$!\n"
+                + "echo \"TIMING: launching desktop after ${SECONDS}s\"\n"
+                + "( for _ in $(seq 1 120); do grep -qx xfdesktop /proc/[0-9]*/comm 2>/dev/null && { echo \"TIMING: xfdesktop running after ${SECONDS}s\"; break; }; sleep 1; done ) &\n"
                 + "set +e\n"
                 + env.sessionCommand + "\n"
                 + "RC=$?\n"
