@@ -653,8 +653,6 @@ final class LinuxInstaller {
                 + "<property name=\"use_compositing\" type=\"bool\" value=\"false\"/></property></channel>' > \"$_XF/xfwm4.xml\"\n"
                 + "fi\n"
                 // No system bus or power hardware here: skip autostarts that cannot work.
-                // The app's setting decides the screen size: a saved Xfce mode (1280x1024) would shrink it.
-                + "rm -f /root/.config/xfce4/xfconf/xfce-perchannel-xml/displays.xml\n"
                 + "mkdir -p /root/.config/autostart\n"
                 + "for _A in xfce4-screensaver xfce4-power-manager polkit-gnome-authentication-agent-1; do\n"
                 + "  [ -f \"/root/.config/autostart/$_A.desktop\" ] || printf '[Desktop Entry]\\nHidden=true\\n' > \"/root/.config/autostart/$_A.desktop\"\n"
@@ -742,7 +740,11 @@ final class LinuxInstaller {
                 + "\n"
                 + "echo \"[3/3] Starting Xvfb " + res.width + "x" + res.height + " and " + env.label + "...\"\n"
                 + "rm -f /run/rootspace/Xvfb_screen0 /tmp/.X0-lock\n"
-                + "Xvfb :0 -screen 0 " + res.width + "x" + res.height + "x24 -fbdir /run/rootspace -ac -nolisten tcp -noreset +extension RANDR -dpi 96 &\n"
+                // Xvfb 26 keeps a 1280x1024 monitor whatever -screen says, and desktops draw to the
+                // monitor. Older Xvfb does not know -crtcs and would refuse to start.
+                + "_CRTC=\\n"
+                + "Xvfb -help 2>&1 | grep -q -- -crtcs && _CRTC=\"-crtcs 1@" + res.width + "x" + res.height + "\"\\n"
+                + "Xvfb :0 -screen 0 " + res.width + "x" + res.height + "x24 $_CRTC -fbdir /run/rootspace -ac -nolisten tcp -noreset +extension RANDR -dpi 96 &\n"
                 + "XVFB_PID=$!\n"
                 + "for _ in $(seq 1 250); do\n"
                 + "  kill -0 \"$XVFB_PID\" 2>/dev/null || break\n"

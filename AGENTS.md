@@ -45,16 +45,12 @@ Measured 2026-12-27 at 2560x1600: user reports 3:13 boot. `xfdesktop` runs 9 s a
 script starts, so process startup inside the script is not most of it. The display bridge exited
 at once (`unsupported Xvfb XWD 0x0 bpp=0`), so what reached the screen is unclear.
 
-Seen on device: the desktop now appears, but at Native it filled only 1280x1024 of 2560x1600.
-`displays.xml` is now removed at each start (not yet confirmed).
-Checked 2026-12-27 on Debian 13 (Xvfb 21.1, xfce4-settings 4.20, not on device): Xvfb at
-2560x1600 offers only that mode, and a saved 1280x1024 `displays.xml` did not shrink it. So that
-removal is probably not the fix. In the next device ZIP, read `run/session.log` for
-`[3/3] Starting Xvfb WxH` and `mirroring Xvfb AxB -> CxD`: if A x B is not W x H, look at how
-Xvfb starts; if all match the screen, look inside the X session (panel and desktop geometry).
+Native filled only 1280x1024 of 2560x1600: Xvfb 26.1 (what Arch ships) creates its monitor at
+1280x1024 before it reads `-screen`. The session now passes `-crtcs 1@WxH`. Reproduced and checked
+with `xrandr` on an Xvfb 26.1.0 build; not yet confirmed on device.
 
 Next:
-1. Bridge now waits for the XWD header. Confirm the fix on device; get a stopwatch time at 1280x720 and the ZIP.
+1. Confirm the monitor size fix on device; get a stopwatch time at 1280x720 and the ZIP.
 2. Time app + PRoot startup before the script, and first painted frame.
 3. `linux/display` sends the whole frame each update: send only changed areas.
 4. Optional, off by default: PanVK (kbase) + Zink for Mali-G57; pin a version, check source and license.
