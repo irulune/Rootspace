@@ -634,6 +634,11 @@ final class LinuxInstaller {
                 + "  echo '<channel name=\"xfwm4\" version=\"1.0\"><property name=\"general\" type=\"empty\">"
                 + "<property name=\"use_compositing\" type=\"bool\" value=\"false\"/></property></channel>' > \"$_XF/xfwm4.xml\"\n"
                 + "fi\n"
+                // A screen saver only paints the Xvfb screen black: keep it out of the session.
+                + "if [ ! -f /root/.config/autostart/xfce4-screensaver.desktop ]; then\n"
+                + "  mkdir -p /root/.config/autostart\n"
+                + "  printf '[Desktop Entry]\\nHidden=true\\n' > /root/.config/autostart/xfce4-screensaver.desktop\n"
+                + "fi\n"
                 : "";
 
         String content = "#!/bin/bash\n"
