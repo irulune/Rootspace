@@ -20,7 +20,7 @@ Signed-off-by: weishu <twsxtd@gmail.com>
  3 files changed, 23 insertions(+), 10 deletions(-)
 
 diff --git a/Cargo.toml b/Cargo.toml
-index a7ab9a962bff183c1154a60d81620869bb9b6e17..bccb4d28e6e29c76bbc82410b4baba4c5297d17e 100644
+index a7ab9a962bff183c1154a60d81620869bb9b6e17..e05f63888ba3ddf58b829d7bbc638a737b6b2008 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -38,11 +38,11 @@ reims-vgpu-wireless = { path = "crates/reims-vgpu-wireless" }

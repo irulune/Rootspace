@@ -18,7 +18,7 @@ Signed-off-by: weishu <twsxtd@gmail.com>
  1 file changed, 77 insertions(+), 2 deletions(-)
 
 diff --git a/crates/reims-vgpu-vulkan/build.rs b/crates/reims-vgpu-vulkan/build.rs
-index 9ab87cb7808f8da447651bceeb163ed8eb30c736..ef89f711f6b3f6b53620d04d5b44c741609e498a 100644
+index 9ab87cb7808f8da447651bceeb163ed8eb30c736..daad2e16d91e908f1411f9f065626eb2813ec346 100644
 --- a/crates/reims-vgpu-vulkan/build.rs
 +++ b/crates/reims-vgpu-vulkan/build.rs
 @@ -184,8 +184,55 @@ fn main() -> Result<(), String> {

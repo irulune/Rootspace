@@ -28,7 +28,7 @@ Signed-off-by: eepytofu <100450669+eepytofu@users.noreply.github.com>
  5 files changed, 77 insertions(+), 11 deletions(-)
 
 diff --git a/crates/metal2vulkan-runtime/src/driver_bugs.rs b/crates/metal2vulkan-runtime/src/driver_bugs.rs
-index 097eb1dfe8efef539b33df7924cf73e31085618f..20fe17a140f65e0a558e73d778a66ca1b221d03f 100644
+index c4e1acbc5a9e3000f082fba3aa38a576fa5afe45..54f01d74f13c6d4cc59381f93eb67ca8c246912e 100644
 --- a/crates/metal2vulkan-runtime/src/driver_bugs.rs
 +++ b/crates/metal2vulkan-runtime/src/driver_bugs.rs
 @@ -353,6 +353,21 @@ const ROWS: &[Row] = rows! {
@@ -54,7 +54,7 @@ index 097eb1dfe8efef539b33df7924cf73e31085618f..20fe17a140f65e0a558e73d778a66ca1
  
  /// The bugs of the rows that apply to a driver of ID `driver` at version `version` and
 diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
-index 4d021f2924f96139b81c9053fdd953e5280b1f13..8b608a39c88e46cc23401591eabdac7c0467d8a2 100644
+index f3ed6c547a882095c0a6e15f5961f8616e618f3d..28e6a1f33cbffcd51a9f9daff70333bb85348a9e 100644
 --- a/crates/metal2vulkan-runtime/src/floor.rs
 +++ b/crates/metal2vulkan-runtime/src/floor.rs
 @@ -1478,6 +1478,12 @@ pub enum DriverBug {

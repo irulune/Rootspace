@@ -19,7 +19,7 @@ Signed-off-by: weishu <twsxtd@gmail.com>
  2 files changed, 52 insertions(+), 3 deletions(-)
 
 diff --git a/guest/bundle/src/RgfxFeatureProfile.hpp b/guest/bundle/src/RgfxFeatureProfile.hpp
-index 4b20e9f0f96aa9b6a932790f675fae31be94e330..360720083235cd9958f8456d9db70331e7f08ba5 100644
+index 4b20e9f0f96aa9b6a932790f675fae31be94e330..d6dfdb8ff670529451056762ccafbc62855521d0 100644
 --- a/guest/bundle/src/RgfxFeatureProfile.hpp
 +++ b/guest/bundle/src/RgfxFeatureProfile.hpp
 @@ -20,6 +20,8 @@
