@@ -28,7 +28,7 @@ Signed-off-by: wkbin <wangkebin1997@gmail.com>
  3 files changed, 22 insertions(+), 5 deletions(-)
 
 diff --git a/crates/metal2vulkan-runtime/src/driver_bugs.rs b/crates/metal2vulkan-runtime/src/driver_bugs.rs
-index a479be21f23bb2fd3e977bd8a262b41bc1ef6142..097eb1dfe8efef539b33df7924cf73e31085618f 100644
+index a479be21f23bb2fd3e977bd8a262b41bc1ef6142..c4e1acbc5a9e3000f082fba3aa38a576fa5afe45 100644
 --- a/crates/metal2vulkan-runtime/src/driver_bugs.rs
 +++ b/crates/metal2vulkan-runtime/src/driver_bugs.rs
 @@ -278,6 +278,20 @@ const ROWS: &[Row] = rows! {

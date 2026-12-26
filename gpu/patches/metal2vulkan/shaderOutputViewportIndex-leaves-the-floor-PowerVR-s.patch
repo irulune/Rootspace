@@ -85,7 +85,7 @@ index 2b82622d7f3807b261b6dff2983dee390e792329..72051118b3efb9ef48a40f284103c21c
  
  A vertex or post-tessellation vertex function's writes and atomics on device memory have one form,
 diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
-index c040ecd0cce6b1602b0435501f0bbd15db44f07e..682242cc6d74032f63ef63a6a19bd75ca2b4c263 100644
+index c040ecd0cce6b1602b0435501f0bbd15db44f07e..183837ae643071717e30a40bcab9883ec9a97bc6 100644
 --- a/crates/metal2vulkan-runtime/src/floor.rs
 +++ b/crates/metal2vulkan-runtime/src/floor.rs
 @@ -908,10 +908,7 @@ pub(crate) const REQUIRED: &[Feature] = &[

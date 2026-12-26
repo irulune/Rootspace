@@ -45,7 +45,7 @@ index bc5b541b29f09c94f7012bf30d3a7a08b37c8ba0..ce37d45ce0604f73777c2bc5490d0528
  `sparseBinding` (`VkPhysicalDeviceFeatures`) chooses no form: device creation enables it only
  where the device offers imports over several dma-bufs (`Device::import_dma_bufs`, Imported
 diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
-index 61bff6932d02b18760e383b0f1a3be940af6cc11..cbb07d6430e9ce94fd370d3ccfeedd89a781bb81 100644
+index 7856b5d80b02c540b17390577437b811f580d8fd..6061d8aee068b71063dce0231dbb7ca99405d36d 100644
 --- a/crates/metal2vulkan-runtime/src/floor.rs
 +++ b/crates/metal2vulkan-runtime/src/floor.rs
 @@ -842,14 +842,13 @@ pub(crate) const REQUIRED: &[Feature] = &[

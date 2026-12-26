@@ -50,7 +50,7 @@ public final class SettingsActivity extends Activity {
 
     private Ui ui;
     private int WHITE, GREY, GREEN, RED;  // the palette (Ui), under the names the code reads
-    static final String SITE = "https://github.com/irulune/iDroid-Linux";
+    static final String SITE = "https://github.com/irulune/Rootspace";
     static final String SOURCE = "https://github.com/" + UpdateCheck.REPO;
 
     private static final String EXTRA_PAGE = "page";

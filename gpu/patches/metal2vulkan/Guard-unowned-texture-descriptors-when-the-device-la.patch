@@ -1047,7 +1047,7 @@ index 8a7a69ee348628ef8e2d7c6c5248536526514984..99bc05c56af1a9cd1f72097865ab4e93
              Err(error) => {
                  // SAFETY: the completion objects are unused.
 diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
-index 682242cc6d74032f63ef63a6a19bd75ca2b4c263..0a52f226b6443ce5321506ce20eddc2d1191515c 100644
+index 183837ae643071717e30a40bcab9883ec9a97bc6..e7d3a5846e64997c63f8d4e65456a1638827b82b 100644
 --- a/crates/metal2vulkan-runtime/src/floor.rs
 +++ b/crates/metal2vulkan-runtime/src/floor.rs
 @@ -25,12 +25,10 @@ pub const INSTANCE_EXTENSIONS: &[&CStr] = &[ash::khr::surface::NAME];

@@ -106,7 +106,7 @@ index aa642fcbd8d5333c3d19d84837fd103d06fb96f9..89d572660115b06017367256fba4c319
              tile_image_color_read: capabilities.tile_image_color_read,
              unified_layouts: capabilities.unified_layouts,
 diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
-index d207aa8c8172a2000adc23e1369d3b9194158b9d..d2b68ecbdb7cb699361815241caee1cfd7c85f2c 100644
+index dc6c822629383223db6ce782aa0e29b8d8e3538d..7b3bc177e7855c60c68d6c3b2e71079f880465b4 100644
 --- a/crates/metal2vulkan-runtime/src/floor.rs
 +++ b/crates/metal2vulkan-runtime/src/floor.rs
 @@ -1628,17 +1628,18 @@ pub struct Capabilities {

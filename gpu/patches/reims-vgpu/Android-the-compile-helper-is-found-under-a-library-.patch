@@ -15,7 +15,7 @@ Signed-off-by: weishu <twsxtd@gmail.com>
  1 file changed, 8 insertions(+)
 
 diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/stage.rs b/crates/reims-vgpu-vulkan/src/rt_platform/stage.rs
-index 60409c7d2e445e4e8b708200168c322ce96b2185..b174aa700abe4a27a3555cc8e463ef099cebe194 100644
+index 60409c7d2e445e4e8b708200168c322ce96b2185..f14900bdb7e4f2dd40feb5c67b7c647145d49df4 100644
 --- a/crates/reims-vgpu-vulkan/src/rt_platform/stage.rs
 +++ b/crates/reims-vgpu-vulkan/src/rt_platform/stage.rs
 @@ -198,6 +198,14 @@ fn helper_run(uuid: [u8; 16]) -> Result<HelperRun, String> {
