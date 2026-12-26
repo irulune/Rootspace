@@ -45,6 +45,9 @@ Measured 2026-12-27 at 2560x1600: user reports 3:13 boot. `xfdesktop` runs 9 s a
 script starts, so process startup inside the script is not most of it. The display bridge exited
 at once (`unsupported Xvfb XWD 0x0 bpp=0`), so what reached the screen is unclear.
 
+Seen on device: the desktop now appears, but at Native it filled only 1280x1024 of 2560x1600.
+`displays.xml` is now removed at each start (not yet confirmed).
+
 Next:
 1. Bridge now waits for the XWD header. Confirm the fix on device; get a stopwatch time at 1280x720 and the ZIP.
 2. Time app + PRoot startup before the script, and first painted frame.
