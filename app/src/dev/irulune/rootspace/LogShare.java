@@ -33,6 +33,8 @@ final class LogShare {
     private static final long LOG_TAIL = 16L << 20, LOGCAT_TAIL = 4L << 20, CRASH_TAIL = 1L << 20;
     private static final int CRASH_REPORTS = 30;
     private static final String[] LOGS = {"ikernel.log", "gpu-host.log", "gpu-probe.log", "fwprep.log", "fwprep-job.log", "fwprep-registry.log"};
+    // Relative to the Linux device's home: the session script, PRoot and the display relay.
+    private static final String[] LINUX_LOGS = {"run/session.log", "linux-guest.log", "linux-display.log"};
     private static final String[] SETTINGS = {"ikernel.args", "ikernel.run", "gpu-host.args"};
     private static final String[] CRASH_DIRS = {
         "root/private/var/mobile/Library/Logs/CrashReporter", "root/private/var/root/Library/Logs/CrashReporter",
@@ -52,6 +54,8 @@ final class LogShare {
                     + ExitReport.archiveDetail(c, guest.system)
                     + "\n\n" + listing(home));
             for (String name : LOGS) tail(out, name, new File(home, name), LOG_TAIL);
+            if (guest.linux())
+                for (String name : LINUX_LOGS) tail(out, name, new File(home, name), LOG_TAIL);
             for (String name : SETTINGS) tail(out, name, new File(home, name), LOG_TAIL);
             tail(out, PREVIOUS, new File(home, PREVIOUS), PREVIOUS_BYTES);
             logcat(out);
@@ -75,8 +79,12 @@ final class LogShare {
     static String excerpt(Context c) {
         File home = Kernel.home(c);
         StringBuilder text = new StringBuilder(SettingsActivity.device(c));
-        appendExcerpt(text, new File(home, "gpu-probe.log"), 8192);
-        appendExcerpt(text, new File(home, "ikernel.log"), 24576);
+        if (Device.current(c).linux()) {
+            for (String name : LINUX_LOGS) appendExcerpt(text, new File(home, name), 10240);
+        } else {
+            appendExcerpt(text, new File(home, "gpu-probe.log"), 8192);
+            appendExcerpt(text, new File(home, "ikernel.log"), 24576);
+        }
         return text.toString();
     }
 
