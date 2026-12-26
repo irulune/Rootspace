@@ -135,6 +135,8 @@ final class LinuxRuntime {
         // so keep it unset to enable native seccomp mode 2 syscall acceleration.
         env.remove("PROOT_NO_SECCOMP");
         env.put("TERM", "xterm-256color");
+        // Android's TMPDIR is the app's cache directory, which the rootfs does not have.
+        env.put("TMPDIR", "/tmp");
 
         try {
             guestProc = pb.start();
