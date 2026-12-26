@@ -24,10 +24,10 @@ final class LinuxDesktop {
                 "dbus-run-session startplasma-x11", false),
         SWAY("sway", "Sway", "Tiling Wayland compositor (nested in Xvfb)",
                 "xorg-server-xvfb xorg-xauth sway foot wofi polkit dbus mesa libxtst ttf-dejavu sudo",
-                "export WLR_BACKENDS=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\ndbus-run-session sway", true),
-        HYPRLAND("hyprland", "Hyprland", "Dynamic tiling Wayland compositor (nested via cage in Xvfb)",
+                "export WLR_BACKENDS=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\nexport WLR_RENDERER=pixman\nexport XDG_SESSION_TYPE=wayland\nexport XDG_CURRENT_DESKTOP=sway\ndbus-run-session sway", true),
+        HYPRLAND("hyprland", "Hyprland", "Dynamic tiling Wayland compositor (requires DRM/dmabuf)",
                 "xorg-server-xvfb xorg-xauth hyprland cage foot wofi polkit dbus mesa libxtst ttf-dejavu sudo",
-                "export WLR_BACKENDS=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\nexport AQ_NO_MODIFIERS=1\nexport LIBGL_ALWAYS_SOFTWARE=1\nexport XDG_SESSION_TYPE=wayland\nexport XDG_CURRENT_DESKTOP=Hyprland\nif command -v cage >/dev/null 2>&1; then\n  dbus-run-session cage -d -- Hyprland --i-am-really-stupid\nelse\n  echo \"ERROR: cage missing (needed to nest Hyprland inside Xvfb).\"\n  exit 1\nfi", true);
+                "export WLR_BACKENDS=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\nexport AQ_NO_MODIFIERS=1\nexport AQ_TRACE=1\nexport LIBGL_ALWAYS_SOFTWARE=1\nexport XDG_SESSION_TYPE=wayland\nexport XDG_CURRENT_DESKTOP=Hyprland\nmkdir -p /root/.cache/hyprland /root/.local/share\nif [ ! -e /dev/dri/renderD128 ] && [ ! -e /dev/dri/card0 ]; then\n  echo \"NOTE: No /dev/dri DRM device exposed in this sandbox.\"\n  echo \"NOTE: Hyprland 0.57+ (Aquamarine) requires zwp_linux_dmabuf_v1 + DRM.\"\n  echo \"NOTE: Switch to Sway (tiling Wayland), Xfce 4, or KDE Plasma in Settings.\"\nfi\n(\n  if command -v cage >/dev/null 2>&1; then\n    dbus-run-session cage -d -- Hyprland --i-am-really-stupid\n    _HRC=$?\n    _HLOG=$(ls -t \"$XDG_RUNTIME_DIR\"/hypr/*/hyprland.log 2>/dev/null | head -n 1)\n    if [ \"$_HRC\" -ne 0 ] && [ -n \"$_HLOG\" ]; then\n      echo \"--- tail $_HLOG ---\"\n      tail -n 18 \"$_HLOG\"\n    fi\n    exit \"$_HRC\"\n  else\n    echo \"ERROR: cage missing (needed to nest Hyprland inside Xvfb).\"\n    exit 1\n  fi\n)", true);
 
         final String id;
         final String label;
