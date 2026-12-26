@@ -46,7 +46,7 @@ script starts, so process startup inside the script is not most of it. The displ
 at once (`unsupported Xvfb XWD 0x0 bpp=0`), so what reached the screen is unclear.
 
 Next:
-1. Confirm the bridge race fix on device; get a stopwatch time at 1280x720 and the ZIP.
+1. Bridge now waits for the XWD header. Confirm the fix on device; get a stopwatch time at 1280x720 and the ZIP.
 2. Time app + PRoot startup before the script, and first painted frame.
 3. `linux/display` sends the whole frame each update: send only changed areas.
 4. Optional, off by default: PanVK (kbase) + Zink for Mali-G57; pin a version, check source and license.
