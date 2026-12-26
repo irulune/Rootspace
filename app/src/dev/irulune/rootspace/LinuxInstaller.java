@@ -474,6 +474,24 @@ final class LinuxInstaller {
             writeRankedMirrorlist(mirrorlist);
         }
 
+        // GTK's image loaders (glycin) start through bwrap, which fails under PRoot and crashes
+        // the desktop. /usr/local/bin comes first in PATH and survives package updates.
+        File bwrap = new File(localBin, "bwrap");
+        writeIfChanged(bwrap,
+                "#!/bin/sh\n"
+                + "# Stand-in for bubblewrap: PRoot cannot create namespaces, so run the command unsandboxed.\n"
+                + "while [ $# -gt 0 ]; do\n"
+                + "  case \"$1\" in\n"
+                + "    --ro-bind|--ro-bind-try|--bind|--bind-try|--dev-bind|--dev-bind-try|--symlink|--setenv) shift 3 ;;\n"
+                + "    --chdir|--dev|--proc|--tmpfs|--dir|--seccomp|--unsetenv) shift 2 ;;\n"
+                + "    --) shift; break ;;\n"
+                + "    --*) shift ;;\n"
+                + "    *) break ;;\n"
+                + "  esac\n"
+                + "done\n"
+                + "exec \"$@\"\n");
+        tryChmod(bwrap.getPath(), 0755);
+
         writeSessionScript(new File(localBin, "rootspace-linux-session"), env,
                 LinuxDesktop.resolution(c), LinuxDesktop.useVulkanZink(c));
     }
