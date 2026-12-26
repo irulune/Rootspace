@@ -697,6 +697,8 @@ final class LinuxInstaller {
                 + "start_console \"ARCH LINUX ARM - " + env.label.toUpperCase() + "\"\n"
                 + "\n"
                 + "echo \"=== Rootspace: Arch Linux ARM (" + env.label + ") ===\"\n"
+                // The app's part and PRoot's startup, which SECONDS below does not count.
+                + "[ -n \"${ROOTSPACE_T0:-}\" ] && echo \"TIMING: session script started $(( $(date +%s%3N) - ROOTSPACE_T0 )) ms after boot\"\n"
                 + "echo \"Top mirror: $(grep -m1 '^Server' /etc/pacman.d/mirrorlist 2>/dev/null || echo default)\"\n"
                 + "if [ ! -f /var/lib/rootspace/.keys_ready ]; then\n"
                 + "  echo \"[1/3] Initializing pacman keyring...\"\n"

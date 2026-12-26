@@ -36,6 +36,7 @@ final class LinuxRuntime {
     static synchronized Kernel.State boot(Context c) {
         if (!LinuxInstaller.isInstalled(c)) return Kernel.State.NO_FIRMWARE;
         if (isRunning()) return Kernel.State.RUNNING;
+        long startedMs = System.currentTimeMillis();  // the zero of the guest's TIMING: lines
 
         File home = Device.LINUX_ARCH.home(c);
         File root = new File(home, "root");
@@ -135,6 +136,7 @@ final class LinuxRuntime {
         // so keep it unset to enable native seccomp mode 2 syscall acceleration.
         env.remove("PROOT_NO_SECCOMP");
         env.put("TERM", "xterm-256color");
+        env.put("ROOTSPACE_T0", Long.toString(startedMs));
         // Android's TMPDIR is the app's cache directory, which the rootfs does not have.
         env.put("TMPDIR", "/tmp");
 
