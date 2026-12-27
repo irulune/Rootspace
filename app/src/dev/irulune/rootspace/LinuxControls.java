@@ -67,7 +67,7 @@ final class LinuxControls extends FrameLayout {
 
         dock = new LinearLayout(c);
         dock.setGravity(Gravity.CENTER_VERTICAL);
-        dock.setBackgroundColor(c.getColor(R.color.card));
+        dock.setBackgroundColor(ThemePrefs.card(c));
         dock.setPadding(dp(4), dp(4), dp(4), dp(4));
         dock.setVisibility(GONE);
         dock.addView(scroll, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
@@ -78,12 +78,10 @@ final class LinuxControls extends FrameLayout {
         toggle = new TextView(c);
         toggle.setText("\u2328");
         toggle.setContentDescription("Open keyboard");
-        toggle.setTextColor(c.getColor(R.color.text_primary));
+        toggle.setTextColor(ThemePrefs.onAccent(c));
         toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         toggle.setGravity(Gravity.CENTER);
-        GradientDrawable round = background(R.color.card, 28);
-        round.setStroke(dp(1), c.getColor(R.color.accent));
-        toggle.setBackground(round);
+        toggle.setBackground(background(ThemePrefs.accent(c), 16));
         toggle.setFocusable(true);
         toggle.setOnClickListener(v -> setOpen(true));
         LayoutParams lp = new LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END);
@@ -120,13 +118,13 @@ final class LinuxControls extends FrameLayout {
         TextView key = new TextView(getContext());
         key.setText(label);
         key.setContentDescription(name);
-        key.setTextColor(getContext().getColor(R.color.text_primary));
+        key.setTextColor(ThemePrefs.textPrimary(getContext()));
         key.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         key.setGravity(Gravity.CENTER);
         key.setMinWidth(dp(48));
         key.setMinHeight(dp(48));
         key.setPadding(dp(8), 0, dp(8), 0);
-        key.setBackground(background(R.color.line, 8));
+        key.setBackground(background(ThemePrefs.line(getContext()), 24));
         key.setFocusable(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
@@ -137,7 +135,7 @@ final class LinuxControls extends FrameLayout {
 
     private GradientDrawable background(int color, int radius) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(getContext().getColor(color));
+        d.setColor(color);
         d.setCornerRadius(dp(radius));
         return d;
     }
@@ -147,8 +145,10 @@ final class LinuxControls extends FrameLayout {
         held[i] = on;
         PanelLink link = linkProvider.get();
         if (link != null) link.hidKey(PanelLink.PAGE_KEYBOARD, MODIFIERS[i], on);
-        modifierKeys[i].setBackground(background(on ? R.color.accent : R.color.line, 8));
-        modifierKeys[i].setTextColor(getContext().getColor(on ? R.color.bg : R.color.text_primary));
+        modifierKeys[i].setBackground(background(on ? ThemePrefs.accent(getContext())
+                : ThemePrefs.line(getContext()), 24));
+        modifierKeys[i].setTextColor(on ? ThemePrefs.onAccent(getContext())
+                : ThemePrefs.textPrimary(getContext()));
         modifierKeys[i].setSelected(on);
     }
 
