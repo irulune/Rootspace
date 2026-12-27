@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Linux-only CI workflow for the Rootspace fork.
-# Builds ikernel, the native Linux runtime (liblinuxdisplay.so, liblinuxbridge.so,
-# libproot.so, libprootloader.so), fwprep, and packs build/apk/rootspace.apk on
-# ubuntu-24.04 without requiring a macOS runner.
+# Builds the native Linux runtime (liblinuxdisplay.so, liblinuxbridge.so,
+# libproot.so, libprootloader.so) and packs build/apk/rootspace.apk on
+# ubuntu-24.04.
 name: Rootspace APK
 
 on:
@@ -49,14 +49,6 @@ jobs:
           if [ ! -f "$JAR" ] && [ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]; then
             yes | "$SDKMANAGER" "platforms;android-37.0" >/dev/null
           fi
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: tools/fwprep/go.mod
-          cache-dependency-path: tools/fwprep/go.sum
-
-      - name: Build ikernel
-        run: scripts/build.sh
 
       - name: Build native Linux runtime (display relay, glibc bridge, PRoot)
         run: scripts/build-linux.sh
