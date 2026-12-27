@@ -68,7 +68,8 @@ Next:
 2. `TIMING:` lines now give ms from boot to the script start and to the first picture (first
    non-black pixel at the screen's middle). Read them in the next ZIP. The 2026-12-27 01:06 ZIP had
    `xfdesktop running after 18s` of script time.
-3. `linux/display` sends the whole frame each update: send only changed areas.
+3. `linux/display` now sends only the changed rows (`ID_ROWS`). Check smoothness on device. The app
+   still uploads the whole bitmap for each update.
 4. Optional, off by default: PanVK (kbase) + Zink for Mali-G57; pin a version, check source and license.
 
 ## Non-negotiable rules
