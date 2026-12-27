@@ -20,6 +20,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -130,6 +131,10 @@ final class LinuxInstaller {
                 if (stopRequested) {
                     status.phase = Phase.IDLE;
                     return;
+                }
+
+                if (!new File(root, "usr/bin/pacman").exists()) {
+                    throw new IOException("Unpacking finished, but the Arch files are missing");
                 }
 
                 status.phase = Phase.CONFIGURING;
@@ -271,7 +276,8 @@ final class LinuxInstaller {
      * Skips block/character device nodes (unprivileged Android forbids mknod).
      */
     private static void extractTarGz(InputStream raw, File destRoot) throws IOException {
-        String rootCanonical = destRoot.getCanonicalPath();
+        // Not the canonical path: /data/user/0 is a link to /data/data, so no entry would match it.
+        Path rootPath = destRoot.toPath().normalize();
         byte[] header = new byte[512];
         byte[] buf = new byte[65536];
         String pendingLongName = null;
@@ -332,7 +338,7 @@ final class LinuxInstaller {
 
                 File outFile = new File(destRoot, rel);
                 // Prevent zip-slip outside rootfs directory.
-                if (!outFile.toPath().normalize().toString().startsWith(rootCanonical)) {
+                if (!outFile.toPath().normalize().startsWith(rootPath)) {
                     skipFully(gz, size);
                     skipPadding(gz, size);
                     continue;
