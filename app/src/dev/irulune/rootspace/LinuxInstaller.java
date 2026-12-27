@@ -791,6 +791,7 @@ final class LinuxInstaller {
                 + "}\n"
                 + "trap cleanup EXIT\n"
                 + "\n"
+                + LinuxServices.script()
                 + hyprSeed
                 + xfceSeed
                 + "echo \"[3/3] Launching " + env.label + "...\"\n"
@@ -814,6 +815,8 @@ final class LinuxInstaller {
                 + "RC=$?\n"
                 + "kill \"$WATCH_PID\" 2>/dev/null\n"
                 + "set -e\n"
+                // A shut down or restart: the app takes it from here.
+                + "[ -f /run/rootspace/power ] && exit 0\n"
                 + "echo \"=== " + env.label + " exited with code $RC ===\"\n"
                 + "if [ -n \"${BRIDGE_PID:-}\" ]; then\n"
                 + "  kill \"$BRIDGE_PID\" 2>/dev/null || true\n"

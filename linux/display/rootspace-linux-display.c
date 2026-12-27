@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include "../rootspace_linux_proto.h"
+#include "audio-relay.h"
 
 /* PanelLink wire magics (kernel/hostlink.h, little-endian) */
 #define ID_FRAME         0x42464449u /* 'IDFB' */
@@ -503,6 +504,7 @@ static void serve_panel_client(int fd) {
 int main(int argc, char **argv) {
     const char *panel_socket = NULL;
     const char *fb_path = NULL;
+    const char *audio_socket = NULL, *audio_fifo = NULL;
     const char *input_socket = NULL;
 
     for (int i = 1; i < argc; ++i) {
@@ -516,6 +518,10 @@ int main(int argc, char **argv) {
             g_width = (uint32_t)strtoul(argv[++i], NULL, 10);
         } else if (strcmp(argv[i], "--height") == 0 && i + 1 < argc) {
             g_height = (uint32_t)strtoul(argv[++i], NULL, 10);
+        } else if (strcmp(argv[i], "--audio-socket") == 0 && i + 1 < argc) {
+            audio_socket = argv[++i];
+        } else if (strcmp(argv[i], "--audio-fifo") == 0 && i + 1 < argc) {
+            audio_fifo = argv[++i];
         } else if (strcmp(argv[i], "--refresh") == 0 && i + 1 < argc) {
             g_refresh_hz = (uint32_t)strtoul(argv[++i], NULL, 10);
         }
@@ -526,6 +532,7 @@ int main(int argc, char **argv) {
                         "[--width W] [--height H] [--refresh HZ]\n", argv[0]);
         return 2;
     }
+    if (audio_socket && audio_fifo) audio_relay_start(audio_socket, audio_fifo);
 
     if (g_refresh_hz == 0 || g_refresh_hz > 240) g_refresh_hz = 60;
     signal(SIGINT, on_signal);

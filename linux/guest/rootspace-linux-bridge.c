@@ -766,7 +766,10 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     return 0;
 }
 
+int run_logind(const char *power_path);
+
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--logind") == 0) return run_logind("/run/rootspace/power");
     const char *fb_path = "/run/rootspace/fb0.raw";
     const char *log_path = NULL;
     const char *title = "ARCH LINUX ARM";
