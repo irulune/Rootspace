@@ -132,6 +132,46 @@ static inline void seq_end(_Atomic uint32_t *seq, uint32_t odd) {
     atomic_store_explicit(seq, odd + 1u, memory_order_release);
 }
 
+/* Boot picture: the prompt mark, a blinking cursor, the step (1 to 3) and the newest log line. */
+static void draw_boot(uint32_t *px, uint32_t w, uint32_t h, const char *log, int tick, int secs) {
+    const uint32_t bg = 0xFF17110Bu, line = 0xFF423426u, accent = 0xFFF0B44Cu;
+    const uint32_t fg = 0xFFF4EEE8u, dim = 0xFFB5A493u;
+    int u = (int)h / 90 > 2 ? (int)h / 90 : 2;
+    int s = u / 3 > 2 ? u / 3 : 2;
+    int cx = (int)w / 2, top = (int)h / 2 - 22 * u;
+    int step = strstr(log, "[3/3]") ? 3 : strstr(log, "[2/3]") ? 2 : 1;
+    static const char *const names[3] = {"STARTING UP", "INSTALLING PACKAGES", "STARTING DESKTOP"};
+
+    fill_rect(px, w, h, 0, 0, (int)w, (int)h, bg);
+    int drawn = tick < 14 ? tick + 1 : 14; /* the chevron writes itself once */
+    for (int i = 0; i < drawn; ++i) {
+        int row = i < 7 ? i : 13 - i;
+        fill_rect(px, w, h, cx - 12 * u + row * u, top + i * u, 4 * u, u, accent);
+    }
+    if (tick >= 14 && (tick / 3) % 2 == 0) fill_rect(px, w, h, cx + u, top + 11 * u, 11 * u, 3 * u, fg);
+
+    draw_text(px, w, h, cx - 27 * s * 2, top + 20 * u, "ROOTSPACE", fg, s * 2);
+    int bar = 60 * u, seg = (bar - 2 * u) / 3, y = top + 29 * u;
+    for (int i = 0; i < 3; ++i) {
+        int x = cx - bar / 2 + i * (seg + u);
+        fill_rect(px, w, h, x, y, seg, u, i < step - 1 ? accent : line);
+        if (i == step - 1) fill_rect(px, w, h, x + (tick % 12) * (seg * 3 / 4) / 11, y, seg / 4, u, accent);
+    }
+    char text[96];
+    snprintf(text, sizeof(text), "%s  %d:%02d", names[step - 1], secs / 60, secs % 60);
+    draw_text(px, w, h, cx - (int)strlen(text) * 3 * s, y + 4 * u, text, fg, s);
+
+    const char *end = log + strlen(log);
+    while (end > log && end[-1] == '\n') --end;
+    const char *start = end;
+    while (start > log && start[-1] != '\n') --start;
+    int max = ((int)w - 32) / (6 * s), len = (int)(end - start);
+    if (len > max) len = max;
+    if (len > 95) len = 95;
+    snprintf(text, sizeof(text), "%.*s", len, start);
+    draw_text(px, w, h, cx - len * 3 * s, y + 9 * u, text, dim, s);
+}
+
 static int run_console(const char *fb_path, const char *log_path, const char *title) {
     uint32_t w = 0, h = 0;
     size_t sz = 0;
@@ -162,6 +202,11 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
     char *file_buf = (char *)malloc(65536);
     if (!file_buf) { munmap(m, sz); return 1; }
 
+    /* Boot shows the picture; errors and ended sessions show the log. */
+    const bool boot = title && strncmp(title, "ARCH LINUX", 10) == 0;
+    struct timespec began;
+    clock_gettime(CLOCK_MONOTONIC, &began);
+
     hdr->flags = 1u;
     while (!g_stop) {
         struct stat lst;
@@ -175,6 +220,30 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
                 last_size = lst.st_size;
                 last_mtime_sec = lst.st_mtim.tv_sec;
                 last_mtime_nsec = lst.st_mtim.tv_nsec;
+            }
+        }
+
+        if (boot) {
+            size_t n = 0;
+            int lfd = open(log_path, O_RDONLY | O_CLOEXEC);
+            if (lfd >= 0) {
+                off_t size = lseek(lfd, 0, SEEK_END);
+                lseek(lfd, size > 65535 ? size - 65535 : 0, SEEK_SET);
+                ssize_t got = read(lfd, file_buf, 65535);
+                if (got > 0) n = (size_t)got;
+                close(lfd);
+            }
+            file_buf[n] = '\0';
+            if (!strstr(file_buf, "ERROR:") && !strstr(file_buf, "error: failed")) {
+                struct timespec now;
+                clock_gettime(CLOCK_MONOTONIC, &now);
+                uint32_t frame = seq_begin((_Atomic uint32_t *)&hdr->seq);
+                draw_boot(px, w, h, file_buf, tick++, (int)(now.tv_sec - began.tv_sec));
+                seq_end((_Atomic uint32_t *)&hdr->seq, frame);
+                log_changed = true; /* redraw the log in full if it has to be shown */
+                first = true;
+                usleep(200000);
+                continue;
             }
         }
 
