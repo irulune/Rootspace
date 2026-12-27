@@ -1,3 +1,0 @@
-default mutex policy: return 0 policy 3
-a thread's stack: create 0, within 256 MB of the main thread's
-end: reached

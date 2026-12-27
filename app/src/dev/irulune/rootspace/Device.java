@@ -216,7 +216,7 @@ enum Device {
      * from the nearest to it to the furthest, plus native Arch Linux ARM.
      */
     static Device[] listed() {
-        return new Device[] {PHONE, PAD, MAC, WATCH, TV, HOMEVIEW, LINUX_ARCH};
+        return new Device[] {LINUX_ARCH};
     }
 
     /** Whether this device's firmware (or Linux rootfs) is installed. */
@@ -448,14 +448,7 @@ enum Device {
     }
 
     static Device selected(Context c) {
-        Device d = PHONE;
-        try {
-            String name = new String(Files.readAllBytes(choice(c).toPath()), StandardCharsets.UTF_8).trim();
-            for (Device x : values()) if (x.model.equals(name)) d = x;
-        } catch (IOException e) {
-            // no choice made: the phone
-        }
-        return d;
+        return LINUX_ARCH;  // the only one offered
     }
 
     /** Makes the app this device from now on; through Kernel.switchTo, which ends the one that runs. */
