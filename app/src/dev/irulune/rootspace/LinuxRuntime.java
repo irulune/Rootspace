@@ -74,6 +74,10 @@ final class LinuxRuntime {
         dispCmd.add(String.valueOf(res.height));
         dispCmd.add("--refresh");
         dispCmd.add("60");
+        dispCmd.add("--audio-socket");
+        dispCmd.add(AudioLink.socketPath(c).getPath());
+        dispCmd.add("--audio-fifo");
+        dispCmd.add(new File(runDir, "audio.fifo").getPath());
 
         // Start display relay first so panel.sock and fb0.raw are ready while rootfs config runs.
         try {
@@ -105,6 +109,7 @@ final class LinuxRuntime {
 
         List<String> cmd = new ArrayList<>();
         cmd.add(prootExe.getPath());
+        cmd.add("--kill-on-exit");
         cmd.add("--link2symlink");
         cmd.add("-0");
         cmd.add("-r");
@@ -140,8 +145,12 @@ final class LinuxRuntime {
         // Android's TMPDIR is the app's cache directory, which the rootfs does not have.
         env.put("TMPDIR", "/tmp");
 
+        File power = new File(runDir, "power");
+        power.delete();
+
         try {
             guestProc = pb.start();
+            watchPower(c.getApplicationContext(), guestProc, pb, power);
             Log.i(TAG, "Started Arch Linux ARM (" + LinuxDesktop.environment(c).label + ")");
             return Kernel.State.RUNNING;
         } catch (IOException e) {
@@ -149,6 +158,44 @@ final class LinuxRuntime {
             stop();
             return Kernel.State.FAILED;
         }
+    }
+
+    /** Waits for the desktop to ask for a shut down or a restart. */
+    private static void watchPower(Context app, Process guest, ProcessBuilder pb, File power) {
+        new Thread(() -> {
+            while (guest.isAlive() && !power.exists()) android.os.SystemClock.sleep(500);
+            if (!power.exists()) return;
+            try {
+                // Time for the session to end by itself.
+                guest.waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
+                String what = new String(java.nio.file.Files.readAllBytes(power.toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8).trim();
+                if (what.equals("reboot")) {
+                    reboot(app, guest, pb, power);
+                } else if (current(guest)) {
+                    Kernel.shutdown(app);
+                    new android.os.Handler(android.os.Looper.getMainLooper())
+                            .post(MainActivity::closeTask);
+                }
+            } catch (IOException | InterruptedException e) {
+                Log.e(TAG, "Power request failed", e);
+            }
+        }, "linux-power").start();
+    }
+
+    private static synchronized boolean current(Process guest) {
+        return guestProc == guest;
+    }
+
+    /** Starts the rootfs again; the display relay, and so the panel, stay up. */
+    private static synchronized void reboot(Context app, Process guest, ProcessBuilder pb,
+                                            File power) throws IOException {
+        if (guestProc != guest) return;  // stopped meanwhile
+        guest.destroy();
+        power.delete();
+        pb.environment().put("ROOTSPACE_T0", Long.toString(System.currentTimeMillis()));
+        guestProc = pb.start();
+        watchPower(app, guestProc, pb, power);
     }
 
     static synchronized void stop() {

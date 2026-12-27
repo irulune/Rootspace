@@ -26,7 +26,7 @@ mkdir -p "$OUT"
 echo "== Building liblinuxdisplay.so (Android NDK arm64)"
 "$CC" -O3 -march=armv8-a -fomit-frame-pointer -Wall -Wextra -std=c11 -fPIE -pie \
   -o "$OUT/liblinuxdisplay.so" \
-  linux/display/rootspace-linux-display.c \
+  linux/display/rootspace-linux-display.c linux/display/audio-relay.c \
   -pthread
 "$STRIP" "$OUT/liblinuxdisplay.so"
 
@@ -35,14 +35,14 @@ if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
   echo "== Building liblinuxbridge.so (glibc arm64)"
   aarch64-linux-gnu-gcc -O3 -march=armv8-a -fomit-frame-pointer -Wall -Wextra -std=c11 \
     -o "$OUT/liblinuxbridge.so" \
-    linux/guest/rootspace-linux-bridge.c \
+    linux/guest/rootspace-linux-bridge.c linux/guest/rootspace-logind.c \
     -lpthread -ldl
   aarch64-linux-gnu-strip "$OUT/liblinuxbridge.so" 2>/dev/null || true
 elif [ "$(uname -m)" = "aarch64" ] && [ -f /lib/aarch64-linux-gnu/libc.so.6 ] && command -v gcc >/dev/null 2>&1; then
   echo "== Building liblinuxbridge.so (native glibc aarch64)"
   gcc -O3 -march=armv8-a -fomit-frame-pointer -Wall -Wextra -std=c11 \
     -o "$OUT/liblinuxbridge.so" \
-    linux/guest/rootspace-linux-bridge.c \
+    linux/guest/rootspace-linux-bridge.c linux/guest/rootspace-logind.c \
     -lpthread -ldl
 else
   echo "build-linux.sh: skipping liblinuxbridge.so (install gcc-aarch64-linux-gnu)"

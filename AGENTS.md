@@ -63,6 +63,11 @@ desktop command at 753 s, `xfdesktop` at 787 s, first picture at 795 s. pacman u
 Second boot measured 2026-12-27 14:33 (same phone, 1280x720): first picture 4.1 s after boot,
 `xfdesktop` at 6 s of script time. The 30 s goal is met for normal boots.
 
+Sound and power (not built as an APK or tried on device): PulseAudio's pipe sink feeds
+`linux/display/audio-relay.c`, which serves AudioLink on `audio.sock`. Shut down and restart go
+through `linux/guest/rootspace-logind.c` or the `poweroff`/`reboot` wrappers
+(`LinuxServices.java`) to `/run/rootspace/power`. Relay and logind tested on x86-64 Ubuntu.
+
 Next:
 1. Confirm the monitor size fix on device; get a stopwatch time at 1280x720 and the ZIP.
 2. `TIMING:` lines now give ms from boot to the script start and to the first picture (first
