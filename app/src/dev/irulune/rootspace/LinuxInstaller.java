@@ -451,7 +451,8 @@ final class LinuxInstaller {
                 String trimmed = line.trim();
                 if (trimmed.matches("^#?\\s*DisableSandbox(Filesystem|Syscalls)?\\b.*")
                         || trimmed.matches("^#?\\s*ParallelDownloads\\b.*")
-                        || trimmed.matches("^#?\\s*DisableDownloadTimeout\\b.*")) {
+                        || trimmed.matches("^#?\\s*DisableDownloadTimeout\\b.*")
+                        || trimmed.startsWith("NoExtract = usr/share/man/")) {
                     continue;
                 }
                 if (trimmed.matches("^#?\\s*DownloadUser\\b.*")) {
@@ -464,6 +465,10 @@ final class LinuxInstaller {
                     out.append("DisableSandbox\n");
                     out.append("ParallelDownloads = 8\n");
                     out.append("DisableDownloadTimeout\n");
+                    // Fewer files to write through PRoot. English messages stay.
+                    out.append("NoExtract = usr/share/man/* usr/share/doc/* usr/share/info/* "
+                            + "usr/share/gtk-doc/* usr/share/help/* usr/share/locale/* "
+                            + "!usr/share/locale/en* !usr/share/locale/locale.alias\n");
                 }
             }
             String patched = out.toString();
@@ -714,6 +719,7 @@ final class LinuxInstaller {
                 + "  touch /var/lib/rootspace/.keys_ready\n"
                 + "fi\n"
                 + "\n"
+                + "echo \"TIMING: keyring ready after ${SECONDS}s\"\n"
                 + "DE_MARKER=\"/var/lib/rootspace/.de_" + env.id + "_ready\"\n"
                 + "if [ ! -f \"$DE_MARKER\" ]; then\n"
                 + "  echo \"[2/3] Upgrading system & installing " + env.label + " (parallel=8)...\"\n"
@@ -722,6 +728,9 @@ final class LinuxInstaller {
                 + "    rm -f /var/lib/pacman/db.lck\n"
                 + "  fi\n"
                 + "  rm -f /var/lib/pacman/sync/*.db /var/lib/pacman/sync/*.part\n"
+                // No udev or journal here: these hooks only cost time.
+                + "  mkdir -p /etc/pacman.d/hooks\n"
+                + "  for h in 30-systemd-hwdb 30-systemd-catalog; do ln -sf /dev/null /etc/pacman.d/hooks/$h.hook; done\n"
                 + "  IGNORE=\"linux-aarch64,linux-firmware,linux-firmware-whence,mkinitcpio\"\n"
                 + "# An interrupted install leaves records without desc/files: drop them so pacman reinstalls.\n"
                 + "  for d in /var/lib/pacman/local/*/; do\n"
@@ -738,6 +747,7 @@ final class LinuxInstaller {
                 + "  fi\n"
                 + "fi\n"
                 + "\n"
+                + "echo \"TIMING: packages ready after ${SECONDS}s\"\n"
                 + extraEnsure
                 + "\n"
                 + "if ! command -v Xvfb >/dev/null 2>&1; then\n"

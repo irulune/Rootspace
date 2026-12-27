@@ -53,6 +53,9 @@ with `xrandr` on an Xvfb 26.1.0 build; not yet confirmed on device.
 keyboard (`LinuxKeyboard.java`; non-ASCII goes on HID page 0xFF10), a new key row and palette.
 Not yet tried on device.
 
+First boot: skips docs and non-English messages (`NoExtract`) and the hwdb and catalog hooks; new
+boot picture in `draw_boot`. Speed gain not measured: compare the `TIMING:` lines of a fresh install.
+
 Next:
 1. Confirm the monitor size fix on device; get a stopwatch time at 1280x720 and the ZIP.
 2. `TIMING:` lines now give ms from boot to the script start and to the first picture (first
