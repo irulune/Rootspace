@@ -815,7 +815,9 @@ def main(argv: list[str] | None = None) -> int:
                     f"{patched_count} changed patch(es))"
                 )
 
-        if not args.skip_patches:
+        # A tree without GPU patches (the Linux-only branch) has nothing to check. An
+        # explicit --patches-dir must still exist.
+        if not args.skip_patches and (args.patches_dir is not None or patches_dir.exists()):
             series_count, total_patches, patch_errors = check_gpu_patches_tree(
                 patches_dir
             )

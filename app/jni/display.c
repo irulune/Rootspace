@@ -38,7 +38,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#include "../../kernel/display_link.h"
+#include "display_link.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "Rootspace", __VA_ARGS__)
 

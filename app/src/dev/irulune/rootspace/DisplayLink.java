@@ -9,7 +9,7 @@ import android.view.SurfaceControl;
 import android.view.SurfaceView;
 
 /**
- * The panel's pictures with no copy (app/jni/display.c, kernel/display_link.h): the buffers the
+ * The panel's pictures with no copy (app/jni/display.c, app/jni/display_link.h): the buffers the
  * GPU drew them into, set on a layer over the panel's view. Where the device or the system
  * has none of it (no library, Android before 10), nothing here does anything and the panel
  * shows the frames the panel link brings.
