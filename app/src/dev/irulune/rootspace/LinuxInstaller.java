@@ -730,8 +730,8 @@ final class LinuxInstaller {
                 + "  rm -f /var/lib/pacman/sync/*.db /var/lib/pacman/sync/*.part\n"
                 // No udev or journal here: these hooks only cost time.
                 + "  mkdir -p /etc/pacman.d/hooks\n"
-                + "  for h in 30-systemd-hwdb 30-systemd-catalog; do ln -sf /dev/null /etc/pacman.d/hooks/$h.hook; done\n"
-                + "  IGNORE=\"linux-aarch64,linux-firmware,linux-firmware-whence,mkinitcpio\"\n"
+                + "  for h in 30-systemd-hwdb 30-systemd-catalog 90-mkinitcpio-install; do ln -sf /dev/null /etc/pacman.d/hooks/$h.hook; done\n"
+                + "  IGNORE=\"linux-aarch64,linux-firmware*,mkinitcpio\"\n"
                 + "# An interrupted install leaves records without desc/files: drop them so pacman reinstalls.\n"
                 + "  for d in /var/lib/pacman/local/*/; do\n"
                 + "    if [ ! -s \"$d/desc\" ] || [ ! -f \"$d/files\" ]; then echo \"Removing broken record $d\"; rm -rf \"$d\"; fi\n"
