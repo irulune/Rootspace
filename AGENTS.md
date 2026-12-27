@@ -56,6 +56,10 @@ Not yet tried on device.
 First boot: skips docs and non-English messages (`NoExtract`) and the hwdb and catalog hooks; new
 boot picture in `draw_boot`. Speed gain not measured: compare the `TIMING:` lines of a fresh install.
 
+First boot measured 2026-12-27 (Infinix X6856, 12 GB, 1280x720, build without the changes above):
+desktop command at 753 s, `xfdesktop` at 787 s, first picture at 795 s. pacman upgraded ten
+`linux-firmware-*` packages and built an initramfs; both are now skipped. Not yet re-measured.
+
 Next:
 1. Confirm the monitor size fix on device; get a stopwatch time at 1280x720 and the ZIP.
 2. `TIMING:` lines now give ms from boot to the script start and to the first picture (first
