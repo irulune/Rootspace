@@ -31,10 +31,10 @@ final class ThemePrefs {
         prefs(context).edit().putInt(KEY, mode).apply();
     }
 
-    /** Optional Android 12+ Monet wallpaper palette; defaults to the original green theme. */
+    /** Material You: the Android 12+ wallpaper palette, on unless switched off. */
     static boolean monet(Context context) {
         return android.os.Build.VERSION.SDK_INT >= 31
-                && WatchSettings.flag(context, KEY_MONET, false);
+                && WatchSettings.flag(context, KEY_MONET, true);
     }
 
     static void setMonet(Context context, boolean enabled) {
