@@ -60,6 +60,9 @@ First boot measured 2026-12-27 (Infinix X6856, 12 GB, 1280x720, build without th
 desktop command at 753 s, `xfdesktop` at 787 s, first picture at 795 s. pacman upgraded ten
 `linux-firmware-*` packages and built an initramfs; both are now skipped. Not yet re-measured.
 
+Second boot measured 2026-12-27 14:33 (same phone, 1280x720): first picture 4.1 s after boot,
+`xfdesktop` at 6 s of script time. The 30 s goal is met for normal boots.
+
 Next:
 1. Confirm the monitor size fix on device; get a stopwatch time at 1280x720 and the ZIP.
 2. `TIMING:` lines now give ms from boot to the script start and to the first picture (first
