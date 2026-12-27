@@ -33,6 +33,7 @@
 
 /* PanelLink wire magics (kernel/hostlink.h, little-endian) */
 #define ID_FRAME         0x42464449u /* 'IDFB' */
+#define ID_ROWS          0x57524449u /* 'IDRW': only the rows that changed, y0 | count << 16 */
 #define ID_POWER         0x57504449u /* 'IDPW' */
 #define ID_CLOCK_REPLY   0x53544449u /* 'IDTS' */
 #define ID_TOUCH         0x43544449u /* 'IDTC' */
@@ -431,7 +432,11 @@ static void serve_panel_client(int fd) {
 
     struct IlfbHeader *hdr = (struct IlfbHeader *)g_fb_map;
     uint8_t *px_copy = (uint8_t *)malloc((size_t)g_width * (size_t)g_height * 4u);
-    if (!px_copy) {
+    uint8_t *px_sent = (uint8_t *)malloc((size_t)g_width * (size_t)g_height * 4u);
+    bool sent = false; /* a new client needs a whole frame first */
+    if (!px_copy || !px_sent) {
+        free(px_copy);
+        free(px_sent);
         atomic_store(&ctx.alive, false);
         shutdown(fd, SHUT_RDWR);
         pthread_join(rt, NULL);
@@ -459,11 +464,27 @@ static void serve_panel_client(int fd) {
                 uint32_t seq2 = atomic_load_explicit((_Atomic uint32_t *)&hdr->seq, memory_order_acquire);
                 if (seq2 == seq1) {
                     uint32_t fh[4] = { ID_FRAME, w, h, seq1 };
-                    if (!write_frame_iov(fd, fh, sizeof(fh), px_copy, bytes)) {
-                        break;
+                    size_t row = (size_t)w * 4u;
+                    uint32_t y0 = 0, y1 = h;
+                    if (sent) {
+                        while (y0 < h && memcmp(px_copy + y0 * row, px_sent + y0 * row, row) == 0) y0++;
+                        while (y1 > y0 && memcmp(px_copy + (y1 - 1) * row, px_sent + (y1 - 1) * row, row) == 0) y1--;
+                    }
+                    if (y0 < y1) {
+                        if (y1 - y0 < h) {
+                            fh[0] = ID_ROWS;
+                            fh[3] = y0 | ((y1 - y0) << 16);
+                        }
+                        if (!write_frame_iov(fd, fh, sizeof(fh), px_copy + y0 * row, (size_t)(y1 - y0) * row)) {
+                            break;
+                        }
+                        uint8_t *t = px_sent;
+                        px_sent = px_copy;
+                        px_copy = t;
+                        sent = true;
+                        last_frame_ns = now_ns;
                     }
                     last_seq = seq1;
-                    last_frame_ns = now_ns;
                     odd_since_ns = 0;
                 }
             }
@@ -473,6 +494,7 @@ static void serve_panel_client(int fd) {
     }
 
     free(px_copy);
+    free(px_sent);
     atomic_store(&ctx.alive, false);
     shutdown(fd, SHUT_RDWR);
     pthread_join(rt, NULL);

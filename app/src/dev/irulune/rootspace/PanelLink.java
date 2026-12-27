@@ -20,6 +20,7 @@ import java.nio.ByteOrder;
  */
 final class PanelLink {
     static final int FRAME = 0x42464449;  // 'IDFB'
+    private static final int ROWS = 0x57524449;  // 'IDRW': the frame's changed rows (Linux)
     static final int POWER = 0x57504449;  // 'IDPW': also the first thing a server sends
     private static final int TOUCH = 0x43544449;  // 'IDTC'
     private static final int TRACKPAD = 0x50544449;  // 'IDTP'
@@ -425,7 +426,8 @@ final class PanelLink {
         frameBuffer = null;
     }
 
-    private void readFrame(DataInputStream in, int width, int height) throws IOException {
+    private void readFrame(DataInputStream in, int width, int height, int first, int rows)
+            throws IOException {
         int size = width * height * 4;
         ByteBuffer pixels = frameBuffer;
         if (pixels == null) pixels = spare.get();
@@ -436,7 +438,8 @@ final class PanelLink {
         // Only the reader touches the bytes. Publish before the callback so a
         // concurrent handoff can drop the cache without interrupting this read.
         frameBuffer = pixels;
-        in.readFully(pixels.array(), 0, size);
+        // The rows not sent are still here from the frames before.
+        in.readFully(pixels.array(), first * width * 4, rows * width * 4);
         if (!running) return;
         pixels.rewind();
         if (!listener.onFrame(width, height, pixels)) releaseFrameBuffer();
@@ -503,7 +506,10 @@ final class PanelLink {
                         if (a == LOCATION_SENSOR) LocationLink.setDemanded(context, this, b != 0);
                         else sensors.rate(a, b);
                     } else if (magic == FRAME && a > 0 && b > 0 && a <= 8192 && b <= 8192) {
-                        readFrame(in, a, b);
+                        readFrame(in, a, b, 0, b);
+                    } else if (magic == ROWS && a > 0 && b > 0 && a <= 8192 && b <= 8192
+                            && (c & 0xffff) + (c >>> 16) <= b) {
+                        readFrame(in, a, b, c & 0xffff, c >>> 16);
                     } else if (magic == CURSOR_IMAGE && a > 0 && b > 0 && a <= 1024 && b <= 1024) {
                         int size = a * b * 4;
                         if (cursorPixels == null || cursorPixels.capacity() != size) {
