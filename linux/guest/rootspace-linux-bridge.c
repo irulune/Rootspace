@@ -692,6 +692,17 @@ static bool damage_take(struct DamageWatch *w) {
     return any;
 }
 
+/* The app's frame cap while the phone is hot (frames a second); 0 when there is none. */
+static uint64_t read_cap_interval_us(const char *path) {
+    char buf[8] = {0};
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    int fps = n > 0 ? atoi(buf) : 0;
+    return fps > 0 && fps <= 60 ? 1000000ull / (uint64_t)fps : 0;
+}
+
 static int run_xvfb(const char *fb_path, const char *xvfb_path,
                     const char *input_socket, const char *display_name) {
     uint32_t dst_w = 0, dst_h = 0;
@@ -777,6 +788,12 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     fprintf(stderr, "rootspace-linux-bridge: XDamage %s\n", watching ? "on" : "unavailable");
     uint64_t last_scan_ns = 0;
 
+    char cap_path[512];
+    const char *slash = strrchr(fb_path, '/');
+    snprintf(cap_path, sizeof(cap_path), "%.*sthermal_fps",
+             slash ? (int)(slash - fb_path + 1) : 0, fb_path);
+    uint64_t cap_us = 0, cap_read_ns = 0;
+
     while (!g_stop) {
         uint64_t t0_ns = monotonic_ns();
         bool changed = false;
@@ -822,6 +839,11 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         uint64_t target_us = ((t0_ns - last_active_ns) < 500000000ull)
                 ? active_interval_us
                 : idle_interval_us;
+        if (t0_ns - cap_read_ns >= 1000000000ull) {
+            cap_read_ns = t0_ns;
+            cap_us = read_cap_interval_us(cap_path);
+        }
+        if (target_us < cap_us) target_us = cap_us;
         if (elapsed_us < target_us) {
             usleep((useconds_t)(target_us - elapsed_us));
         }
