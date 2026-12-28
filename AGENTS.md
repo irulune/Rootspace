@@ -30,7 +30,9 @@ Done:
 - Boot is timed up to the first picture.
 - XDamage: an idle screen is compared twice a second instead of 20 times. On x86-64 with
   `Xvfb`, idle bridge CPU went from 1.40% to 0.30%. Not tried on a device.
-- PRoot is built with `-O3` (speed gain not measured).
+- PRoot compiler flags do not matter. On x86-64 with gcc, a process and file heavy script took
+  2.44 s under PRoot with `-O2`, `-O3` or `-O3 -flto` (0.57 s without PRoot). The build uses `-O3`;
+  do not spend time on LTO. Not measured with the NDK on arm64.
 
 Open (needs a device):
 
@@ -39,4 +41,3 @@ Open (needs a device):
   Compare the `TIMING: xfdesktop running` line over several boots with and without it, and keep
   it only if faster (iDroid: `kernel/launch_boost.h`).
 - Compare Zink with software rendering; make it the default only where it is stable and faster.
-- Try LTO on PRoot.
