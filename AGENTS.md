@@ -35,7 +35,8 @@ Done:
 Open (needs a device):
 
 - Check that the cursor and the screen update normally with XDamage.
-- Try running desktop startup on the fast cores for a short time, then release them
-  (iDroid: `kernel/launch_boost.h`). Child processes inherit the affinity.
+- Fast-core startup boost: built, off by default. `touch /root/.rootspace-boost` turns it on.
+  Compare the `TIMING: xfdesktop running` line over several boots with and without it, and keep
+  it only if faster (iDroid: `kernel/launch_boost.h`).
 - Compare Zink with software rendering; make it the default only where it is stable and faster.
 - Try LTO on PRoot.
