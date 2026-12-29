@@ -504,7 +504,7 @@ final class LinuxInstaller {
         tryChmod(bwrap.getPath(), 0755);
 
         writeSessionScript(new File(localBin, "rootspace-linux-session"), env,
-                LinuxDesktop.resolution(c), LinuxDesktop.useVulkanZink(c));
+                LinuxDesktop.resolution(c), LinuxDesktop.useVulkanZink(c), LinuxDesktop.fpsCap(c));
     }
 
     private static boolean shouldRankMirrors(File mirrorlist, File deMarker) {
@@ -603,13 +603,8 @@ final class LinuxInstaller {
     }
 
     static void writeSessionScript(File script, LinuxDesktop.Environment env,
-                                   LinuxDesktop.Resolution res, boolean vulkanZink) throws IOException {
-        String gpuEnv = vulkanZink
-                ? "export MESA_LOADER_DRIVER_OVERRIDE=zink\n"
-                + "export GALLIUM_DRIVER=zink\n"
-                + "export LIBGL_ALWAYS_SOFTWARE=0\n"
-                + "export vblank_mode=0\n"
-                : "_CORES=$(nproc 2>/dev/null || echo 4)\n"
+                                   LinuxDesktop.Resolution res, boolean vulkanZink, int fps) throws IOException {
+        String software = "_CORES=$(nproc 2>/dev/null || echo 4)\n"
                 + "_LP=$(( _CORES / 2 ))\n"
                 + "[ \"$_LP\" -lt 2 ] && _LP=2\n"
                 + "[ \"$_LP\" -gt 4 ] && _LP=4\n"
@@ -617,6 +612,14 @@ final class LinuxInstaller {
                 + "export vblank_mode=0\n"
                 + "export LIBGL_ALWAYS_SOFTWARE=1\n"
                 + "export WLR_RENDERER_ALLOW_SOFTWARE=1\n";
+        String gpuEnv = vulkanZink
+                ? "if ls /usr/share/vulkan/icd.d/*.json >/dev/null 2>&1; then\n"
+                + "export MESA_LOADER_DRIVER_OVERRIDE=zink\n"
+                + "export GALLIUM_DRIVER=zink\n"
+                + "export LIBGL_ALWAYS_SOFTWARE=0\n"
+                + "export vblank_mode=0\n"
+                + "else\n" + software + "fi\n"
+                : software;
 
         String hyprSeed = env == LinuxDesktop.Environment.HYPRLAND
                 ? "if [ ! -f /root/.config/hypr/hyprland.conf ]; then\n"
@@ -678,6 +681,7 @@ final class LinuxInstaller {
                 + "export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin\n"
                 + "export LANG=C.UTF-8\n"
                 + "export DISPLAY=:0\n"
+                + "export ROOTSPACE_FPS=" + fps + "\n"
                 + "export XDG_RUNTIME_DIR=/tmp/runtime-0\n"
                 + "export NO_AT_BRIDGE=1\n"
                 // Firefox's process sandbox does not work under PRoot and its tabs crash.
@@ -838,7 +842,26 @@ final class LinuxInstaller {
                 + "echo \"TIMING: launching desktop after ${SECONDS}s\"\n"
                 + "( for _ in $(seq 1 120); do grep -qx xfdesktop /proc/[0-9]*/comm 2>/dev/null && { echo \"TIMING: xfdesktop running after ${SECONDS}s\"; break; }; sleep 1; done ) &\n"
                 + "set +e\n"
-                + env.sessionCommand + "\n"
+                + "cat > /usr/local/bin/rootspace-desktop <<'DESKTOP'\n" + env.sessionCommand + "\nDESKTOP\n"
+                // The account asked for in setup; root if there is none or it cannot be used.
+                + "if [ -f /var/lib/rootspace/newuser ]; then\n"
+                + "  IFS=: read -r _U _P < /var/lib/rootspace/newuser\n"
+                + "  id \"$_U\" >/dev/null 2>&1 || useradd -m -s /bin/bash \"$_U\"\n"
+                + "  if printf '%s:%s\\n' \"$_U\" \"$_P\" | chpasswd; then\n"
+                + "    mkdir -p /etc/sudoers.d; echo \"$_U ALL=(ALL:ALL) ALL\" > /etc/sudoers.d/rootspace\n"
+                + "    printf %s \"$_U\" > /var/lib/rootspace/user; rm -f /var/lib/rootspace/newuser\n"
+                + "  fi\n"
+                + "  unset _P\n"
+                + "fi\n"
+                + "_U=$(cat /var/lib/rootspace/user 2>/dev/null)\n"
+                + "if [ -n \"$_U\" ] && su \"$_U\" -c true; then\n"
+                + "  _H=/home/$_U; mkdir -p \"$_H/.config\" /tmp/runtime-user\n"
+                + "  cp -rn /root/.config/. \"$_H/.config/\" 2>/dev/null\n"
+                + "  chown -R \"$_U\" \"$_H/.config\" /tmp/runtime-user; chmod 700 /tmp/runtime-user\n"
+                + "  su \"$_U\" -c \"HOME=$_H XDG_RUNTIME_DIR=/tmp/runtime-user bash /usr/local/bin/rootspace-desktop\"\n"
+                + "else\n"
+                + "  bash /usr/local/bin/rootspace-desktop\n"
+                + "fi\n"
                 + "RC=$?\n"
                 + "kill \"$WATCH_PID\" 2>/dev/null\n"
                 + "set -e\n"

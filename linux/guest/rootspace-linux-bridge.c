@@ -714,7 +714,9 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     bool first_frame = true;
     bool painted = false; /* the root window is black until the desktop draws over it */
     uint64_t last_active_ns = monotonic_ns();
-    const uint64_t active_interval_us = 16666ull; /* 60 Hz */
+    const char *cap_env = getenv("ROOTSPACE_FPS");
+    const int cap = cap_env ? atoi(cap_env) : 0;
+    const uint64_t active_interval_us = (cap >= 10 && cap < 60) ? 1000000ull / (unsigned)cap : 16666ull;
     const uint64_t idle_interval_us = 50000ull;   /* 20 Hz */
 
     while (!g_stop) {

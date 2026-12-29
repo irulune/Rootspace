@@ -5,6 +5,8 @@ emulation. This branch is Linux only.
 
 - `linux/`: display relay, sound relay, guest bridge ([linux/README.md](linux/README.md)).
 - `app/src/dev/irulune/rootspace/Linux*.java`: install, session script, controls.
+- `HomeActivity`, `Kit`, `Distro`: setup, home and search. Untested on a device: user account
+  under PRoot, sleep (SIGSTOP), trackpad mode, FPS cap.
 - Build: `scripts/build-linux.sh`, then `scripts/build-apk.sh`.
 
 ## Still to do

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Written by tools/gen_logo.py. -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M32,40L48,54L32,68" android:strokeColor="#3DDC84" android:strokeWidth="7"
-        android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M54,68L76,68" android:strokeColor="#F5F5F7" android:strokeWidth="7"
-        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#1F3A4D" android:pathData="M54,24C40,24 34,36 34,50C34,58 30,64 30,70C30,80 42,84 54,84C66,84 78,80 78,70C78,64 74,58 74,50C74,36 68,24 54,24Z" android:fillType="evenOdd" />
+    <path android:fillColor="#F5F5F7" android:pathData="M54,50C45,50 41,62 41,70C41,77 47,79 54,79C61,79 67,77 67,70C67,62 63,50 54,50Z" />
+    <path android:fillColor="#F5F5F7" android:pathData="M46,35a5,6 0,1 0,0.1,0ZM62,35a5,6 0,1 0,0.1,0Z" />
+    <path android:fillColor="#0A141C" android:pathData="M47,39a2.2,2.6 0,1 0,0.1,0ZM61,39a2.2,2.6 0,1 0,0.1,0Z" />
+    <path android:fillColor="#FFB340" android:pathData="M48,49L54,45L60,49L54,54ZM40,81a8,4 0,1 0,0.1,0ZM68,81a8,4 0,1 0,0.1,0Z" />
 </vector>

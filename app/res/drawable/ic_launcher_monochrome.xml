@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Written by tools/gen_logo.py. -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M32,40L48,54L32,68" android:strokeColor="#FFFFFF" android:strokeWidth="7"
-        android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M54,68L76,68" android:strokeColor="#FFFFFF" android:strokeWidth="7"
-        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M54,24C40,24 34,36 34,50C34,58 30,64 30,70C30,80 42,84 54,84C66,84 78,80 78,70C78,64 74,58 74,50C74,36 68,24 54,24ZM54,50C45,50 41,62 41,70C41,77 47,79 54,79C61,79 67,77 67,70C67,62 63,50 54,50Z" android:fillType="evenOdd" />
 </vector>

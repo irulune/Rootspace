@@ -78,6 +78,11 @@ public final class SetupActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (!LinuxInstaller.isInstalled(this)) {  // Linux is set up by HomeActivity
+            startActivity(new Intent(this, HomeActivity.class));
+            finish();
+            return;
+        }
         ui = new Ui(this);
         WHITE = ui.textPrimary;
         GREY = ui.textSecondary;

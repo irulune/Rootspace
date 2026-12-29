@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#000000</color>
+    <color name="ic_launcher_background">#4CB4F0</color>
 
     <!-- Ink blue-black canvas, slate surfaces, one sky-blue accent; green only means success. -->
     <color name="bg">#FF0B1117</color>

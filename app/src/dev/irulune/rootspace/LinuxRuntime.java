@@ -198,6 +198,42 @@ final class LinuxRuntime {
         watchPower(app, guestProc, pb, power);
     }
 
+    /** Freezes (or thaws) every guest process: the nearest thing to sleep without root. */
+    static synchronized void sleep(boolean on) {
+        java.util.List<Integer> guest = new ArrayList<>();
+        java.util.Set<Integer> tree = new java.util.HashSet<>();
+        tree.add(android.os.Process.myPid());
+        boolean grew = true;
+        File[] procs = new File("/proc").listFiles();
+        if (procs == null) return;
+        while (grew) {
+            grew = false;
+            for (File p : procs) {
+                try {
+                    int pid = Integer.parseInt(p.getName());
+                    if (tree.contains(pid)) continue;
+                    String stat = new String(java.nio.file.Files.readAllBytes(new File(p, "stat").toPath()));
+                    int parent = Integer.parseInt(stat.substring(stat.lastIndexOf(')') + 2).split(" ")[1]);
+                    if (!tree.contains(parent)) continue;
+                    String cmd = new String(java.nio.file.Files.readAllBytes(new File(p, "cmdline").toPath()));
+                    if (cmd.contains(DISPLAY_BIN)) continue;
+                    tree.add(pid);
+                    guest.add(pid);  // parents first: PRoot, the tracer, stops before its tracees
+                    grew = true;
+                } catch (IOException | NumberFormatException ignored) { }
+            }
+        }
+        int signal = on ? android.system.OsConstants.SIGSTOP : android.system.OsConstants.SIGCONT;
+        for (int pass = 0; pass < (on ? 1 : 2); pass++) {
+            if (pass == 1) android.os.SystemClock.sleep(200);  // PRoot may pass the old stop on
+            for (int pid : guest) {
+                try {
+                    android.system.Os.kill(pid, signal);
+                } catch (android.system.ErrnoException ignored) { }
+            }
+        }
+    }
+
     static synchronized void stop() {
         if (guestProc != null) {
             guestProc.destroy();

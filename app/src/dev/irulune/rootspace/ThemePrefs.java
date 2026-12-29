@@ -34,7 +34,7 @@ final class ThemePrefs {
     /** Material You: the Android 12+ wallpaper palette, on unless switched off. */
     static boolean monet(Context context) {
         return android.os.Build.VERSION.SDK_INT >= 31
-                && WatchSettings.flag(context, KEY_MONET, true);
+                && WatchSettings.flag(context, KEY_MONET, false);
     }
 
     static void setMonet(Context context, boolean enabled) {
@@ -47,16 +47,19 @@ final class ThemePrefs {
     }
 
     static int bg(Context c) {
+        if (!monet(c)) return isDark(c) ? Distro.last(c).bg : Distro.last(c).lightBg;
         return pick(c, R.color.bg,
                 android.R.color.system_neutral1_1000, android.R.color.system_neutral1_50);
     }
 
     static int card(Context c) {
+        if (!monet(c)) return isDark(c) ? Distro.last(c).card : Distro.last(c).lightCard;
         return pick(c, R.color.card,
                 android.R.color.system_neutral1_900, android.R.color.system_neutral1_0);
     }
 
     static int line(Context c) {
+        if (!monet(c)) return isDark(c) ? Distro.last(c).line : Distro.last(c).lightLine;
         return pick(c, R.color.line,
                 android.R.color.system_neutral2_700, android.R.color.system_neutral2_200);
     }
@@ -72,6 +75,7 @@ final class ThemePrefs {
     }
 
     static int accent(Context c) {
+        if (!monet(c)) return isDark(c) ? Distro.last(c).accent : Distro.last(c).lightAccent;
         return pick(c, R.color.accent,
                 android.R.color.system_accent1_200, android.R.color.system_accent1_600);
     }

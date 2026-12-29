@@ -414,7 +414,9 @@ public class MainActivity extends Activity {
         if (!Device.current(this).wifiBridge()) WifiLink.stop();
         if (Setup.needed(this)) {  // a device not set up yet: the guide first
             WifiLink.stop();
-            startActivity(new android.content.Intent(this, SetupActivity.class));
+            startActivity(new android.content.Intent(this,
+                    LinuxInstaller.isInstalled(this) && getSharedPreferences("setup", MODE_PRIVATE).getBoolean("done", false)
+                            ? SetupActivity.class : HomeActivity.class));
             finish();
             return;
         }

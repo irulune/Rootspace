@@ -117,8 +117,19 @@ final class LinuxDesktop {
         prefs(c).edit().putString(KEY_RES, res.id).apply();
     }
 
+    static boolean trackpad(Context c) {
+        // The default for new setups; an install from before keeps direct touch.
+        return prefs(c).getBoolean("trackpad",
+                !c.getSharedPreferences("setup", Context.MODE_PRIVATE).getBoolean("done", false));
+    }
+
+    static int fpsCap(Context c) {
+        return prefs(c).getInt("fps_cap", 0);
+    }
+
     static boolean useVulkanZink(Context c) {
-        return prefs(c).getBoolean(KEY_GPU, false);
+        // On for new setups; an install from before keeps software drawing.
+        return prefs(c).getBoolean(KEY_GPU, !c.getSharedPreferences("setup", Context.MODE_PRIVATE).getBoolean("done", false));
     }
 
     static void setVulkanZink(Context c, boolean enabled) {

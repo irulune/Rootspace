@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
@@ -28,6 +29,11 @@ final class LinuxControls extends FrameLayout {
     private final boolean[] held = new boolean[3];
     private final LinuxKeyboard keyboard;
     private final TextView toggle;
+    private LinearLayout menu;
+    private float lastX, lastY, carryX, carryY, travel;
+    private int fingers;
+    private boolean dragging;
+    private View asleep;
 
     interface PanelLinkProvider {
         PanelLink get();
@@ -76,17 +82,42 @@ final class LinuxControls extends FrameLayout {
         addView(dock, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         toggle = new TextView(c);
-        toggle.setText("\u2328");
-        toggle.setContentDescription("Open keyboard");
+        toggle.setContentDescription("Desktop menu");
         toggle.setTextColor(ThemePrefs.onAccent(c));
         toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         toggle.setGravity(Gravity.CENTER);
-        toggle.setBackground(background(ThemePrefs.accent(c), 16));
-        toggle.setFocusable(true);
-        toggle.setOnClickListener(v -> setOpen(true));
+        toggle.setForeground(c.getDrawable(R.drawable.ic_launcher_foreground));
+        Kit.press(toggle, ThemePrefs.accent(c), 28, v -> showMenu(menu.getVisibility() != VISIBLE));
         LayoutParams lp = new LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END);
         lp.setMargins(0, 0, dp(16), dp(16));
         addView(toggle, lp);
+
+        if (LinuxDesktop.trackpad(c)) {
+            View pad = new View(c);
+            pad.setOnTouchListener(this::trackpad);
+            addView(pad, 1, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        }
+        menu = new LinearLayout(c);
+        menu.setPadding(dp(4), dp(4), dp(4), dp(4));
+        menu.setBackground(background(ThemePrefs.card(c), 30));
+        menu.setVisibility(GONE);
+        item("\u23FB", "Power", v -> power());
+        item("\u2328", "Keyboard", v -> setOpen(true));
+        item("\u21BA", "Reset input", v -> {
+            for (int i = 0; i < 3; i++) setModifier(i, false);
+            PanelLink link = linkProvider.get();
+            if (link != null) link.pointer(System.nanoTime(), 0, 1, 0.5f, 0.5f);
+        });
+        item("\u24D8", "Device info", v -> Dialogs.builder(c).setTitle("Device info")
+                .setMessage(Build.MANUFACTURER + " " + Build.MODEL + "\nAndroid " + Build.VERSION.RELEASE
+                        + "\nArch Linux ARM, " + LinuxDesktop.environment(c).label
+                        + "\n" + LinuxDesktop.resolution(c).width + " \u00D7 " + LinuxDesktop.resolution(c).height)
+                .setPositiveButton(android.R.string.ok, null).show());
+        item("\u263E", "Sleep", v -> sleep());
+        LayoutParams mp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        mp.setMargins(0, 0, dp(80), dp(16));
+        addView(menu, mp);
 
         if (Build.VERSION.SDK_INT >= 30) {
             // The key row sits on top of the Android keyboard.
@@ -97,6 +128,137 @@ final class LinuxControls extends FrameLayout {
                 return insets;
             });
         }
+    }
+
+    private void item(String glyph, String name, View.OnClickListener click) {
+        TextView t = new TextView(getContext());
+        t.setText(glyph);
+        t.setContentDescription(name);
+        t.setTooltipText(name);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        t.setTextColor(ThemePrefs.textPrimary(getContext()));
+        t.setGravity(Gravity.CENTER);
+        Kit.press(t, ThemePrefs.card(getContext()), 24, v -> {
+            showMenu(false);
+            click.onClick(v);
+        });
+        menu.addView(t, new LinearLayout.LayoutParams(dp(48), dp(48)));
+    }
+
+    private void showMenu(boolean open) {
+        menu.animate().cancel();
+        if (open) {
+            menu.setVisibility(VISIBLE);
+            menu.setAlpha(0);
+            menu.setTranslationX(dp(32));
+            menu.animate().alpha(1).translationX(0).setDuration(180).withEndAction(null).start();
+        } else {
+            menu.setVisibility(GONE);
+        }
+    }
+
+    private void power() {
+        Context c = getContext();
+        android.app.Activity a = activity();
+        Dialogs.builder(c).setTitle("Power")
+                .setItems(new String[] {"Shut down", "Restart", "Leave to Home (keeps running)"}, (d, which) -> {
+                    if (which == 2) {
+                        c.startActivity(new Intent(c, HomeActivity.class));
+                        return;
+                    }
+                    new Thread(() -> {
+                        if (which == 0) Kernel.shutdown(c.getApplicationContext());
+                        else Kernel.restart(c.getApplicationContext());
+                        post(() -> {
+                            if (a == null) return;
+                            if (which == 1) a.recreate();
+                            else {
+                                c.startActivity(new Intent(c, HomeActivity.class));
+                                a.finish();
+                            }
+                        });
+                    }).start();
+                }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private android.app.Activity activity() {
+        Context c = getContext();
+        while (c instanceof android.content.ContextWrapper) {
+            if (c instanceof android.app.Activity) return (android.app.Activity) c;
+            c = ((android.content.ContextWrapper) c).getBaseContext();
+        }
+        return null;
+    }
+
+    private void sleep() {
+        TextView cover = new TextView(getContext());
+        cover.setText("Asleep. Tap to wake.");
+        cover.setTextColor(0xFF9AA8B5);
+        cover.setBackgroundColor(0xFF000000);
+        cover.setGravity(Gravity.CENTER);
+        cover.setOnClickListener(v -> {
+            wake();
+        });
+        addView(cover, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        asleep = cover;
+        LinuxRuntime.sleep(true);
+    }
+
+    private void wake() {
+        if (asleep == null) return;
+        LinuxRuntime.sleep(false);
+        removeView(asleep);
+        asleep = null;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        wake();  // never leave the guest frozen with no way back
+        super.onDetachedFromWindow();
+    }
+
+    /** Relative pointer: drag moves, tap clicks, two-finger tap right-clicks, hold then drag drags. */
+    private boolean trackpad(View v, MotionEvent e) {
+        PanelLink link = linkProvider.get();
+        if (link == null) return true;
+        float x = e.getX(), y = e.getY();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                lastX = x;
+                lastY = y;
+                travel = 0;
+                fingers = 1;
+                dragging = false;
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                fingers = e.getPointerCount();
+                break;
+            case MotionEvent.ACTION_MOVE: {
+                if (!dragging && travel < dp(8) && e.getEventTime() - e.getDownTime() > 450) dragging = true;
+                float dx = x - lastX + carryX, dy = y - lastY + carryY;
+                travel += Math.abs(x - lastX) + Math.abs(y - lastY);
+                carryX = dx - (int) dx;
+                carryY = dy - (int) dy;
+                lastX = x;
+                lastY = y;
+                link.pointer(System.nanoTime(), dragging ? 1 : 0, 0, (int) dx, (int) dy);
+                break;
+            }
+            case MotionEvent.ACTION_UP:
+                if (dragging) {
+                    link.pointer(System.nanoTime(), 0, 0, 0, 0);
+                } else if (travel < dp(8)) {
+                    link.pointer(System.nanoTime(), fingers > 1 ? 2 : 1, 0, 0, 0);
+                    link.pointer(System.nanoTime(), 0, 0, 0, 0);
+                }
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                link.pointer(System.nanoTime(), 0, 0, 0, 0);
+                break;
+            default:
+                break;
+        }
+        return true;
     }
 
     private void setOpen(boolean open) {
@@ -126,6 +288,11 @@ final class LinuxControls extends FrameLayout {
         key.setPadding(dp(8), 0, dp(8), 0);
         key.setBackground(background(ThemePrefs.line(getContext()), 24));
         key.setFocusable(true);
+        android.graphics.drawable.StateListDrawable over = new android.graphics.drawable.StateListDrawable();
+        over.addState(new int[] {android.R.attr.state_pressed}, background(0x55808890, 24));
+        over.addState(new int[] {android.R.attr.state_hovered}, background(0x33808890, 24));
+        over.addState(new int[] {android.R.attr.state_focused}, background(0x33808890, 24));
+        key.setForeground(over);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         lp.setMargins(dp(2), 0, dp(2), 0);
