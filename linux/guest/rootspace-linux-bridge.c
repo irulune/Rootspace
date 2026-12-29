@@ -637,72 +637,6 @@ static inline void convert_bgrx_to_rgba_row(uint32_t *dst, const uint32_t *src, 
     }
 }
 
-/*
- * XDamage tells whether anything drew since the last look, so an idle screen is not compared
- * row by row. It has its own X connection, apart from the input thread's. Without the
- * library or the extension every tick scans.
- */
-struct DamageWatch {
-    Display *dpy;
-    unsigned long damage;
-    int (*XPending)(Display *);
-    int (*XNextEvent)(Display *, void *);
-    int (*XSync)(Display *, int);
-    void (*XDamageSubtract)(Display *, unsigned long, unsigned long, unsigned long);
-};
-
-static bool damage_open(struct DamageWatch *w, const char *display_name) {
-    memset(w, 0, sizeof(*w));
-    void *x11 = dlopen("libX11.so.6", RTLD_LAZY);
-    void *xd = dlopen("libXdamage.so.1", RTLD_LAZY);
-    if (!x11 || !xd) return false;
-    Display *(*open_display)(const char *) = dlsym(x11, "XOpenDisplay");
-    unsigned long (*root_window)(Display *) = dlsym(x11, "XDefaultRootWindow");
-    int (*query)(Display *, int *, int *) = dlsym(xd, "XDamageQueryExtension");
-    unsigned long (*create)(Display *, unsigned long, int) = dlsym(xd, "XDamageCreate");
-    w->XPending = dlsym(x11, "XPending");
-    w->XNextEvent = dlsym(x11, "XNextEvent");
-    w->XSync = dlsym(x11, "XSync");
-    w->XDamageSubtract = dlsym(xd, "XDamageSubtract");
-    if (!open_display || !root_window || !query || !create || !w->XPending || !w->XNextEvent
-            || !w->XSync || !w->XDamageSubtract) {
-        return false;
-    }
-    Display *dpy = open_display(display_name);
-    int event_base = 0, error_base = 0;
-    if (!dpy || !query(dpy, &event_base, &error_base)) return false;
-    w->damage = create(dpy, root_window(dpy), 3 /* XDamageReportNonEmpty */);
-    w->XSync(dpy, 0);
-    w->dpy = dpy;
-    return true;
-}
-
-/* True when something drew since the last call; re-arms before the caller reads the pixels. */
-static bool damage_take(struct DamageWatch *w) {
-    long event[24]; /* sizeof(XEvent) */
-    bool any = false;
-    while (w->XPending(w->dpy) > 0) {
-        w->XNextEvent(w->dpy, event);
-        any = true;
-    }
-    if (any) {
-        w->XDamageSubtract(w->dpy, w->damage, 0, 0);
-        w->XSync(w->dpy, 0);
-    }
-    return any;
-}
-
-/* The app's frame cap while the phone is hot (frames a second); 0 when there is none. */
-static uint64_t read_cap_interval_us(const char *path) {
-    char buf[8] = {0};
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return 0;
-    ssize_t n = read(fd, buf, sizeof(buf) - 1);
-    close(fd);
-    int fps = n > 0 ? atoi(buf) : 0;
-    return fps > 0 && fps <= 60 ? 1000000ull / (uint64_t)fps : 0;
-}
-
 static int run_xvfb(const char *fb_path, const char *xvfb_path,
                     const char *input_socket, const char *display_name) {
     uint32_t dst_w = 0, dst_h = 0;
@@ -783,31 +717,12 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     const uint64_t active_interval_us = 16666ull; /* 60 Hz */
     const uint64_t idle_interval_us = 50000ull;   /* 20 Hz */
 
-    struct DamageWatch watch;
-    const bool watching = damage_open(&watch, display_name);
-    fprintf(stderr, "rootspace-linux-bridge: XDamage %s\n", watching ? "on" : "unavailable");
-    uint64_t last_scan_ns = 0;
-
-    char cap_path[512];
-    const char *slash = strrchr(fb_path, '/');
-    snprintf(cap_path, sizeof(cap_path), "%.*sthermal_fps",
-             slash ? (int)(slash - fb_path + 1) : 0, fb_path);
-    uint64_t cap_us = 0, cap_read_ns = 0;
-
     while (!g_stop) {
         uint64_t t0_ns = monotonic_ns();
         bool changed = false;
         uint32_t odd = 0;
 
-        /* Xvfb's own cursor may move without a damage event: keep scanning while there is
-         * input or recent change, and twice a second regardless. */
-        const bool damaged = watching && damage_take(&watch);
-        const bool scan = !watching || first_frame || damaged
-                || t0_ns - last_active_ns < 500000000ull
-                || t0_ns - last_scan_ns >= 500000000ull;
-        if (scan) last_scan_ns = t0_ns;
-
-        for (uint32_t y = 0; scan && y < copy_h; ++y) {
+        for (uint32_t y = 0; y < copy_h; ++y) {
             const uint8_t *srow = src_base + (size_t)y * bpl;
             uint8_t *prow = prev_raw + (size_t)y * row_stride;
             if (!first_frame && memcmp(srow, prow, row_bytes) == 0) {
@@ -839,11 +754,6 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         uint64_t target_us = ((t0_ns - last_active_ns) < 500000000ull)
                 ? active_interval_us
                 : idle_interval_us;
-        if (t0_ns - cap_read_ns >= 1000000000ull) {
-            cap_read_ns = t0_ns;
-            cap_us = read_cap_interval_us(cap_path);
-        }
-        if (target_us < cap_us) target_us = cap_us;
         if (elapsed_us < target_us) {
             usleep((useconds_t)(target_us - elapsed_us));
         }

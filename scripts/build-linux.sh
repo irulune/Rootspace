@@ -140,7 +140,7 @@ EOF
     V=1 \
     loader/loader
   CPPFLAGS="-I$TALLOC_OUT/include -D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -DARG_MAX=131072" \
-  CFLAGS="-O3 -Wall -fPIE -Wno-deprecated-declarations -Wno-unused-function" \
+  CFLAGS="-O2 -Wall -fPIE -Wno-deprecated-declarations -Wno-unused-function" \
   LDFLAGS="-pie -L$TALLOC_OUT/lib -ltalloc -Wl,-z,noexecstack" \
   make -C "$PROOT_DIR/src" -j"$(nproc 2>/dev/null || echo 4)" \
     CC="$CC" \

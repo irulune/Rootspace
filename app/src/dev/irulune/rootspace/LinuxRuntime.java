@@ -56,7 +56,6 @@ final class LinuxRuntime {
 
         LinuxDesktop.Environment desktopEnv = LinuxDesktop.environment(c);
         LinuxDesktop.Resolution res = LinuxDesktop.resolution(c);
-        LinuxThermal.start(c, runDir);
         File panelSock = PanelLink.socketPath(c);
         File fbFile = new File(runDir, "fb0.raw");
         File inputSock = new File(runDir, "input.sock");
@@ -200,7 +199,6 @@ final class LinuxRuntime {
     }
 
     static synchronized void stop() {
-        LinuxThermal.stop();
         if (guestProc != null) {
             guestProc.destroy();
             guestProc = null;

@@ -28,15 +28,10 @@ Done:
 - Leaner Xfce (no `xfce4-goodies`), Xfwm compositing off.
 - Only changed rows of the frame are sent.
 - Boot is timed up to the first picture.
-- XDamage: an idle screen is compared twice a second instead of 20 times. On x86-64 with
-  `Xvfb`, idle bridge CPU went from 1.40% to 0.30%. Not tried on a device.
-- PRoot compiler flags do not matter. On x86-64 with gcc, a process and file heavy script took
-  2.44 s under PRoot with `-O2`, `-O3` or `-O3 -flto` (0.57 s without PRoot). The build uses `-O3`;
-  do not spend time on LTO. Not measured with the NDK on arm64.
+- PRoot compiler flags do not matter: on x86-64 `-O2`, `-O3` and `-O3 -flto` timed the same.
 
 Open (needs a device):
 
-- Check that the cursor and the screen update normally with XDamage.
 - Fast-core startup boost: built, off by default. `touch /root/.rootspace-boost` turns it on.
   Compare the `TIMING: xfdesktop running` line over several boots with and without it, and keep
   it only if faster (iDroid: `kernel/launch_boost.h`).
@@ -57,10 +52,14 @@ games on Android. Parts of the code only, nothing was run.
 
 For Rootspace:
 
-- Done: the mirroring rate drops to 30 Hz at severe thermal status and 20 Hz at critical
-  (`LinuxThermal.java`). It does not slow the desktop's own rendering. Not tried on a device.
 - Open: GPU colour conversion or hardware buffers to cut CPU copies. Measure the copy cost first.
 - Open: a GPU route. The desktop package lists in `LinuxDesktop.java` install `mesa` but no
   Vulkan driver package, so the Zink switch probably finds no Vulkan device. Check with
   `vulkaninfo` on a device. Adreno could use Turnip (`vulkan-freedreno`); Mali needs something
   like Vortek or PanVK on kbase.
+
+## Reverted: XDamage and the thermal frame cap
+
+On an Infinix X6856 (MT6897), YouTube Shorts fell from 40-50 to about 20 fps (user report,
+2026-12-29) with a build that had both. The cause is not confirmed; x86 tests with `Xvfb` did not
+reproduce it. Do not add either back without measuring video playback on a device.
