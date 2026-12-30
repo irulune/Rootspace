@@ -33,6 +33,24 @@ Configured by `app/src/dev/irulune/rootspace/LinuxDesktop.java` and launched by 
 - Software rendering (`LIBGL_ALWAYS_SOFTWARE=1`) is enabled by default for maximum compatibility across Adreno/Mali/PowerVR devices.
 - Optional **Vulkan / Zink** mode can be toggled in **Settings → Linux Desktop** (passes `MESA_LOADER_DRIVER_OVERRIDE=zink` and `GALLIUM_DRIVER=zink`).
 
+## Android storage mount
+
+`app/src/dev/irulune/rootspace/AndroidStorageMount.java` bind-mounts Android storage into the
+guest at `/mnt/android` (including `/mnt/android/Download`) with a `/a` symlink and an
+**Android (A:)** GTK 3 bookmark in `/root/.config/gtk-3.0/bookmarks` (shown in Thunar and GTK
+file pickers).
+
+- **Multi-user safe:** resolves the current Android user's shared storage root dynamically via
+  `Environment.getExternalStorageDirectory()` (e.g. `/storage/emulated/0`, `/storage/emulated/10`).
+- **Permission fallback:** requires `MANAGE_EXTERNAL_STORAGE` on Android 11+ (API 30+) or
+  `READ_EXTERNAL_STORAGE`/`WRITE_EXTERNAL_STORAGE` on API 26–29. When not granted yet, falls back
+  to the app's own external files directory so `/mnt/android` remains usable.
+- **`noexec` restriction:** Android mounts shared storage `noexec`; executables and `./script`
+  cannot run directly from `/mnt/android`. Invoke scripts via an interpreter (e.g.
+  `sh /mnt/android/script.sh`) or copy binaries into the Linux rootfs.
+- **`Android/data` & `Android/obb`:** Android 11+ scoped storage restricts access to other apps'
+  `Android/data` and `Android/obb` directories even with `MANAGE_EXTERNAL_STORAGE` granted.
+
 ## Building
 
 ```sh

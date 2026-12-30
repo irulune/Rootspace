@@ -14,6 +14,7 @@ final class LinuxDesktop {
     private static final String KEY_DE = "desktop_env";
     private static final String KEY_RES = "resolution";
     private static final String KEY_GPU = "vulkan_zink";
+    private static final String KEY_NATIVE_BOOT = "native_boot_screen";
 
     enum Environment {
         XFCE("xfce", "Xfce 4", "Tested. Recommended",
@@ -123,6 +124,14 @@ final class LinuxDesktop {
                 !c.getSharedPreferences("setup", Context.MODE_PRIVATE).getBoolean("done", false));
     }
 
+    static boolean naturalScroll(Context c) {
+        return prefs(c).getBoolean("natural_scroll", true);
+    }
+
+    static void setNaturalScroll(Context c, boolean enabled) {
+        prefs(c).edit().putBoolean("natural_scroll", enabled).apply();
+    }
+
     static int fpsCap(Context c) {
         return prefs(c).getInt("fps_cap", 0);
     }
@@ -134,5 +143,13 @@ final class LinuxDesktop {
 
     static void setVulkanZink(Context c, boolean enabled) {
         prefs(c).edit().putBoolean(KEY_GPU, enabled).apply();
+    }
+
+    static boolean nativeBootScreen(Context c) {
+        return prefs(c).getBoolean(KEY_NATIVE_BOOT, true);
+    }
+
+    static void setNativeBootScreen(Context c, boolean enabled) {
+        prefs(c).edit().putBoolean(KEY_NATIVE_BOOT, enabled).apply();
     }
 }
