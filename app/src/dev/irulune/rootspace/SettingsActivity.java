@@ -1508,17 +1508,11 @@ public final class SettingsActivity extends Activity {
                         LinuxDesktop.setVulkanZink(this, checked);
                         button.post(this::render);
                     });
-            boolean nativeBoot = LinuxDesktop.nativeBootScreen(this);
-            ui.switchRow(g, "Live boot console",
-                    "Show Linux boot logs instead of splash screen", nativeBoot,
-                    (button, checked) -> {
-                        LinuxDesktop.setNativeBootScreen(this, checked);
-                        button.post(this::render);
-                    });
             android.content.SharedPreferences lprefs = getSharedPreferences("linux", MODE_PRIVATE);
             int[] caps = {0, 30, 45};
             int cap = lprefs.getInt("fps_cap", 0);
-            row(g, "FPS cap", cap == 0 ? "None (up to 60 FPS)" : cap + " FPS", v ->
+            boolean hz1000 = LinuxDesktop.refresh1000Hz(this);
+            row(g, "FPS cap", hz1000 ? "Overridden (1000 Hz)" : (cap == 0 ? "None (up to 60 FPS)" : cap + " FPS"), v ->
                 Dialogs.builder(this)
                         .setTitle("FPS cap")
                         .setItems(new String[]{"None (up to 60 FPS)", "30 FPS", "45 FPS"}, (d, which) -> {
@@ -1527,7 +1521,14 @@ public final class SettingsActivity extends Activity {
                         })
                         .setNegativeButton(android.R.string.cancel, null)
                         .show());
-            ui.footer(g, "Desktop environment, resolution, FPS cap, Zink/Vulkan, and boot console apply on next boot.");
+            ui.switchRow(g, "1000 Hz refresh (experimental)",
+                    "Poll Xvfb every 1 ms (high CPU, heat & battery; display stays at hardware Hz)",
+                    hz1000,
+                    (button, checked) -> {
+                        LinuxDesktop.setRefresh1000Hz(this, checked);
+                        button.post(this::render);
+                    });
+            ui.footer(g, "Boot animation is removed (boots straight to live logs/desktop). Desktop environment, resolution, FPS cap, 1000 Hz refresh, and Zink/Vulkan apply on next boot.");
 
             LinearLayout live = group("Instant controls");
             boolean hostGpu = LinuxGpuConfig.hostPresentationEnabled(this);

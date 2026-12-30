@@ -143,6 +143,8 @@ final class LinuxRuntime {
         env.remove("PROOT_NO_SECCOMP");
         env.put("TERM", "xterm-256color");
         env.put("ROOTSPACE_T0", Long.toString(startedMs));
+        env.put("ROOTSPACE_FPS", Integer.toString(LinuxDesktop.effectiveFpsCap(c)));
+        env.put("ROOTSPACE_NATIVE_BOOT", "1");
         // Android's TMPDIR is the app's cache directory, which the rootfs does not have.
         env.put("TMPDIR", "/tmp");
 

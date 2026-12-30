@@ -139,68 +139,6 @@ static inline void seq_end(_Atomic uint32_t *seq, uint32_t odd) {
     syscall(SYS_futex, (int *)seq, FUTEX_WAKE, 1, NULL, NULL, 0);
 }
 
-/* Boot picture: Arch slate-blue field, 3-step progress bar, timer, newest log line.
- * Draws the wordmark once, then clears/updates only the compact dirty_y0..dirty_y1 band. */
-static void draw_boot(uint32_t *px, uint32_t w, uint32_t h, const char *log, int tick, int secs,
-                      bool full_bg, uint32_t *out_y0, uint32_t *out_y1) {
-    /* RGBA little-endian (0xAABBGGRR): Arch bg #0A141C, line #243B4C,
-     * accent #4CB4F0, ink #E8EEF4, muted #93A4B5. */
-    const uint32_t bg = 0xFF1C140Au, line = 0xFF4C3B24u;
-    const uint32_t accent = 0xFFF0B44Cu, fg = 0xFFF4EEE8u, dim = 0xFFB5A493u;
-    int u = (int)h / 90 > 2 ? (int)h / 90 : 2;
-    int s = u / 3 > 2 ? u / 3 : 2;
-    int cx = (int)w / 2, top = (int)h / 2 - 22 * u;
-    int step = strstr(log, "[3/3]") ? 3 : strstr(log, "[2/3]") ? 2 : 1;
-    static const char *const names[3] = {"STARTING UP", "INSTALLING PACKAGES", "STARTING DESKTOP"};
-    int bar = 62 * u, gap = 2 * u, seg = (bar - gap * 2) / 3, y = top + 29 * u;
-    int text_bot = y + 9 * u + 8 * s;
-
-    if (full_bg) {
-        fill_rect(px, w, h, 0, 0, (int)w, (int)h, bg);
-        draw_text(px, w, h, cx - 27 * s * 2, top + 20 * u, "ROOTSPACE", fg, s * 2);
-        *out_y0 = 0;
-        *out_y1 = h;
-    } else {
-        int band_y0 = top > 0 ? top : 0;
-        int band_y1 = text_bot < (int)h ? text_bot : (int)h;
-        fill_rect(px, w, h, 0, band_y0, (int)w, 16 * u, bg);
-        fill_rect(px, w, h, 0, y, (int)w, band_y1 - y, bg);
-        *out_y0 = (uint32_t)band_y0;
-        *out_y1 = (uint32_t)band_y1;
-    }
-
-    int drawn = tick < 14 ? tick + 1 : 14;
-    for (int i = 0; i < drawn; ++i) {
-        int row = i < 7 ? i : 13 - i;
-        fill_rect(px, w, h, cx - 12 * u + row * u, top + i * u, 4 * u, u, accent);
-    }
-    if (tick >= 14 && (tick / 3) % 2 == 0) {
-        fill_rect(px, w, h, cx + u, top + 11 * u, 11 * u, 3 * u, fg);
-    }
-
-    for (int i = 0; i < 3; ++i) {
-        int x = cx - bar / 2 + i * (seg + gap);
-        fill_rect(px, w, h, x, y, seg, u + 1, i < step - 1 ? accent : line);
-        if (i == step - 1) {
-            fill_rect(px, w, h, x + (tick % 12) * (seg * 3 / 4) / 11, y, seg / 4, u + 1, accent);
-        }
-    }
-    char text[96];
-    snprintf(text, sizeof(text), "%s  %d:%02d", names[step - 1], secs / 60, secs % 60);
-    draw_text(px, w, h, cx - (int)strlen(text) * 3 * s, y + 4 * u, text, fg, s);
-
-    const char *end = log + strlen(log);
-    while (end > log && end[-1] == '\n') --end;
-    const char *start = end;
-    while (start > log && start[-1] != '\n') --start;
-    int max = ((int)w - 32) / (6 * s), len = (int)(end - start);
-    if (max < 1) max = 1;
-    if (len > max) len = max;
-    if (len > 95) len = 95;
-    snprintf(text, sizeof(text), "%.*s", len, start);
-    draw_text(px, w, h, cx - len * 3 * s, y + 9 * u, text, dim, s);
-}
-
 /* Strip ANSI escape sequences (CSI/OSC/2-byte) and control chars so raw logs render cleanly. */
 static size_t strip_ansi_and_ctrl(const char *src, char *dst, size_t dst_cap) {
     if (dst_cap == 0) return 0;
@@ -316,19 +254,13 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
     time_t last_mtime_sec = 0;
     long last_mtime_nsec = -1;
     bool first = true;
-    bool boot_bg_drawn = false;
-
     char *file_buf = (char *)malloc(65536);
     if (!file_buf) { munmap(m, sz); return 1; }
     file_buf[0] = '\0';
-
-    /* Boot shows the splash picture unless --console-raw or ROOTSPACE_NATIVE_BOOT=1 is set;
-     * errors and ended sessions always show the live log console. */
-    const char *env_native = getenv("ROOTSPACE_NATIVE_BOOT");
-    const bool native_env = env_native &&
-                            (strcmp(env_native, "1") == 0 || strcmp(env_native, "true") == 0);
-    const bool force_raw = console_raw || native_env;
-    const bool boot = !force_raw && title && strncmp(title, "ARCH LINUX", 10) == 0;
+    /* Always show live raw console logs; boot splash animation has been removed. */
+    (void)console_raw;
+    (void)title;
+    const bool force_raw = true;
     struct timespec began;
     clock_gettime(CLOCK_MONOTONIC, &began);
 
@@ -346,41 +278,6 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
                 last_mtime_sec = lst.st_mtim.tv_sec;
                 last_mtime_nsec = lst.st_mtim.tv_nsec;
             }
-        }
-
-        if (boot) {
-            if (log_changed) {
-                size_t n = 0;
-                int lfd = open(log_path, O_RDONLY | O_CLOEXEC);
-                if (lfd >= 0) {
-                    off_t size = lseek(lfd, 0, SEEK_END);
-                    if (size > 0) {
-                        lseek(lfd, size > 65535 ? size - 65535 : 0, SEEK_SET);
-                        ssize_t got = read(lfd, file_buf, 65535);
-                        if (got > 0) n = (size_t)got;
-                    }
-                    close(lfd);
-                }
-                file_buf[n] = '\0';
-            }
-            if (!strstr(file_buf, "ERROR:") && !strstr(file_buf, "error: failed")) {
-                struct timespec now;
-                clock_gettime(CLOCK_MONOTONIC, &now);
-                uint32_t dy0 = 0, dy1 = h;
-                uint32_t frame = seq_begin((_Atomic uint32_t *)&hdr->seq);
-                draw_boot(px, w, h, file_buf, tick++, (int)(now.tv_sec - began.tv_sec),
-                          !boot_bg_drawn, &dy0, &dy1);
-                hdr->dirty_y0 = dy0;
-                hdr->dirty_y1 = dy1;
-                seq_end((_Atomic uint32_t *)&hdr->seq, frame);
-                boot_bg_drawn = true;
-                first = false;
-                usleep(200000);
-                continue;
-            }
-            /* Switching from boot splash to error log requires a full redraw. */
-            boot_bg_drawn = false;
-            log_changed = true;
         }
 
         struct timespec now;
@@ -962,8 +859,8 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     uint64_t last_active_ns = monotonic_ns();
     const char *cap_env = getenv("ROOTSPACE_FPS");
     const int cap = cap_env ? atoi(cap_env) : 0;
-    const uint64_t active_interval_us = (cap >= 10 && cap < 60) ? 1000000ull / (unsigned)cap : 16666ull;
-    const uint64_t idle_interval_us = 40000ull;   /* 25 Hz idle probe for snappier wake */
+    const uint64_t active_interval_us = (cap >= 10 && cap <= 1000) ? 1000000ull / (unsigned)cap : 16666ull;
+    const uint64_t idle_interval_us = (cap >= 1000) ? 4000ull : 40000ull;   /* 250 Hz idle probe in 1000 Hz mode, else 25 Hz */
 
     while (!g_stop) {
         uint64_t t0_ns = monotonic_ns();

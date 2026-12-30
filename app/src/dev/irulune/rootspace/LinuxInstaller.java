@@ -512,8 +512,8 @@ final class LinuxInstaller {
         AndroidStorageMount.writeGuestBookmarks(root);
 
         writeSessionScript(new File(localBin, "rootspace-linux-session"), env,
-                res, LinuxDesktop.useVulkanZink(c), LinuxDesktop.fpsCap(c), dpi,
-                LinuxDesktop.nativeBootScreen(c));
+                res, LinuxDesktop.useVulkanZink(c), LinuxDesktop.effectiveFpsCap(c), dpi,
+                true);
     }
 
     private static void writeDesktopSeeds(File root, LinuxDesktop.Environment env) throws IOException {
@@ -806,7 +806,6 @@ final class LinuxInstaller {
                 + "\n"
                 + "echo \"TIMING: Xvfb ready after ${SECONDS}s\"\n"
                 + LinuxServices.script()
-                + "[ \"${ROOTSPACE_NATIVE_BOOT:-0}\" = \"1\" ] && echo \"[  OK  ] Handing off display to " + env.label + "...\" && sleep 1.2\n"
                 + "stop_console\n"
                 + "(command -v xrdb >/dev/null 2>&1 && [ -f /root/.Xresources ] && xrdb -merge /root/.Xresources) &\n"
                 + "\n"
