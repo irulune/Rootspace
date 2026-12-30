@@ -110,8 +110,12 @@ final class LinuxScale {
     static int computeAutoDpi(int densityDpi, int width, int height) {
         int maxDim = Math.max(width, height);
         int minDim = Math.min(width, height);
-        if (maxDim <= 1280 || minDim <= 720 || densityDpi <= 200) {
+        if (densityDpi <= 200) {
             return BASE_DPI;
+        }
+        // High-DPI phones/tablets at 1280x720 look microscopic at 96 DPI; default to at least 120 DPI.
+        if (maxDim <= 1280 || minDim <= 720) {
+            return densityDpi >= 320 ? 120 : BASE_DPI;
         }
         float resFactor = Math.min(maxDim / 1280f, minDim / 720f);
         float densityFactor = densityDpi / 240f;
@@ -119,7 +123,45 @@ final class LinuxScale {
         // Floor to 0.25x steps so logical desktop stays >= 1280x720.
         int quarters = (int) Math.floor(raw * 4f + 0.001f);
         int dpi = quarters * (BASE_DPI / 4);
-        return clampDpi(dpi);
+        return clampDpi(Math.max(120, dpi));
+    }
+
+    static Scale nearestScale(int rawDpi) {
+        int d = clampDpi(rawDpi);
+        if (d <= 108) return Scale.S100;
+        if (d <= 132) return Scale.S125;
+        if (d <= 156) return Scale.S150;
+        if (d <= 180) return Scale.S175;
+        return Scale.S200;
+    }
+
+    /** Writes guest configs and triggers instant live DPI reload inside a running session. */
+    static void applyLive(Context c, Scale scale) {
+        if (c == null) return;
+        set(c, scale);
+        final int targetDpi = dpi(c, LinuxDesktop.resolution(c));
+        final Context app = c.getApplicationContext();
+        new Thread(() -> {
+            try {
+                File home = Device.LINUX_ARCH.home(app);
+                File root = new File(home, "root");
+                if (root.isDirectory()) {
+                    writeHostConfigs(root, targetDpi);
+                }
+                File runDir = new File(home, "run");
+                if (runDir.isDirectory()) {
+                    File tmp = new File(runDir, ".scale.pending.tmp");
+                    File dst = new File(runDir, "scale.pending");
+                    Files.write(tmp.toPath(), (targetDpi + "\n").getBytes(StandardCharsets.UTF_8));
+                    if (!tmp.renameTo(dst)) {
+                        Files.write(dst.toPath(), (targetDpi + "\n").getBytes(StandardCharsets.UTF_8));
+                        tmp.delete();
+                    }
+                }
+            } catch (IOException e) {
+                Log.w(TAG, "Live scale apply failed", e);
+            }
+        }, "linux-scale-apply").start();
     }
 
     static int clampDpi(int dpi) {
@@ -165,21 +207,22 @@ final class LinuxScale {
                 + "export XCURSOR_SIZE=" + cursor + "\n"
                 + "export MOZ_ENABLE_WAYLAND=0\n"
                 + "export MOZ_USE_XINPUT2=1\n"
-                + "# Tip: override Firefox UI scale in about:config via layout.css.devPixelsPerPx="
-                + factorStr + "\n";
+                + "export CHROMIUM_USER_FLAGS=\"--force-device-scale-factor=" + factorStr + " --disable-gpu-sandbox --no-sandbox --disable-dev-shm-usage\"\n";
     }
 
     /**
-     * Writes/updates {@code /root/.Xresources} and Xfce {@code xsettings.xml} from the Android
-     * host side so boot does not fork extra tools through PRoot. Existing user fonts, themes,
-     * and unrelated X resources are preserved.
+     * Writes/updates {@code /root/.Xresources}, Xfce {@code xsettings.xml}, Chromium flags, and
+     * Firefox {@code user.js} (HiDPI + PRoot performance) from the Android host side so boot does
+     * not fork extra tools through PRoot.
      */
     static void writeHostConfigs(File root, int rawDpi) throws IOException {
         int dpi = clampDpi(rawDpi);
+        String factorStr = formatFactor(dpi / (float) BASE_DPI);
         writeXresources(new File(root, "root/.Xresources"), dpi);
         writeXfceXsettings(new File(root, "root/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml"), dpi);
+        writeBrowserConfigs(new File(root, "root"), factorStr);
 
-        // If a non-root user home is already seeded, keep its Xft/DPI in sync without touching fonts.
+        // If a non-root user home is already seeded, keep its configs in sync without touching fonts.
         File userFile = new File(root, "var/lib/rootspace/user");
         if (userFile.isFile()) {
             String user = new String(Files.readAllBytes(userFile.toPath()), StandardCharsets.UTF_8).trim();
@@ -188,7 +231,36 @@ final class LinuxScale {
                 if (userHome.isDirectory()) {
                     writeXfceXsettings(new File(userHome,
                             ".config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml"), dpi);
+                    writeBrowserConfigs(userHome, factorStr);
                 }
+            }
+        }
+    }
+
+    private static void writeBrowserConfigs(File homeDir, String factorStr) throws IOException {
+        // Chromium / Ungoogled-Chromium / Brave flags
+        File cfgDir = new File(homeDir, ".config");
+        if (!cfgDir.exists()) cfgDir.mkdirs();
+        String flags = "--force-device-scale-factor=" + factorStr + "\n"
+                + "--disable-gpu-sandbox\n"
+                + "--no-sandbox\n"
+                + "--disable-dev-shm-usage\n";
+        LinuxInstaller.writeIfChanged(new File(cfgDir, "chromium-flags.conf"), flags);
+
+        // Firefox HiDPI + PRoot performance user.js for existing profiles
+        File mozDir = new File(homeDir, ".mozilla/firefox");
+        if (!mozDir.isDirectory()) return;
+        File[] children = mozDir.listFiles();
+        if (children == null) return;
+        String userJs = "// Managed by Rootspace (HiDPI scaling + PRoot video/memory tuning)\n"
+                + "user_pref(\"layout.css.devPixelsPerPx\", \"" + factorStr + "\");\n"
+                + "user_pref(\"dom.ipc.processCount\", 2);\n"
+                + "user_pref(\"gfx.webrender.software.opengl\", false);\n"
+                + "user_pref(\"media.hardware-video-decoding.enabled\", false);\n"
+                + "user_pref(\"browser.sessionstore.interval\", 60000);\n";
+        for (File child : children) {
+            if (child.isDirectory() && new File(child, "prefs.js").isFile()) {
+                LinuxInstaller.writeIfChanged(new File(child, "user.js"), userJs);
             }
         }
     }

@@ -77,8 +77,15 @@ final class LinuxControls extends FrameLayout {
         dock.setPadding(dp(4), dp(4), dp(4), dp(4));
         dock.setVisibility(GONE);
         dock.addView(scroll, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-        TextView close = key(dock, "\u2715", "Close keyboard");
-        close.setOnClickListener(v -> setOpen(false));
+        android.widget.ImageView close = new android.widget.ImageView(c);
+        close.setImageResource(R.drawable.ic_ui_close);
+        close.setColorFilter(ThemePrefs.textPrimary(c));
+        close.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        close.setContentDescription("Close keyboard");
+        int closePad = dp(12);
+        close.setPadding(closePad, closePad, closePad, closePad);
+        Kit.press(close, ThemePrefs.card(c), 12, v -> setOpen(false));
+        dock.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
         addView(dock, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         toggle = new TextView(c);
@@ -92,28 +99,23 @@ final class LinuxControls extends FrameLayout {
         lp.setMargins(0, 0, dp(16), dp(16));
         addView(toggle, lp);
 
-        if (LinuxDesktop.trackpad(c)) {
-            View pad = new View(c);
-            pad.setOnTouchListener(this::trackpad);
-            addView(pad, 1, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        }
         menu = new LinearLayout(c);
-        menu.setPadding(dp(4), dp(4), dp(4), dp(4));
+        menu.setPadding(dp(6), dp(6), dp(6), dp(6));
         menu.setBackground(background(ThemePrefs.card(c), 30));
         menu.setVisibility(GONE);
-        item("\u23FB", "Power", v -> power());
-        item("\u2328", "Keyboard", v -> setOpen(true));
-        item("\u21BA", "Reset input", v -> {
+        item(R.drawable.ic_ui_power, "Power", v -> power());
+        item(R.drawable.ic_ui_keyboard, "Keyboard", v -> setOpen(true));
+        item(R.drawable.ic_ui_rotate_ccw, "Reset input", v -> {
             for (int i = 0; i < 3; i++) setModifier(i, false);
             PanelLink link = linkProvider.get();
             if (link != null) link.pointer(System.nanoTime(), 0, 1, 0.5f, 0.5f);
         });
-        item("\u24D8", "Device info", v -> Dialogs.builder(c).setTitle("Device info")
+        item(R.drawable.ic_ui_info, "Device info", v -> Dialogs.builder(c).setTitle("Device info")
                 .setMessage(Build.MANUFACTURER + " " + Build.MODEL + "\nAndroid " + Build.VERSION.RELEASE
                         + "\nArch Linux ARM, " + LinuxDesktop.environment(c).label
                         + "\n" + LinuxDesktop.resolution(c).width + " \u00D7 " + LinuxDesktop.resolution(c).height)
                 .setPositiveButton(android.R.string.ok, null).show());
-        item("\u263E", "Sleep", v -> sleep());
+        item(R.drawable.ic_ui_moon, "Sleep", v -> sleep());
         LayoutParams mp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.END);
         mp.setMargins(0, 0, dp(80), dp(16));
@@ -130,19 +132,20 @@ final class LinuxControls extends FrameLayout {
         }
     }
 
-    private void item(String glyph, String name, View.OnClickListener click) {
-        TextView t = new TextView(getContext());
-        t.setText(glyph);
-        t.setContentDescription(name);
-        t.setTooltipText(name);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        t.setTextColor(ThemePrefs.textPrimary(getContext()));
-        t.setGravity(Gravity.CENTER);
-        Kit.press(t, ThemePrefs.card(getContext()), 24, v -> {
+    private void item(int iconRes, String name, View.OnClickListener click) {
+        android.widget.ImageView iv = new android.widget.ImageView(getContext());
+        iv.setImageResource(iconRes);
+        iv.setColorFilter(ThemePrefs.textPrimary(getContext()));
+        iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        iv.setContentDescription(name);
+        iv.setTooltipText(name);
+        int p = dp(12);
+        iv.setPadding(p, p, p, p);
+        Kit.press(iv, ThemePrefs.card(getContext()), 24, v -> {
             showMenu(false);
             click.onClick(v);
         });
-        menu.addView(t, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        menu.addView(iv, new LinearLayout.LayoutParams(dp(48), dp(48)));
     }
 
     private void showMenu(boolean open) {
