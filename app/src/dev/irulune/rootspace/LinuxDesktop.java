@@ -136,6 +136,16 @@ final class LinuxDesktop {
         return prefs(c).getInt("fps_cap", 0);
     }
 
+    private static final String KEY_DIRECT_DL = "direct_display_link";
+
+    static boolean directDisplayLink(Context c) {
+        return prefs(c).getBoolean(KEY_DIRECT_DL, false);
+    }
+
+    static void setDirectDisplayLink(Context c, boolean enabled) {
+        prefs(c).edit().putBoolean(KEY_DIRECT_DL, enabled).apply();
+    }
+
     static boolean useVulkanZink(Context c) {
         // On for new setups; an install from before keeps software drawing.
         return prefs(c).getBoolean(KEY_GPU, !c.getSharedPreferences("setup", Context.MODE_PRIVATE).getBoolean("done", false));
@@ -146,10 +156,10 @@ final class LinuxDesktop {
     }
 
     static boolean nativeBootScreen(Context c) {
-        return prefs(c).getBoolean(KEY_NATIVE_BOOT, true);
+        return true;
     }
 
     static void setNativeBootScreen(Context c, boolean enabled) {
-        prefs(c).edit().putBoolean(KEY_NATIVE_BOOT, enabled).apply();
+        prefs(c).edit().putBoolean(KEY_NATIVE_BOOT, true).apply();
     }
 }

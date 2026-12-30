@@ -298,8 +298,9 @@ final class LinuxGpuPresenter {
                 return false;
             }
             try {
-                // Non-blocking triple-buffer handoff to SurfaceFlinger avoids stalling socket reads.
-                EGL14.eglSwapInterval(eglDisplay, 0);
+                // Sync presentation to SurfaceFlinger VSYNC (Android BufferQueue is already
+                // triple-buffered). Interval 0 causes uneven drops/stutter and tearing on Mali/Adreno.
+                EGL14.eglSwapInterval(eglDisplay, 1);
                 if (!initGlLocked()) {
                     Log.w(TAG, "GLES20 shader/texture init failed; disabling GPU presenter");
                     releaseLocked();
@@ -407,12 +408,11 @@ final class LinuxGpuPresenter {
         final int surfH = surfaceSize[1];
         if (surfW <= 0 || surfH <= 0) return false;
 
-        // Only clear letterbox/pillarbox bands when the quad does not cover the full surface.
         final int glY = surfH - (dstTop + dstHeight);
-        if (dstLeft > 0 || glY > 0 || dstWidth < surfW || dstHeight < surfH) {
-            GLES20.glViewport(0, 0, surfW, surfH);
-            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
-        }
+        // Unconditional glClear lets tile-based GPUs (Mali/Adreno) discard prior tile contents
+        // instead of loading the previous backbuffer from DRAM before overwriting every pixel.
+        GLES20.glViewport(0, 0, surfW, surfH);
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
 
         final int q = quarterTurns & 3;
         final boolean rotated = (q & 1) != 0;

@@ -1756,7 +1756,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         synchronized (lock) {
             long now = SystemClock.uptimeMillis();
             boolean up = up(now);
-            moving = (surfaceReady || externalHolder != null) && (splashStart == 0 ? !up && !bootShown
+            moving = (surfaceReady || externalHolder != null) && !linux
+                    && (splashStart == 0 ? !up && !bootShown
                     : splashFade != 0 || up || now - splashStart < (long) (BootAnimation.INTRO * 1000));
         }
         if (moving && !ticking) {
@@ -1775,7 +1776,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
      * the animation's state moved on to then. Holds lock.
      */
     private float iosShown(long now) {
-        if (linux && LinuxDesktop.nativeBootScreen(getContext())) {
+        if (linux) {
             splashStart = splashFade = 0;
             bootShown = true;
             if (stats != null) stats.show(); else Kernel.shown();
@@ -1783,15 +1784,10 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         }
         if (!up(now)) {
             splashFade = 0;
-            if (!bootShown && splashStart == 0 && now - downSince >= SPLASH_AFTER_MS) splashStart = now;
+            splashStart = 0;
         } else if (splashStart != 0) {
-            if (splashFade == 0 && homeShown(now) && now - splashStart >= (long) (BootAnimation.INTRO * 1000))
-                splashFade = now;
-            if (splashFade != 0 && now - splashFade >= SPLASH_FADE_MS) {
-                splashStart = splashFade = 0;
-                // A lock/wake want recorded under the splash decides now.
-                sideButtonHandler.post(() -> reconcileGuestLock(false));
-            }
+            splashStart = splashFade = 0;
+            sideButtonHandler.post(() -> reconcileGuestLock(false));
         }
         if (splashStart == 0 && up(now)) {
             // The panel disappears several seconds before launchd finishes Power Off.

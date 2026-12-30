@@ -1508,13 +1508,6 @@ public final class SettingsActivity extends Activity {
                         LinuxDesktop.setVulkanZink(this, checked);
                         button.post(this::render);
                     });
-            boolean nativeBoot = LinuxDesktop.nativeBootScreen(this);
-            ui.switchRow(g, "Live boot console",
-                    "Show Linux boot logs instead of splash screen", nativeBoot,
-                    (button, checked) -> {
-                        LinuxDesktop.setNativeBootScreen(this, checked);
-                        button.post(this::render);
-                    });
             android.content.SharedPreferences lprefs = getSharedPreferences("linux", MODE_PRIVATE);
             int[] caps = {0, 30, 45};
             int cap = lprefs.getInt("fps_cap", 0);
@@ -1527,7 +1520,32 @@ public final class SettingsActivity extends Activity {
                         })
                         .setNegativeButton(android.R.string.cancel, null)
                         .show());
-            ui.footer(g, "Desktop environment, resolution, FPS cap, Zink/Vulkan, and boot console apply on next boot.");
+            boolean directDl = LinuxDesktop.directDisplayLink(this);
+            ui.switchRow(g, "Direct DisplayLink (experimental)",
+                    "Zero-copy AHardwareBuffer / ASurfaceControl layer (bypasses PanelLink socket; restarts app)",
+                    directDl,
+                    (button, checked) -> {
+                        LinuxDesktop.setDirectDisplayLink(this, checked);
+                        button.post(this::render);
+                        Dialogs.builder(this)
+                                .setTitle("Restart Rootspace?")
+                                .setMessage("Direct DisplayLink " + (checked ? "enabled" : "disabled")
+                                        + ". Restart the app to apply this display mode.")
+                                .setPositiveButton("Restart now", (d, which) -> {
+                                    android.content.Context app = getApplicationContext();
+                                    new Thread(() -> {
+                                        Kernel.shutdown(app);
+                                        android.content.Intent intent = new android.content.Intent(app, HomeActivity.class);
+                                        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                                                | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                                        app.startActivity(intent);
+                                        System.exit(0);
+                                    }, "restart-displaylink").start();
+                                })
+                                .setNegativeButton("Later", null)
+                                .show();
+                    });
+            ui.footer(g, "Boot animation is removed (boots straight to live logs/desktop). Desktop environment, resolution, FPS cap, Direct DisplayLink, and Zink/Vulkan apply on next boot.");
 
             LinearLayout live = group("Instant controls");
             boolean hostGpu = LinuxGpuConfig.hostPresentationEnabled(this);

@@ -139,68 +139,6 @@ static inline void seq_end(_Atomic uint32_t *seq, uint32_t odd) {
     syscall(SYS_futex, (int *)seq, FUTEX_WAKE, 1, NULL, NULL, 0);
 }
 
-/* Boot picture: Arch slate-blue field, 3-step progress bar, timer, newest log line.
- * Draws the wordmark once, then clears/updates only the compact dirty_y0..dirty_y1 band. */
-static void draw_boot(uint32_t *px, uint32_t w, uint32_t h, const char *log, int tick, int secs,
-                      bool full_bg, uint32_t *out_y0, uint32_t *out_y1) {
-    /* RGBA little-endian (0xAABBGGRR): Arch bg #0A141C, line #243B4C,
-     * accent #4CB4F0, ink #E8EEF4, muted #93A4B5. */
-    const uint32_t bg = 0xFF1C140Au, line = 0xFF4C3B24u;
-    const uint32_t accent = 0xFFF0B44Cu, fg = 0xFFF4EEE8u, dim = 0xFFB5A493u;
-    int u = (int)h / 90 > 2 ? (int)h / 90 : 2;
-    int s = u / 3 > 2 ? u / 3 : 2;
-    int cx = (int)w / 2, top = (int)h / 2 - 22 * u;
-    int step = strstr(log, "[3/3]") ? 3 : strstr(log, "[2/3]") ? 2 : 1;
-    static const char *const names[3] = {"STARTING UP", "INSTALLING PACKAGES", "STARTING DESKTOP"};
-    int bar = 62 * u, gap = 2 * u, seg = (bar - gap * 2) / 3, y = top + 29 * u;
-    int text_bot = y + 9 * u + 8 * s;
-
-    if (full_bg) {
-        fill_rect(px, w, h, 0, 0, (int)w, (int)h, bg);
-        draw_text(px, w, h, cx - 27 * s * 2, top + 20 * u, "ROOTSPACE", fg, s * 2);
-        *out_y0 = 0;
-        *out_y1 = h;
-    } else {
-        int band_y0 = top > 0 ? top : 0;
-        int band_y1 = text_bot < (int)h ? text_bot : (int)h;
-        fill_rect(px, w, h, 0, band_y0, (int)w, 16 * u, bg);
-        fill_rect(px, w, h, 0, y, (int)w, band_y1 - y, bg);
-        *out_y0 = (uint32_t)band_y0;
-        *out_y1 = (uint32_t)band_y1;
-    }
-
-    int drawn = tick < 14 ? tick + 1 : 14;
-    for (int i = 0; i < drawn; ++i) {
-        int row = i < 7 ? i : 13 - i;
-        fill_rect(px, w, h, cx - 12 * u + row * u, top + i * u, 4 * u, u, accent);
-    }
-    if (tick >= 14 && (tick / 3) % 2 == 0) {
-        fill_rect(px, w, h, cx + u, top + 11 * u, 11 * u, 3 * u, fg);
-    }
-
-    for (int i = 0; i < 3; ++i) {
-        int x = cx - bar / 2 + i * (seg + gap);
-        fill_rect(px, w, h, x, y, seg, u + 1, i < step - 1 ? accent : line);
-        if (i == step - 1) {
-            fill_rect(px, w, h, x + (tick % 12) * (seg * 3 / 4) / 11, y, seg / 4, u + 1, accent);
-        }
-    }
-    char text[96];
-    snprintf(text, sizeof(text), "%s  %d:%02d", names[step - 1], secs / 60, secs % 60);
-    draw_text(px, w, h, cx - (int)strlen(text) * 3 * s, y + 4 * u, text, fg, s);
-
-    const char *end = log + strlen(log);
-    while (end > log && end[-1] == '\n') --end;
-    const char *start = end;
-    while (start > log && start[-1] != '\n') --start;
-    int max = ((int)w - 32) / (6 * s), len = (int)(end - start);
-    if (max < 1) max = 1;
-    if (len > max) len = max;
-    if (len > 95) len = 95;
-    snprintf(text, sizeof(text), "%.*s", len, start);
-    draw_text(px, w, h, cx - len * 3 * s, y + 9 * u, text, dim, s);
-}
-
 /* Strip ANSI escape sequences (CSI/OSC/2-byte) and control chars so raw logs render cleanly. */
 static size_t strip_ansi_and_ctrl(const char *src, char *dst, size_t dst_cap) {
     if (dst_cap == 0) return 0;
@@ -316,19 +254,13 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
     time_t last_mtime_sec = 0;
     long last_mtime_nsec = -1;
     bool first = true;
-    bool boot_bg_drawn = false;
-
     char *file_buf = (char *)malloc(65536);
     if (!file_buf) { munmap(m, sz); return 1; }
     file_buf[0] = '\0';
-
-    /* Boot shows the splash picture unless --console-raw or ROOTSPACE_NATIVE_BOOT=1 is set;
-     * errors and ended sessions always show the live log console. */
-    const char *env_native = getenv("ROOTSPACE_NATIVE_BOOT");
-    const bool native_env = env_native &&
-                            (strcmp(env_native, "1") == 0 || strcmp(env_native, "true") == 0);
-    const bool force_raw = console_raw || native_env;
-    const bool boot = !force_raw && title && strncmp(title, "ARCH LINUX", 10) == 0;
+    /* Always show live raw console logs; boot splash animation has been removed. */
+    (void)console_raw;
+    (void)title;
+    const bool force_raw = true;
     struct timespec began;
     clock_gettime(CLOCK_MONOTONIC, &began);
 
@@ -346,41 +278,6 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
                 last_mtime_sec = lst.st_mtim.tv_sec;
                 last_mtime_nsec = lst.st_mtim.tv_nsec;
             }
-        }
-
-        if (boot) {
-            if (log_changed) {
-                size_t n = 0;
-                int lfd = open(log_path, O_RDONLY | O_CLOEXEC);
-                if (lfd >= 0) {
-                    off_t size = lseek(lfd, 0, SEEK_END);
-                    if (size > 0) {
-                        lseek(lfd, size > 65535 ? size - 65535 : 0, SEEK_SET);
-                        ssize_t got = read(lfd, file_buf, 65535);
-                        if (got > 0) n = (size_t)got;
-                    }
-                    close(lfd);
-                }
-                file_buf[n] = '\0';
-            }
-            if (!strstr(file_buf, "ERROR:") && !strstr(file_buf, "error: failed")) {
-                struct timespec now;
-                clock_gettime(CLOCK_MONOTONIC, &now);
-                uint32_t dy0 = 0, dy1 = h;
-                uint32_t frame = seq_begin((_Atomic uint32_t *)&hdr->seq);
-                draw_boot(px, w, h, file_buf, tick++, (int)(now.tv_sec - began.tv_sec),
-                          !boot_bg_drawn, &dy0, &dy1);
-                hdr->dirty_y0 = dy0;
-                hdr->dirty_y1 = dy1;
-                seq_end((_Atomic uint32_t *)&hdr->seq, frame);
-                boot_bg_drawn = true;
-                first = false;
-                usleep(200000);
-                continue;
-            }
-            /* Switching from boot splash to error log requires a full redraw. */
-            boot_bg_drawn = false;
-            log_changed = true;
         }
 
         struct timespec now;
@@ -521,6 +418,8 @@ struct X11Api {
     KeySym *(*XGetKeyboardMapping)(Display *, KeyCode, int, int *);
     int (*XChangeKeyboardMapping)(Display *, int, int, KeySym *, int);
     int (*XFree)(void *);
+    int (*XGrabServer)(Display *);
+    int (*XUngrabServer)(Display *);
 };
 
 static bool load_x11(struct X11Api *api, const char *display_name) {
@@ -533,6 +432,7 @@ static bool load_x11(struct X11Api *api, const char *display_name) {
     api->XCloseDisplay = dlsym(api->libx11, "XCloseDisplay");
     api->XFlush = dlsym(api->libx11, "XFlush");
     api->XKeysymToKeycode = dlsym(api->libx11, "XKeysymToKeycode");
+
     api->XTestFakeMotionEvent = dlsym(api->libxtst, "XTestFakeMotionEvent");
     api->XTestFakeRelativeMotionEvent = dlsym(api->libxtst, "XTestFakeRelativeMotionEvent");
     api->XTestFakeButtonEvent = dlsym(api->libxtst, "XTestFakeButtonEvent");
@@ -543,6 +443,8 @@ static bool load_x11(struct X11Api *api, const char *display_name) {
     api->XGetKeyboardMapping = dlsym(api->libx11, "XGetKeyboardMapping");
     api->XChangeKeyboardMapping = dlsym(api->libx11, "XChangeKeyboardMapping");
     api->XFree = dlsym(api->libx11, "XFree");
+    api->XGrabServer = dlsym(api->libx11, "XGrabServer");
+    api->XUngrabServer = dlsym(api->libx11, "XUngrabServer");
 
     if (!api->XOpenDisplay || !api->XFlush || !api->XKeysymToKeycode ||
         !api->XTestFakeMotionEvent || !api->XTestFakeButtonEvent || !api->XTestFakeKeyEvent) {
@@ -952,8 +854,21 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         return 1;
     }
 
+    /* Separate X11 connection used only to pause Xvfb request dispatch while reading
+     * Xvfb_screen0 via mmap, preventing mid-blit horizontal raster-scan tearing without
+     * copying pixels over a socket. Never shared with input_thread (Xlib is not thread-safe). */
+    void *snap_lib = dlopen("libX11.so.6", RTLD_LAZY);
+    Display *(*snap_open)(const char *) = snap_lib ? dlsym(snap_lib, "XOpenDisplay") : NULL;
+    int (*snap_close)(Display *) = snap_lib ? dlsym(snap_lib, "XCloseDisplay") : NULL;
+    int (*snap_grab)(Display *) = snap_lib ? dlsym(snap_lib, "XGrabServer") : NULL;
+    int (*snap_ungrab)(Display *) = snap_lib ? dlsym(snap_lib, "XUngrabServer") : NULL;
+    int (*snap_sync)(Display *, int) = snap_lib ? dlsym(snap_lib, "XSync") : NULL;
+    int (*snap_flush)(Display *) = snap_lib ? dlsym(snap_lib, "XFlush") : NULL;
+    Display *snap_dpy = NULL;
+    uint64_t next_snap_try_ns = 0;
+
     hdr->flags = 2u;
-    fprintf(stderr, "rootspace-linux-bridge: mirroring Xvfb %ux%u -> %ux%u (fused-NEON+dirty-span+futex)\n",
+    fprintf(stderr, "rootspace-linux-bridge: mirroring Xvfb %ux%u -> %ux%u (atomic-grab+seqlock+fused-NEON)\n",
             src_w, src_h, dst_w, dst_h);
 
     const uint8_t *src_base = xmap + pixel_off;
@@ -967,23 +882,45 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
 
     while (!g_stop) {
         uint64_t t0_ns = monotonic_ns();
+        if (!snap_dpy && snap_open && snap_grab && snap_ungrab && snap_sync && snap_flush
+                && t0_ns >= next_snap_try_ns) {
+            snap_dpy = snap_open(display_name);
+            next_snap_try_ns = t0_ns + 500000000ull;
+        }
         bool changed = false;
         uint32_t odd = 0;
         uint32_t dy0 = copy_h;
         uint32_t dy1 = 0;
 
+        bool grabbed = false;
+        if (snap_dpy) {
+            snap_grab(snap_dpy);
+            snap_sync(snap_dpy, 0);
+            grabbed = true;
+        }
+
         for (uint32_t y = 0; y < copy_h; ++y) {
             const uint8_t *srow = src_base + (size_t)y * bpl;
             uint8_t *prow = prev_raw + (size_t)y * row_stride;
-            if (!diff_and_convert_bgrx_to_rgba_row(dst_px + (size_t)y * dst_w, prow, srow, copy_w, first_frame)) {
-                continue;
-            }
             if (!changed) {
+                /* Wait until a dirty row is found before calling seq_begin() so we never
+                 * touch shared fb0.raw while hdr->seq is even, and never overwrite unchanged
+                 * pixels from a stale scratch row. */
+                if (!first_frame && memcmp(srow, prow, row_bytes) == 0) {
+                    continue;
+                }
                 odd = seq_begin((_Atomic uint32_t *)&hdr->seq);
                 dy0 = y;
                 changed = true;
             }
-            dy1 = y + 1u;
+            if (diff_and_convert_bgrx_to_rgba_row(dst_px + (size_t)y * dst_w, prow, srow, copy_w, first_frame)) {
+                dy1 = y + 1u;
+            }
+        }
+
+        if (grabbed) {
+            snap_ungrab(snap_dpy);
+            snap_flush(snap_dpy);
         }
 
         if (changed) {
@@ -1011,6 +948,8 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         }
     }
 
+    if (snap_dpy && snap_close) snap_close(snap_dpy);
+    if (snap_lib) dlclose(snap_lib);
     free(prev_raw);
     if (have_in) pthread_join(in_th, NULL);
     munmap(xmap, (size_t)xst.st_size);

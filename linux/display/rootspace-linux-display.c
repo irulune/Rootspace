@@ -17,6 +17,7 @@
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,6 +31,11 @@
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
+
+#if defined(__ANDROID__)
+#include <android/hardware_buffer.h>
+#include "../../app/jni/display_link.h"
+#endif
 
 #include "../rootspace_linux_proto.h"
 #include "audio-relay.h"
@@ -83,6 +89,7 @@ static size_t g_fb_map_size = 0;
 static uint32_t g_width = 1280;
 static uint32_t g_height = 720;
 static uint32_t g_refresh_hz = 60;
+static bool g_use_display_link = false;
 
 static void on_signal(int sig) {
     (void)sig;
@@ -427,6 +434,287 @@ static void *panel_reader_thread(void *arg) {
     return NULL;
 }
 
+#if defined(__ANDROID__)
+enum { DL_SLOTS = 3, DL_RING = 8 };
+
+struct DlDirty {
+    uint32_t seq;
+    uint32_t y0;
+    uint32_t y1;
+};
+
+struct DlState {
+    bool enabled;
+    bool showing;
+    int fd;
+    uint64_t next_try_ns;
+    uint32_t next_frame_seq;
+    AHardwareBuffer *buf[DL_SLOTS];
+    uint64_t id[DL_SLOTS];
+    uint32_t stride_px[DL_SLOTS];
+    bool in_flight[DL_SLOTS];
+    uint32_t sent_seq[DL_SLOTS];
+    uint32_t last_fb_seq[DL_SLOTS];
+    bool valid[DL_SLOTS];
+    struct DlDirty ring[DL_RING];
+    uint32_t ring_pos;
+    uint32_t ring_count;
+};
+
+static void dl_close(struct DlState *st) {
+    if (st->fd >= 0) {
+        close(st->fd);
+        st->fd = -1;
+    }
+    for (int i = 0; i < DL_SLOTS; ++i) {
+        if (st->buf[i]) {
+            AHardwareBuffer_release(st->buf[i]);
+            st->buf[i] = NULL;
+        }
+        st->in_flight[i] = false;
+        st->valid[i] = false;
+        st->sent_seq[i] = 0;
+        st->last_fb_seq[i] = 0;
+        st->stride_px[i] = 0;
+    }
+    st->ring_pos = 0;
+    st->ring_count = 0;
+    st->showing = true;
+}
+
+static void dl_init(struct DlState *st, bool enabled) {
+    memset(st, 0, sizeof(*st));
+    st->enabled = enabled;
+    st->showing = true;
+    st->fd = -1;
+    st->next_frame_seq = 1u;
+}
+
+static void dl_drain(struct DlState *st) {
+    if (st->fd < 0) return;
+    for (;;) {
+        struct DisplayPacket p;
+        _Alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(int) * 2)];
+        struct iovec iov = { &p, sizeof(p) };
+        struct msghdr msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = control;
+        msg.msg_controllen = sizeof(control);
+        ssize_t n = recvmsg(st->fd, &msg, MSG_DONTWAIT | MSG_CMSG_CLOEXEC);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+            dl_close(st);
+            return;
+        }
+        if (n == 0) {
+            dl_close(st);
+            return;
+        }
+        int fence = -1;
+        for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
+            if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) continue;
+            int count = (int)((c->cmsg_len - CMSG_LEN(0)) / sizeof(int));
+            for (int i = 0; i < count; ++i) {
+                int got;
+                memcpy(&got, CMSG_DATA(c) + (size_t)i * sizeof(int), sizeof(got));
+                if (fence < 0) fence = got;
+                else close(got);
+            }
+        }
+        if (n == (ssize_t)sizeof(p)) {
+            if (p.magic == (uint32_t)kDisplayReleased) {
+                for (int i = 0; i < DL_SLOTS; ++i) {
+                    if (st->in_flight[i] && st->sent_seq[i] == p.a) {
+                        if ((p.b & kDisplayReleaseFence) && fence >= 0) {
+                            struct pollfd pfd = { .fd = fence, .events = POLLIN };
+                            poll(&pfd, 1, 50);
+                            close(fence);
+                            fence = -1;
+                        }
+                        st->in_flight[i] = false;
+                        break;
+                    }
+                }
+            } else if (p.magic == (uint32_t)kDisplayShowing) {
+                st->showing = (p.a != 0u);
+            }
+        }
+        if (fence >= 0) close(fence);
+    }
+}
+
+static bool dl_connect_if_needed(struct DlState *st, uint64_t now_ns) {
+    if (!st->enabled) return false;
+    if (st->fd >= 0) return true;
+    if (now_ns < st->next_try_ns) return false;
+    st->next_try_ns = now_ns + 250000000ull;
+
+    int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    if (fd < 0) return false;
+    struct sockaddr_un sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sun_family = AF_UNIX;
+    const size_t n = strlen(ROOTSPACE_DISPLAY_LINK_NAME);
+    memcpy(sa.sun_path + 1, ROOTSPACE_DISPLAY_LINK_NAME, n);
+    socklen_t len = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + n);
+    if (connect(fd, (struct sockaddr *)&sa, len) != 0) {
+        close(fd);
+        return false;
+    }
+
+    st->fd = fd;
+    st->showing = true;
+    for (int i = 0; i < DL_SLOTS; ++i) {
+        AHardwareBuffer_Desc desc;
+        memset(&desc, 0, sizeof(desc));
+        desc.width = g_width;
+        desc.height = g_height;
+        desc.layers = 1;
+        desc.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+        desc.usage = AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
+        AHardwareBuffer *buf = NULL;
+        if (AHardwareBuffer_allocate(&desc, &buf) != 0 || !buf) {
+            fprintf(stderr, "rootspace-linux-display: AHardwareBuffer_allocate failed; falling back to PanelLink\n");
+            dl_close(st);
+            st->enabled = false;
+            return false;
+        }
+        AHardwareBuffer_Desc actual;
+        memset(&actual, 0, sizeof(actual));
+        AHardwareBuffer_describe(buf, &actual);
+        uint64_t id = (uint64_t)(i + 1);
+        struct DisplayPacket bp = {
+            (uint32_t)kDisplayBuffer,
+            (uint32_t)id,
+            (uint32_t)(id >> 32),
+            g_width,
+            g_height
+        };
+        if (send(st->fd, &bp, sizeof(bp), MSG_NOSIGNAL) != (ssize_t)sizeof(bp)
+                || AHardwareBuffer_sendHandleToUnixSocket(buf, st->fd) != 0) {
+            AHardwareBuffer_release(buf);
+            fprintf(stderr, "rootspace-linux-display: DisplayLink buffer send failed; will retry\n");
+            dl_close(st);
+            return false;
+        }
+        st->buf[i] = buf;
+        st->id[i] = id;
+        st->stride_px[i] = actual.stride > 0 ? actual.stride : g_width;
+        st->in_flight[i] = false;
+        st->valid[i] = false;
+    }
+    fprintf(stderr, "rootspace-linux-display: Direct DisplayLink active (%ux%u, %d AHardwareBuffers)\n",
+            g_width, g_height, DL_SLOTS);
+    return true;
+}
+
+static void dl_record_dirty(struct DlState *st, uint32_t seq, uint32_t y0, uint32_t y1) {
+    st->ring[st->ring_pos].seq = seq;
+    st->ring[st->ring_pos].y0 = y0;
+    st->ring[st->ring_pos].y1 = y1;
+    st->ring_pos = (st->ring_pos + 1u) % DL_RING;
+    if (st->ring_count < DL_RING) st->ring_count++;
+}
+
+/* Returns: 0 = not handled (use PanelLink), 1 = presented via DisplayLink, 2 = retry later. */
+static int dl_present(struct DlState *st, struct IlfbHeader *hdr, uint32_t seq1,
+                      uint32_t last_seq, uint32_t dy0, uint32_t dy1, bool stuck_odd,
+                      uint64_t now_ns) {
+    if (!dl_connect_if_needed(st, now_ns)) return 0;
+    dl_drain(st);
+    if (st->fd < 0) return 0;
+
+    bool full = stuck_odd || (seq1 != last_seq + 2u) || (dy1 <= dy0) || (dy1 > g_height);
+    dl_record_dirty(st, seq1, full ? 0u : dy0, full ? g_height : dy1);
+    if (!st->showing) return 1;
+
+    int slot = -1;
+    for (int i = 0; i < DL_SLOTS; ++i) {
+        if (!st->in_flight[i]) { slot = i; break; }
+    }
+    if (slot < 0) {
+        struct pollfd pfd = { .fd = st->fd, .events = POLLIN };
+        if (poll(&pfd, 1, 16) > 0) dl_drain(st);
+        if (st->fd < 0) return 0;
+        for (int i = 0; i < DL_SLOTS; ++i) {
+            if (!st->in_flight[i]) { slot = i; break; }
+        }
+        if (slot < 0) return 2;
+    }
+
+    uint32_t uy0 = g_height, uy1 = 0u;
+    if (!st->valid[slot] || seq1 <= st->last_fb_seq[slot]
+            || (seq1 - st->last_fb_seq[slot]) > (uint32_t)(DL_RING * 2)) {
+        uy0 = 0u;
+        uy1 = g_height;
+    } else {
+        uint32_t found = 0;
+        for (uint32_t i = 0; i < st->ring_count; ++i) {
+            const struct DlDirty *d = &st->ring[i];
+            if (d->seq > st->last_fb_seq[slot] && d->seq <= seq1) {
+                if (d->y0 < uy0) uy0 = d->y0;
+                if (d->y1 > uy1) uy1 = d->y1;
+                found++;
+            }
+        }
+        if (found == 0 || uy1 <= uy0 || uy1 > g_height) {
+            uy0 = 0u;
+            uy1 = g_height;
+        }
+    }
+
+    void *mapped = NULL;
+    if (AHardwareBuffer_lock(st->buf[slot], AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL, &mapped) != 0
+            || !mapped) {
+        dl_close(st);
+        return 0;
+    }
+    size_t src_row = (size_t)g_width * 4u;
+    size_t dst_row = (size_t)st->stride_px[slot] * 4u;
+    const uint8_t *src = g_fb_map + ILFB_HEADER_SIZE + (size_t)uy0 * src_row;
+    uint8_t *dst = (uint8_t *)mapped + (size_t)uy0 * dst_row;
+    if (dst_row == src_row) {
+        memcpy(dst, src, (size_t)(uy1 - uy0) * src_row);
+    } else {
+        for (uint32_t y = uy0; y < uy1; ++y) {
+            memcpy(dst, src, src_row);
+            src += src_row;
+            dst += dst_row;
+        }
+    }
+    atomic_thread_fence(memory_order_acquire);
+    uint32_t seq2 = atomic_load_explicit((_Atomic uint32_t *)&hdr->seq, memory_order_acquire);
+    AHardwareBuffer_unlock(st->buf[slot], NULL);
+    if (seq2 != seq1) {
+        st->valid[slot] = false;
+        return 2;
+    }
+
+    uint32_t fseq = st->next_frame_seq++;
+    if (fseq == 0) fseq = st->next_frame_seq++;
+    struct DisplayPacket fp = {
+        (uint32_t)kDisplayFrame,
+        (uint32_t)st->id[slot],
+        (uint32_t)(st->id[slot] >> 32),
+        fseq,
+        (uint32_t)kDisplayReleaseFences
+    };
+    ssize_t sn = send(st->fd, &fp, sizeof(fp), MSG_NOSIGNAL);
+    if (sn != (ssize_t)sizeof(fp)) {
+        dl_close(st);
+        return 0;
+    }
+    st->in_flight[slot] = true;
+    st->sent_seq[slot] = fseq;
+    st->last_fb_seq[slot] = seq1;
+    st->valid[slot] = true;
+    return 1;
+}
+#endif
+
 static void serve_panel_client(int fd) {
     /* Enlarge Unix socket send buffer so high-res video bursts avoid repeated stalls. */
     int sndbuf = 8 * 1024 * 1024;
@@ -453,6 +741,11 @@ static void serve_panel_client(int fd) {
         return;
     }
 
+#if defined(__ANDROID__)
+    struct DlState dl;
+    dl_init(&dl, g_use_display_link);
+#endif
+
     while (!g_stop && atomic_load(&ctx.alive)) {
         uint64_t now_ns = monotonic_ns();
         uint32_t seq1 = atomic_load_explicit((_Atomic uint32_t *)&hdr->seq, memory_order_acquire);
@@ -470,6 +763,18 @@ static void serve_panel_client(int fd) {
             if (w == g_width && h == g_height) {
                 uint32_t dy0 = hdr->dirty_y0;
                 uint32_t dy1 = hdr->dirty_y1;
+#if defined(__ANDROID__)
+                int dlr = dl_present(&dl, hdr, seq1, last_seq, dy0, dy1, stuck_odd, now_ns);
+                if (dlr == 1) {
+                    sent = true;
+                    last_seq = seq1;
+                    last_frame_ns = now_ns;
+                    odd_since_ns = 0;
+                    continue;
+                } else if (dlr == 2) {
+                    continue;
+                }
+#endif
                 /* Use producer's dirty row span when no frame was skipped; otherwise send full frame. */
                 bool partial = sent && !stuck_odd && (seq1 == last_seq + 2u)
                         && (dy1 > dy0) && (dy1 <= h);
@@ -504,6 +809,9 @@ static void serve_panel_client(int fd) {
         futex_wait_seq((_Atomic uint32_t *)&hdr->seq, seq1, wait_ms);
     }
 
+#if defined(__ANDROID__)
+    dl_close(&dl);
+#endif
     free(px_copy);
     atomic_store(&ctx.alive, false);
     shutdown(fd, SHUT_RDWR);
@@ -533,12 +841,14 @@ int main(int argc, char **argv) {
             audio_fifo = argv[++i];
         } else if (strcmp(argv[i], "--refresh") == 0 && i + 1 < argc) {
             g_refresh_hz = (uint32_t)strtoul(argv[++i], NULL, 10);
+        } else if (strcmp(argv[i], "--display-link") == 0) {
+            g_use_display_link = true;
         }
     }
 
     if (!panel_socket || !fb_path || !input_socket) {
         fprintf(stderr, "Usage: %s --panel-socket PATH --fb PATH --input-socket PATH "
-                        "[--width W] [--height H] [--refresh HZ]\n", argv[0]);
+                        "[--width W] [--height H] [--refresh HZ] [--display-link]\n", argv[0]);
         return 2;
     }
     if (audio_socket && audio_fifo) audio_relay_start(audio_socket, audio_fifo);
