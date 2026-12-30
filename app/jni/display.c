@@ -9,6 +9,7 @@
 // is copied: not into this process, not into a bitmap.
 //
 // Java (DisplayLink) says what the layer lies on and where; a thread here serves the link.
+#include <android/bitmap.h>
 #include <android/choreographer.h>
 #include <android/looper.h>
 #include <android/data_space.h>
@@ -38,9 +39,9 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#include "../../kernel/display_link.h"
+#include "display_link.h"
 
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "iDroid", __VA_ARGS__)
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "Rootspace", __VA_ARGS__)
 
 enum { kBuffers = 16 };
 struct Buffer {
@@ -886,7 +887,7 @@ static void set_cursor_state(ASurfaceTransaction* t) {
 // image, leave the cursor out of the panel's per-frame transactions entirely.
 static void attach_cursor_image(void) {
   if (!g_layer || !g_parent || !g_cursor_buffer) return;
-  if (!g_cursor_control) g_cursor_control = ASurfaceControl_create(g_parent, "iDroid cursor");
+  if (!g_cursor_control) g_cursor_control = ASurfaceControl_create(g_parent, "Rootspace cursor");
   if (!g_cursor_control) return;
   ASurfaceTransaction* t = ASurfaceTransaction_create();
   ASurfaceTransaction_setBuffer(t, g_cursor_control, g_cursor_buffer, -1);
@@ -1324,7 +1325,7 @@ static void* listen_main(void* arg) {
       break;
     }
     // The companion channel only carries frames from this application's GPU host.
-    if (strcmp(name, IDROID_COMPANION_DISPLAY_NAME) == 0) {
+    if (strcmp(name, ROOTSPACE_COMPANION_DISPLAY_NAME) == 0) {
       struct ucred peer;
       socklen_t len = sizeof peer;
       if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &len) != 0 || len != sizeof peer || peer.uid != getuid()) {
@@ -1339,7 +1340,7 @@ static void* listen_main(void* arg) {
 }
 
 // The surface the layer lies on (null: none), from the panel's view.
-JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setSurface(JNIEnv* env, jclass cls, jobject surface,
+JNIEXPORT void JNICALL Java_dev_irulune_rootspace_DisplayLink_setSurface(JNIEnv* env, jclass cls, jobject surface,
                                                                    jobject parent, jboolean companion) {
   if (g_vm == NULL) (*env)->GetJavaVM(env, &g_vm);
   if (g_display_link == NULL) g_display_link = (jclass)(*env)->NewGlobalRef(env, cls);
@@ -1364,7 +1365,7 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setSurface(JNIEnv* env,
     }
     if (!new_parent) {
       new_window = ANativeWindow_fromSurface(env, surface);
-      if (new_window) new_parent = ASurfaceControl_createFromWindow(new_window, "iDroid panel host");
+      if (new_window) new_parent = ASurfaceControl_createFromWindow(new_window, "Rootspace panel host");
       if (new_parent) new_owned = 1;
       else if (new_window) { ANativeWindow_release(new_window); new_window = NULL; }
     }
@@ -1434,7 +1435,7 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setSurface(JNIEnv* env,
     g_layer_shown = 0;
     g_hidden = 0;
     if (new_parent) {
-      ASurfaceControl* control = ASurfaceControl_create(new_parent, "iDroid panel");
+      ASurfaceControl* control = ASurfaceControl_create(new_parent, "Rootspace panel");
       if (control) {
         g_layer = calloc(1, sizeof *g_layer);
         g_layer->control = control;
@@ -1472,19 +1473,19 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setSurface(JNIEnv* env,
     pthread_attr_init(&attr);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     pthread_create(&t, &attr, listen_main,
-                   companion ? IDROID_COMPANION_DISPLAY_NAME : IDROID_DISPLAY_LINK_NAME);
+                   companion ? ROOTSPACE_COMPANION_DISPLAY_NAME : ROOTSPACE_DISPLAY_LINK_NAME);
     pthread_attr_destroy(&attr);
   }
   pthread_mutex_unlock(&g_lock);
 }
 
-JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_onPress(JNIEnv* env, jclass cls, jlong period_ns) {
+JNIEXPORT void JNICALL Java_dev_irulune_rootspace_DisplayLink_onPress(JNIEnv* env, jclass cls, jlong period_ns) {
   (void)env;
   (void)cls;
   if (g_on_commit) press(period_ns);
 }
 
-JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setPacing(JNIEnv* env, jclass cls, jlong period_ns,
+JNIEXPORT void JNICALL Java_dev_irulune_rootspace_DisplayLink_setPacing(JNIEnv* env, jclass cls, jlong period_ns,
                                                                    jlong duration_ns, jboolean drag) {
   (void)env;
   (void)cls;
@@ -1492,7 +1493,7 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setPacing(JNIEnv* env, 
 }
 
 // How many pictures a second the host sends at most.
-JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setFrameRate(JNIEnv* env, jclass cls, jfloat hz) {
+JNIEXPORT void JNICALL Java_dev_irulune_rootspace_DisplayLink_setFrameRate(JNIEnv* env, jclass cls, jfloat hz) {
   (void)env;
   (void)cls;
   pthread_mutex_lock(&g_lock);
@@ -1510,7 +1511,7 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setFrameRate(JNIEnv* en
 }
 
 // The panel's rectangle on the surface, in its pixels, and whether the panel is on.
-JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setPanel(JNIEnv* env, jclass cls, jint left, jint top,
+JNIEXPORT void JNICALL Java_dev_irulune_rootspace_DisplayLink_setPanel(JNIEnv* env, jclass cls, jint left, jint top,
                                                                    jint width, jint height, jint quarter_turns,
                                                                    jboolean on) {
   (void)env;
@@ -1530,7 +1531,7 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setPanel(JNIEnv* env, j
 }
 
 // How much the layer shows, from 0 (hidden) to 1: the panel fades in over the boot animation.
-JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setAlpha(JNIEnv* env, jclass cls, jfloat alpha) {
+JNIEXPORT void JNICALL Java_dev_irulune_rootspace_DisplayLink_setAlpha(JNIEnv* env, jclass cls, jfloat alpha) {
   (void)env;
   (void)cls;
   if (alpha < 0) alpha = 0;
@@ -1549,7 +1550,7 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setAlpha(JNIEnv* env, j
 }
 
 // How many frames the host has sent: the panel tells from them when iOS's screen moves.
-JNIEXPORT jlong JNICALL Java_dev_idroid_panel_DisplayLink_frameCount(JNIEnv* env, jclass cls) {
+JNIEXPORT jlong JNICALL Java_dev_irulune_rootspace_DisplayLink_frameCount(JNIEnv* env, jclass cls) {
   (void)env;
   (void)cls;
   pthread_mutex_lock(&g_lock);
@@ -1561,7 +1562,7 @@ JNIEXPORT jlong JNICALL Java_dev_idroid_panel_DisplayLink_frameCount(JNIEnv* env
 // The size of the picture the host's frames carry, as the last one said it, in one read: width
 // in the high half, height in the low, and 0 where none has come. Under hardware rendering no
 // frame reaches PanelView's bitmap, so this is what its layout reads the panel's shape from.
-JNIEXPORT jlong JNICALL Java_dev_idroid_panel_DisplayLink_frameSizeNative(JNIEnv* env, jclass cls) {
+JNIEXPORT jlong JNICALL Java_dev_irulune_rootspace_DisplayLink_frameSizeNative(JNIEnv* env, jclass cls) {
   (void)env;
   (void)cls;
   pthread_mutex_lock(&g_lock);
@@ -1571,7 +1572,7 @@ JNIEXPORT jlong JNICALL Java_dev_idroid_panel_DisplayLink_frameSizeNative(JNIEnv
 }
 
 // Whether the layer's first transaction has completed on SurfaceFlinger.
-JNIEXPORT jboolean JNICALL Java_dev_idroid_panel_DisplayLink_onScreenNative(JNIEnv* env, jclass cls) {
+JNIEXPORT jboolean JNICALL Java_dev_irulune_rootspace_DisplayLink_onScreenNative(JNIEnv* env, jclass cls) {
   (void)env;
   (void)cls;
   pthread_mutex_lock(&g_lock);
@@ -1580,7 +1581,7 @@ JNIEXPORT jboolean JNICALL Java_dev_idroid_panel_DisplayLink_onScreenNative(JNIE
   return shown;
 }
 
-JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setCursorImage(
+JNIEXPORT void JNICALL Java_dev_irulune_rootspace_DisplayLink_setCursorImage(
     JNIEnv* env, jclass cls, jint width, jint height, jbyteArray rgba) {
   (void)cls;
   if (!rgba || width <= 0 || height <= 0 || width > 1024 || height > 1024) return;
@@ -1634,7 +1635,7 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setCursorImage(
   pthread_mutex_unlock(&g_lock);
 }
 
-JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setCursorPos(
+JNIEXPORT void JNICALL Java_dev_irulune_rootspace_DisplayLink_setCursorPos(
     JNIEnv* env, jclass cls, jint x, jint y, jint w, jint h, jint panel_w, jint panel_h,
     jboolean visible) {
   (void)env;
@@ -1660,7 +1661,7 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setCursorPos(
 // connection, or its queue is full (EAGAIN: a nonblocking connect to a Unix socket never
 // waits for one). The socket is in the app's private directory; a peer that answers is
 // checked to be this app's user all the same.
-JNIEXPORT jboolean JNICALL Java_dev_idroid_panel_DisplayLink_listeningNative(JNIEnv* env, jclass cls,
+JNIEXPORT jboolean JNICALL Java_dev_irulune_rootspace_DisplayLink_listeningNative(JNIEnv* env, jclass cls,
                                                                             jstring path) {
   (void)cls;
   struct sockaddr_un addr = {.sun_family = AF_UNIX};
@@ -1687,7 +1688,7 @@ JNIEXPORT jboolean JNICALL Java_dev_idroid_panel_DisplayLink_listeningNative(JNI
 
 // Live presented refresh rate of the physical Android display (bounded by its active mode),
 // used to relax ADPF targets under thermal or power caps without reacting to idle LTPO dips.
-JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setDisplayRefreshRate(
+JNIEXPORT void JNICALL Java_dev_irulune_rootspace_DisplayLink_setDisplayRefreshRate(
     JNIEnv* env, jclass cls, jint display_id, jfloat mode_hz, jfloat live_hz, jboolean capped) {
   (void)env;
   (void)cls;
@@ -1705,4 +1706,36 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setDisplayRefreshRate(
     send_display_refresh_locked();
   }
   pthread_mutex_unlock(&g_client_lock);
+}
+
+// Copies only the changed row band [first, first + rows) into a mutable RGBA_8888 Bitmap,
+// avoiding an 8+ MB full-frame copyPixelsFromBuffer() on small UI / cursor / clock updates.
+JNIEXPORT jboolean JNICALL Java_dev_irulune_rootspace_DisplayLink_copyRowsNative(
+    JNIEnv* env, jclass cls, jobject bitmap, jbyteArray src, jint width, jint first, jint rows) {
+  (void)cls;
+  if (!bitmap || !src || width <= 0 || first < 0 || rows <= 0) return JNI_FALSE;
+  AndroidBitmapInfo info;
+  if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
+  if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+      (int32_t)info.width != width ||
+      first + rows > (int32_t)info.height) {
+    return JNI_FALSE;
+  }
+  void* dst = NULL;
+  if (AndroidBitmap_lockPixels(env, bitmap, &dst) != ANDROID_BITMAP_RESULT_SUCCESS || !dst) {
+    return JNI_FALSE;
+  }
+  const jint row_bytes = width * 4;
+  const jint offset = first * row_bytes;
+  const jint len = rows * row_bytes;
+  if (info.stride == (uint32_t)row_bytes) {
+    (*env)->GetByteArrayRegion(env, src, offset, len, (jbyte*)dst + offset);
+  } else {
+    for (jint y = 0; y < rows; ++y) {
+      (*env)->GetByteArrayRegion(env, src, offset + y * row_bytes, row_bytes,
+                                 (jbyte*)dst + (size_t)(first + y) * info.stride);
+    }
+  }
+  AndroidBitmap_unlockPixels(env, bitmap);
+  return JNI_TRUE;
 }

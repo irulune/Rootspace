@@ -1,167 +1,95 @@
 # AGENTS.md
 
-Guidance for coding agents working in the iDroid repository. Read this file first; load the
-deeper references under `docs/` and `gpu/` only when your task touches those areas.
+Rootspace runs Arch Linux ARM desktops in an Android app with PRoot, without root or CPU
+emulation. This branch is Linux only.
 
-## Project overview
+- `linux/`: display relay, sound relay, guest bridge ([linux/README.md](linux/README.md)).
+- `app/src/dev/irulune/rootspace/Linux*.java`: install, session script, controls.
+- `HomeActivity`, `Kit`, `Distro`: setup, home and search. Untested on a device: user account
+  under PRoot, sleep (SIGSTOP), trackpad mode, FPS cap.
+- Build: `scripts/build-linux.sh`, then `scripts/build-apk.sh`.
 
-iDroid runs the user space of an unmodified iOS firmware (`iOS 27.2.1` / `24B156` for
-`iPhone14,7`) natively on arm64 Android inside an ordinary app, without root or CPU
-emulation:
+## Still to do
 
-- **`ikernel`** (`kernel/`, C++20) stands in for XNU, trapping guest `svc #0x80` via
-  `seccomp` and answering BSD syscalls, Mach traps, Mach IPC/MIG, `kqueue`/`kevent`,
-  pthread workqueues, and IOKit.
-- **Processes & state:** each iOS process is a Linux process (`fork`); shared kernel state
-  (ports, messages, process table, surfaces) lives in one shared memory arena.
-- **Firmware preparation:** `tools/fwprep` (Go) unpacks the IPSW's AEA/APFS images,
-  prepares the dyld shared cache, builds the IOKit registry from the device tree, and
-  initializes the Data volume.
-- **Hardware rendering:** Metal runs on Android Vulkan through `reims-vgpu` + `metal2vulkan`
-  (`gpu/`). A device without it is not supported: CPU rendering is something the user has
-  to choose ([gpu/README.md](gpu/README.md)).
+The Java app still holds Apple-guest code (Kernel, MainActivity, SettingsActivity and the
+links). `Device.java` offers only Linux. Remove the dead code, checking that it compiles.
 
-## Non-negotiable rules
+## Rules
 
-- **Nothing of Apple's & license compatibility ([CONTRIBUTING.md](CONTRIBUTING.md)).**
-  Never commit firmware binaries, libraries, shared cache, plists, images, device trees,
-  anything extracted/decrypted/disassembled from firmware, keys/certificates, protection
-  bypasses, code under a GPL-3.0-incompatible license, or code copied from Apple's APSL
-  open sources (XNU, dyld, libdispatch, CF, etc.). Read Apple's open sources (e.g. under
-  `work/src/`) only to understand behavior, then write clean-room code. Interface names,
-  syscall/MIG numbers, and struct layouts are allowed when the file documents their origin
-  (e.g. `kernel/gen/` from `tools/gen_*_names.py`).
-- **License header on every new source file.** Put `SPDX-License-Identifier:` on line 1 (or
-  line 2 after `#!`):
-  - `GPL-3.0-or-later` everywhere by default.
-  - `GPL-2.0-or-later OR LGPL-3.0-or-later` under `gpu/patches/` and `gpu/bundle/compat/`.
-  - `MIT` under `tools/fwprep/aea/`.
-  - `GPL-2.0-or-later` under `tools/fwprep/lzraven/`.
-  - Code from another project (under a GPL-3.0-compatible license) keeps its copyright and
-    license notice, and the commit states where it came from.
-- **DCO sign-off.** Every commit must include a `Signed-off-by:` trailer (`git commit -s`).
-- **@-mention the maintainer only when needed.** Every pull request is read and reviewed,
-  and a mention does not move it ahead. Mention the maintainer only for a disagreement (e.g.
-  with the automated review or another contributor), a decision that is theirs to make, or
-  coordination across pull requests or issues, and say in that comment what is needed. Not
-  in a title, a description, or a commit message, and not to ask for a review or a merge;
-  fill in `.github/PULL_REQUEST_TEMPLATE.md` instead.
-- **Say which harness and model you are.** Fill in "AI assistance" in the pull request
-  description, also when not using the template. Do not guess: write `unknown` for what your
-  session does not tell you.
-- **Match XNU and firmware behavior.** Judge changes by what the firmware actually does.
-  Behavior that differs from XNU needs a clear reason. Vendor- or device-specific switches
-  on product paths need evidence that a general fix is not possible.
-- **Keep `tools/fwprep` as the single source of truth.** Both the Android app
-  (`libfwprep.so`) and computer-side scripts run `tools/fwprep`. Put new shared-cache code
-  patches in `codePatches` in `tools/fwprep/cache.go` (apply incrementally with
-  `fwprep cache -patch-only DIR`).
-- **GPU patches live in `gpu/patches/`,** a series per upstream source: unnumbered
-  `<slug>.patch` files (one change a patch) listed in apply order in `gpu/patches/NAME/series`.
-  Work in `work/src/reims-vgpu` and `work/src/metal2vulkan` on the branch `idroid`, where each
-  patch is a commit: a new change is a new commit, a change to an existing patch a `--fixup` of
-  its commit squashed in (`git rebase -i --autosquash refs/idroid/base`). Then run
-  `scripts/gpu-sources.sh save` to export the patches and update `series`
-  ([gpu/README.md](gpu/README.md), "The patches"). Never commit anything under `work/` or
-  `build/`.
-- **Android app execution model.** `app/` (`dev.idroid.panel`) is plain Java with no Gradle
-  (`scripts/build-apk.sh`). The app itself can only execute binaries packaged as native
-  libraries (`lib/arm64/lib*.so`); however, `adb shell run-as dev.idroid.panel` can execute
-  binaries placed in `files/dev/` for fast iteration without rebuilding the APK.
+- `SPDX-License-Identifier: GPL-3.0-or-later` on every new source file.
+- Every commit has a `Signed-off-by:` trailer.
+- Say which harness and model you are under "AI assistance" in the pull request.
 
-## Repository map
+## Performance plan
 
-| Path | Role |
-| --- | --- |
-| `kernel/` | `ikernel` (C++20 static arm64 binary): traps, BSD, Mach/IPC/MIG, VM, IOKit, IOSurface, host links; `kernel/gen/` holds generated tables |
-| `app/` | Android app (`dev.idroid.panel`, plain Java + JNI, no Gradle): setup guide, boot, screen/display relay, touch, audio, IPA installer |
-| `gpu/` | Hardware rendering: `gpu-host`, patches to `reims-vgpu`/`metal2vulkan`, iOS Metal bundle compat stubs, device records, GPU tests & perf scripts |
-| `guest/` | iDroid code running inside iOS (arm64e, iOS SDK): AirDrop to Quick Share (`guest/airdrop/`), HEVC encoder for screen mirroring (`guest/airplay/`), speaker audio and haptics plugin (`guest/audio/`), Camera2 capture provider (`guest/camera/`), mobile signal in the status bar (`guest/cellular/`), clipboard helper (`guest/clipboard/`), IPv4 DNS bridge (`guest/dns/`), GameController HID feedback plugin (`guest/gamepad/`), IPA installer daemon (`guest/installer/`), location daemon (`guest/location/`), Maps widget snapshot adapter (`guest/maps/`), Core Motion from host sensors (`guest/panel/`), IPA share sheet and Android Files provider (`guest/share/`) |
-| `tools/fwprep/` | Firmware preparation tool (Go + cgo LZFSE), built for both Android and host |
-| `tools/` | `panel.py` (panel/audio client), `display-relay.c`, `gen_logo.py`, `gen_*_names.py` |
-| `fw/` | Firmware analysis (`isa_census.py`) |
-| `scripts/` | Build, deploy, boot, test, and symbolication scripts (`device.sh` defines `IDROID_TARGET`) |
-| `tests/` | `tests/guest/` (arm64e iOS self-checking tests), `tests/abi/` (programs run on both XNU and ikernel, whose records must agree) and `tests/host/` (ikernel unit tests on device) |
-| `docs/` | Developer documentation (`architecture.md`, `building.md`, `development.md`, `gpu/`) |
-| `site/` | Project website ([idroid.run](https://idroid.run/)), built by `scripts/build-site.py` (English and `/zh/`, download page and release notes from GitHub's releases) |
-| `spikes/` | Host capability probes (`p0probe.c`) and Camera2 stream smoke test (`camera/`) |
-| `work/`, `build/` | Git-ignored working files (firmware, rootfs, `work/src/` reference repos) and build outputs |
+Ideas taken from [tiann/iDroid](https://github.com/tiann/iDroid), applied to the Linux runtime.
+Measure with the `TIMING:` lines before and after each change.
 
-## Quick commands
+Done:
 
-Target selection: `ANDROID_SERIAL` selects the device (default `emulator-5554`).
-`IDROID_TARGET` selects where iOS lives (`shell` = `/data/local/tmp/idroid`, default;
-`app` = app data dir via `run-as dev.idroid.panel` — runs tests in `files/dev/` beside a
-running app without killing it or rebuilding the APK; `local` = no device, this arm64 Linux
-machine with the firmware in `work/local/root`, for `run.sh`/`test-guest.sh`/`test-host.sh`).
+- Leaner Xfce (no `xfce4-goodies`), Xfwm compositing off.
+- Only changed rows of the frame are sent.
+- Boot is timed up to the first picture.
+- PRoot compiler flags do not matter: on x86-64 `-O2`, `-O3` and `-O3 -flto` timed the same.
+- Eliminated host-side full-frame `memcpy` + `memcmp` + `px_sent` buffer (8–13 MB saved):
+  `IlfbHeader` now publishes `dirty_y0`/`dirty_y1` (still 64 bytes), so `rootspace-linux-display.c`
+  copies only the changed row band when `seq1 == last_seq + 2` (with safe full-frame fallback).
+- Cross-process `FUTEX_WAIT`/`FUTEX_WAKE` on shared `hdr->seq` replaces `4 ms` polling sleeps.
+- ARM64 NEON fused single-pass snapshot + BGRX→RGBA conversion (`vld1q_u8` + `vqtbl1q_u8` +
+  `vorrq_u8` byte-shuffle with per-chunk skip, 4 px/insn) in `rootspace-linux-bridge.c`,
+  reading live `Xvfb_screen0` once per changed row (SWAR fallback on x86).
+- End-to-end partial-row Bitmap updates: `PanelLink.Listener.onFrame(..., first, rows)` +
+  `DisplayLink.copyRowsNative` (`AndroidBitmap_lockPixels`, `-ljnigraphics`) avoids copying all
+  8+ MB via `copyPixelsFromBuffer()` on small UI/cursor/clock updates, and `sharpPaint` skips
+  bilinear filtering when frames match the screen rectangle 1:1.
+- Safe `usleep` fallback inside `futex_wait_seq` so denied/unsupported `futex` never busy-spins.
+- `scripts/build-apk.sh` now compiles `liblinuxdisplay.so` with `-O3 -march=armv8-a -fomit-frame-pointer`.
+- Incremental dirty-rect boot splash (`draw_boot` draws background + wordmark once, re-reads log only
+  when `stat()` changes).
+- 4 MB `SO_RCVBUF` on `HostSocket` matching the display relay's 4 MB `SO_SNDBUF`.
+- Host-side static file seeding (`LinuxServices.writeHostFiles`, `writeDesktopSeeds`), cached
+  `Xvfb -crtcs` probe, single `su` call, marker-guarded `cp -rn`/`chown -R`, async delayed PulseAudio,
+  XFCE-only 2 s `xfdesktop` probe, and anti-bloat env vars (`GTK_A11Y=none`, `GVFS_DISABLE_FUSE=1`,
+  `GIO_USE_VFS=local`, `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=0`).
+- Guarded Zink against software `lvp_icd`/`swrast` (prevents OpenGL→Zink→lavapipe→CPU double emulation).
+- Excluded GeoIP redirector `mirror.archlinuxarm.org` from mirror latency ranking so it cannot stall
+  first-boot installs with a fast 302 redirect.
 
-```sh
-# Build
-scripts/build.sh                    # ikernel -> build/android/ikernel
-scripts/build-fwprep.sh             # fwprep -> build/{android,host}/fwprep
-scripts/build-camera.sh             # Camera2 guest provider -> build/camera
-scripts/build-airplay.sh            # screen mirroring encoder -> build/guest-airplay
-scripts/build-audio.sh              # speaker driver -> build/guest-audio
-scripts/build-gamepad.sh            # controller feedback plugin -> build/guest-gamepad
-scripts/build-dns.sh                # DNS bridge for Network.framework -> build/guest-dns
-scripts/build-installer.sh          # IPA installer, Maps widget, share/Files, sensors -> build/guest-installer
-scripts/build-location.sh           # location daemon -> build/guest-location
-scripts/build-cellular.sh           # mobile signal in the status bar -> build/guest-cellular
-scripts/build-apk.sh                # Android APK -> build/apk/idroid.apk
-scripts/build-guest.sh              # tests/guest -> build/guest (needs iOS SDK)
-scripts/build-site.py               # idroid.run -> build/site (python3 -m http.server -d build/site)
+Open (needs a device):
 
-# Test & debug
-scripts/test-guest.sh [test...]     # self-checking guest + host tests
-scripts/test-abi.sh [test...]       # ABI tests: ikernel's answers against XNU's kept records
-scripts/test-abi.sh xnu|record      # on a Mac: check / rewrite those records from its XNU
-IDROID_TARGET=app scripts/test-guest.sh
-IDROID_TARGET=local scripts/test-guest.sh   # on arm64 Linux, no device or adb
-scripts/run.sh --log missing /usr/local/bin/foundation
-scripts/boot.sh [ikernel args]      # boot full iOS as shell user (scripts/boot.sh stop)
-scripts/demo.sh                     # install APK & open app (scripts/demo.sh stop)
-scripts/sym.sh 0x18053efd8          # symbolize guest address against work/fw shared cache
-```
+- Fast-core startup boost: built, off by default. `touch /root/.rootspace-boost` turns it on.
+  Compare the `TIMING: xfdesktop running` line over several boots with and without it, and keep
+  it only if faster (iDroid: `kernel/launch_boost.h`).
+- Compare Zink with software rendering; make it the default only where it is stable and faster.
+- Future biggest step (inspired by Termux:X11 `Xlorie`, GameNative, and iDroid `DisplayLink`):
+  replace `Xvfb -fbdir` + `PanelLink` socket copies with an `AHardwareBuffer` / `ASurfaceControl`
+  direct presentation path (zero-copy GPU upload) and add a real Vulkan ICD (Turnip for Adreno,
+  PanVK/Vortek for Mali).
 
-## Gotchas (things that cost time)
+## Notes from GameNative & Termux:X11
 
-- **Toybox `grep` on Android:** `a\|b` silently matches nothing. Use `grep -E 'a|b'` (and
-  `-a` on logs), or pull the file and search on macOS.
-- **Dumping guest stacks:** `adb shell kill -30 PID` (host PID of a guest process) writes
-  every guest thread's PC and backtrace to the log; resolve addresses with `scripts/sym.sh`.
-  Note: freezes the process for several seconds.
-- **Guest `stderr` and `os_log`:** only reach the log with `--log trap` for programs named
-  by `--only`. Add `--guest-env OS_ACTIVITY_DT_MODE=1` to route `os_log` to `stderr`.
-- **Shared arena collisions:** `scripts/run.sh` under `shell` stops any booted `shell`
-  system because they share the arena. Running a standalone guest beside a booted system
-  requires `--scratch DIR` (done automatically by `IDROID_TARGET=app scripts/run.sh` and
-  `scripts/test-gpu.sh`).
-- **Slow `/proc` scans as app user:** walking all of `/proc` takes ~8 seconds on a phone
-  (every other user's entry fails individually). Filter with `ps -o pid= -u $(id -u)` first.
-- **Diagnosing slow boots:** a slow boot usually means a hung or crash-looping daemon, not
-  heavy work. Check which daemon is restarting and watch for watchdogs at 10, 60, 240, and
-  300 seconds.
-- **First boot of a fresh Data volume:** migrates 49 system apps and takes minutes; on the
-  emulator it runs ~3× slower if the app window is in front (every progress-bar frame crosses
-  the panel link).
-- **`launchd` job cache:** this firmware's `launchd` loads jobs **only** from
-  `/System/Library/xpc/launchd.plist`. Dropping a plist in `LaunchDaemons` is ignored. Use
-  `fwprep job` (or inspect `scripts/test-audio.sh` for temporary one-boot test jobs).
-- **Code signing:** `dyld` refuses unsigned binaries inside the root; ad hoc signing
-  (`codesign -s -`) is enough.
+Read from [utkarshdalal/GameNative](https://github.com/utkarshdalal/GameNative) and
+[termux/termux-x11](https://github.com/termux/termux-x11), which run PC/Linux desktops on Android.
 
-## Read more when needed (progressive disclosure)
+- GameNative compiles FEX code caches ahead of time and picks graphics drivers by GPU (Turnip for
+  Adreno, Vortek serving Zink via a separate server process for Mali).
+- Termux:X11 (`Xlorie`) avoids `Xvfb -fbdir` file writeback entirely by presenting directly through
+  `AHardwareBuffer` and supporting DRI3 for direct Mesa/Zink rendering.
+- GameNative uses `AHardwareBuffer`/`ASurfaceControl` and a GPU BGRA→RGBA converter, plus core-cluster
+  affinity and scoped CPU locks around hardware buffers.
+- Both keep cross-process frame sync event-driven rather than polling full framebuffers every few ms.
 
-Load only the document that matches your current task:
+For Rootspace:
 
-| When your task involves… | Read |
-| --- | --- |
-| Android settings, user-facing text or translations | [docs/settings-and-translations.md](docs/settings-and-translations.md) |
-| `kernel/` internals, file-by-file breakdown, app internals, panel/audio links, `fwprep` pipeline | [docs/architecture.md](docs/architecture.md) |
-| Toolchains, building components, `demo.sh` staging, host-side `work/` firmware layout, `fwprep` CLI | [docs/building.md](docs/building.md) |
-| `ikernel` CLI flags (`--log`, `--probe`, `--poke`, `--scratch`, etc.), `files/ikernel.args`/`.run`, `IDROID_TARGET`, `panel.py`, `prepare-data.sh`, `fwprep cache -patch-only` | [docs/development.md](docs/development.md) |
-| Hardware rendering (`reims-vgpu`, `metal2vulkan`, `gpu-host`, Metal bundle), GPU build/tests/FPS benchmarks, GPU debugging | [gpu/README.md](gpu/README.md) |
-| GPU root-cause analyses & driver workarounds (e.g. Adreno in-place attachment reads) | [docs/gpu/README.md](docs/gpu/README.md) |
-| Known user-facing bugs, device/kernel/CPU floors, GPU compatibility status | [KNOWN-ISSUES.md](KNOWN-ISSUES.md) |
-| Checking a kernel behavior against real XNU, adding an ABI test, listing a deviation | [tests/abi/README.md](tests/abi/README.md) |
-| License exceptions, DCO sign-off, clean-room policy, trademark rules | [CONTRIBUTING.md](CONTRIBUTING.md), [TRADEMARKS.md](TRADEMARKS.md) |
+- Open: GPU colour conversion or `AHardwareBuffer`/`DisplayLink` direct presentation to cut the
+  remaining `PanelLink` socket + `copyPixelsFromBuffer` copy. Measure copy cost first.
+- Open: a GPU route. The desktop package lists in `LinuxDesktop.java` install `mesa` but no
+  Vulkan driver package, so the Zink switch probably finds no hardware Vulkan device (now guarded
+  against accidentally picking software `lvp_icd`/lavapipe). Check with `vulkaninfo` on a device.
+  Adreno could use Turnip (`vulkan-freedreno`); Mali needs something like Vortek or PanVK on kbase.
+
+## Reverted: XDamage and the thermal frame cap
+
+On an Infinix X6856 (MT6897), YouTube Shorts fell from 40-50 to about 20 fps (user report,
+2026-12-29) with a build that had both. The cause is not confirmed; x86 tests with `Xvfb` did not
+reproduce it. Do not add either back without measuring video playback on a device.

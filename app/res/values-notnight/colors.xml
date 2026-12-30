@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <!-- Light counterpart of the v0.1 minimalist palette. ThemePrefs forces this for LIGHT mode. -->
-    <color name="bg">#FFFFFFFF</color>
-    <color name="card">#FFF2F2F4</color>
-    <color name="line">#FFE0E0E4</color>
-    <color name="text_primary">#FF111113</color>
-    <color name="text_secondary">#FF636369</color>
-    <color name="accent">#FF1E8E5A</color>
-    <color name="ok">#FF1E8E5A</color>
-    <color name="info">#FF1E8E5A</color>
+    <!-- Light counterpart of the Arch distro palette. -->
+    <color name="bg">#FFF1F7FB</color>
+    <color name="card">#FFFFFFFF</color>
+    <color name="line">#FFD3E3EE</color>
+    <color name="text_primary">#FF0E1821</color>
+    <color name="text_secondary">#FF4C6275</color>
+    <color name="accent">#FF0B6A9F</color>
+    <color name="ok">#FF137A52</color>
+    <color name="info">#FF0B6A9F</color>
     <color name="warn">#FFB36B00</color>
     <color name="error">#FFD93025</color>
 
@@ -17,10 +17,10 @@
     <color name="glass_bottom">#F5ECECF1</color>
     <color name="glass_line">#1F000000</color>
 
-    <color name="dialog_message">#FF3C3C43</color>
-    <color name="dialog_input_fill">#FFF2F2F4</color>
+    <color name="dialog_message">#FF36475A</color>
+    <color name="dialog_input_fill">#FFE9EFF4</color>
 
-    <color name="segment_track">#FFF2F2F4</color>
+    <color name="segment_track">#FFE9EFF4</color>
     <color name="segment_selected">#FFFFFFFF</color>
 
     <color name="quick_ripple">#1F000000</color>

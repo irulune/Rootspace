@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Linux-only CI workflow for the iDroid-Linux fork.
-# Builds ikernel, the native Linux runtime (liblinuxdisplay.so, liblinuxbridge.so,
-# libproot.so, libprootloader.so), fwprep, and packs build/apk/idroid.apk on
-# ubuntu-24.04 without requiring a macOS runner.
-name: iDroid-Linux APK
+# Linux-only CI workflow for the Rootspace fork.
+# Builds the native Linux runtime (liblinuxdisplay.so, liblinuxbridge.so,
+# libproot.so, libprootloader.so) and packs build/apk/rootspace.apk on
+# ubuntu-24.04.
+name: Rootspace APK
 
 on:
   push:
     branches: [main]
-    paths-ignore: ['site/**', '**/*.md']
+    paths-ignore: ['**/*.md']
   pull_request:
-    paths-ignore: ['site/**', '**/*.md']
+    paths-ignore: ['**/*.md']
   workflow_dispatch:
 
 concurrency:
@@ -50,14 +50,6 @@ jobs:
             yes | "$SDKMANAGER" "platforms;android-37.0" >/dev/null
           fi
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: tools/fwprep/go.mod
-          cache-dependency-path: tools/fwprep/go.sum
-
-      - name: Build ikernel
-        run: scripts/build.sh
-
       - name: Build native Linux runtime (display relay, glibc bridge, PRoot)
         run: scripts/build-linux.sh
 
@@ -79,12 +71,12 @@ jobs:
       - name: Build APK
         run: |
           scripts/build-apk.sh
-          mv build/apk/idroid.apk build/apk/iDroid-Linux.apk
-          sha256sum build/apk/iDroid-Linux.apk
+          mv build/apk/rootspace.apk build/apk/Rootspace.apk
+          sha256sum build/apk/Rootspace.apk
 
-      - name: Upload iDroid-Linux APK artifact
+      - name: Upload Rootspace APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: iDroid-Linux-apk
-          path: build/apk/iDroid-Linux.apk
+          name: Rootspace-apk
+          path: build/apk/Rootspace.apk
           if-no-files-found: error

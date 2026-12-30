@@ -1,27 +1,27 @@
 # Native Linux Runtime (`linux/`)
 
 This module adds native, rootless **Arch Linux ARM** (`aarch64`) desktop environment support
-(**Xfce 4**, **KDE Plasma**, **Sway**, and **Hyprland**) alongside iDroid's existing Apple OS guests.
+(**Xfce 4**, **KDE Plasma**, **Sway**, and **Hyprland**) alongside Rootspace's existing Apple OS guests.
 
 Because modern Android devices already run an arm64 Linux kernel, Linux user space runs with
 **no CPU emulation and no root**. PRoot (with `seccomp` fast-path filtering) provides
 unprivileged rootfs path virtualization, and a lightweight shared-memory display/input bridge
-connects directly to iDroid's existing `PanelLink` / `PanelView` surface.
+connects directly to Rootspace's existing `PanelLink` / `PanelView` surface.
 
 ## Components
 
 | Path | Binary | Purpose |
 | --- | --- | --- |
-| `idroid_linux_proto.h` | header | Shared binary structs for `/run/idroid/fb0.raw` (`ILFB`) and `/run/idroid/input.sock` (`ILIN`). |
-| `display/idroid-linux-display.c` | `liblinuxdisplay.so` | Android host daemon speaking the exact `PanelLink` (`kernel/hostlink.h`) wire protocol over `panel.sock`. Maps `<home>/run/fb0.raw` and relays touch/pointer/mouse/keyboard/wheel events to `<home>/run/input.sock`. |
-| `guest/idroid-linux-bridge.c` | `liblinuxbridge.so` | Guest-side glibc binary copied into `/usr/local/bin/idroid-linux-bridge` inside Arch Linux ARM. Renders live `pacman`/boot output during first-run setup (`--console`), then mirrors `Xvfb`'s `-fbdir` XWD framebuffer to `/run/idroid/fb0.raw` and injects input via `dlopen`'d `libX11.so.6` + `libXtst.so.6` (`--xvfb`). |
+| `rootspace_linux_proto.h` | header | Shared binary structs for `/run/rootspace/fb0.raw` (`ILFB`) and `/run/rootspace/input.sock` (`ILIN`). |
+| `display/rootspace-linux-display.c` | `liblinuxdisplay.so` | Android host daemon speaking the exact `PanelLink` (`kernel/hostlink.h`) wire protocol over `panel.sock`. Maps `<home>/run/fb0.raw` and relays touch/pointer/mouse/keyboard/wheel events to `<home>/run/input.sock`. |
+| `guest/rootspace-linux-bridge.c` | `liblinuxbridge.so` | Guest-side glibc binary copied into `/usr/local/bin/rootspace-linux-bridge` inside Arch Linux ARM. Renders live `pacman`/boot output during first-run setup (`--console`), then mirrors `Xvfb`'s `-fbdir` XWD framebuffer to `/run/rootspace/fb0.raw` and injects input via `dlopen`'d `libX11.so.6` + `libXtst.so.6` (`--xvfb`). |
 | `guest/font8x16.h` | header | Compact clean-room 5×7 bitmap font for the live boot and install console. |
 | `scripts/build-linux.sh` | script | Builds `liblinuxdisplay.so`, `liblinuxbridge.so`, `libproot.so`, and `libprootloader.so` into `build/linux/`. |
 
 ## Desktop environments
 
-Configured by `app/src/dev/idroid/panel/LinuxDesktop.java` and launched by the generated
-`/usr/local/bin/idroid-linux-session` script inside the rootfs:
+Configured by `app/src/dev/irulune/rootspace/LinuxDesktop.java` and launched by the generated
+`/usr/local/bin/rootspace-linux-session` script inside the rootfs:
 
 - **Xfce 4 (`xfce`)**: `Xvfb` + `startxfce4`
 - **KDE Plasma (`kde`)**: `Xvfb` + `startplasma-x11`
@@ -32,6 +32,24 @@ Configured by `app/src/dev/idroid/panel/LinuxDesktop.java` and launched by the g
 
 - Software rendering (`LIBGL_ALWAYS_SOFTWARE=1`) is enabled by default for maximum compatibility across Adreno/Mali/PowerVR devices.
 - Optional **Vulkan / Zink** mode can be toggled in **Settings → Linux Desktop** (passes `MESA_LOADER_DRIVER_OVERRIDE=zink` and `GALLIUM_DRIVER=zink`).
+
+## Android storage mount
+
+`app/src/dev/irulune/rootspace/AndroidStorageMount.java` bind-mounts Android storage into the
+guest at `/mnt/android` (including `/mnt/android/Download`) with a `/a` symlink and an
+**Android (A:)** GTK 3 bookmark in `/root/.config/gtk-3.0/bookmarks` (shown in Thunar and GTK
+file pickers).
+
+- **Multi-user safe:** resolves the current Android user's shared storage root dynamically via
+  `Environment.getExternalStorageDirectory()` (e.g. `/storage/emulated/0`, `/storage/emulated/10`).
+- **Permission fallback:** requires `MANAGE_EXTERNAL_STORAGE` on Android 11+ (API 30+) or
+  `READ_EXTERNAL_STORAGE`/`WRITE_EXTERNAL_STORAGE` on API 26–29. When not granted yet, falls back
+  to the app's own external files directory so `/mnt/android` remains usable.
+- **`noexec` restriction:** Android mounts shared storage `noexec`; executables and `./script`
+  cannot run directly from `/mnt/android`. Invoke scripts via an interpreter (e.g.
+  `sh /mnt/android/script.sh`) or copy binaries into the Linux rootfs.
+- **`Android/data` & `Android/obb`:** Android 11+ scoped storage restricts access to other apps'
+  `Android/data` and `Android/obb` directories even with `MANAGE_EXTERNAL_STORAGE` granted.
 
 ## Building
 

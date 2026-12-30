@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <!-- Settings and setup in explicit/system light mode. The iOS panel itself stays black. -->
-    <style name="Theme.Idroid" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <style name="Theme.Rootspace" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:colorBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
@@ -16,9 +16,9 @@
         <item name="android:colorControlNormal">@color/text_secondary</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
-        <item name="android:alertDialogTheme">@style/Idroid.Dialog</item>
+        <item name="android:alertDialogTheme">@style/Rootspace.Dialog</item>
     </style>
 
     <!-- Fallback alias on API < 31 where Monet wallpaper colors are unavailable. -->
-    <style name="Theme.Idroid.Monet" parent="@style/Theme.Idroid" />
+    <style name="Theme.Rootspace.Monet" parent="@style/Theme.Rootspace" />
 </resources>
