@@ -34,7 +34,7 @@ final class LinuxTouchGestures {
     static final long DOUBLE_TAP_MS = 300L;
     static final long LONG_PRESS_DRAG_MS = 450L;
     static final float SCROLL_STEP_DP = 26f;
-    static final float SCROLL_SLOP_DP = 6f;
+    static final float SCROLL_SLOP_DP = 3f;
     static final int MAX_NOTCHES_PER_EVENT = 8;
 
     private static final int MAX_POINTERS = 10;
@@ -386,21 +386,13 @@ final class LinuxTouchGestures {
             float vDelta = naturalScroll ? dy : -dy;
             float hDelta = naturalScroll ? -dx : dx;
 
-            if (vDelta != 0f && wheelAccumY != 0f && (vDelta > 0f) != (wheelAccumY > 0f)) {
-                wheelAccumY = 0f;
-            }
-            if (hDelta != 0f && wheelAccumX != 0f && (hDelta > 0f) != (wheelAccumX > 0f)) {
-                wheelAccumX = 0f;
-            }
-            wheelAccumY += vDelta / scrollStepPx;
-            wheelAccumX += hDelta / scrollStepPx;
-
-            int notchesY = clampNotches((int) wheelAccumY);
-            int notchesX = clampNotches((int) wheelAccumX);
-            if (notchesY != 0 || notchesX != 0) {
-                wheelAccumY -= notchesY;
-                wheelAccumX -= notchesX;
-                sink.wheel(notchesY, notchesX);
+            // Stream continuous fractional scroll units directly instead of quantizing to
+            // integer notches or discarding progress on direction reversals. The guest bridge
+            // maintains a signed float accumulator so sub-notch motion is never lost.
+            float fracY = clampFloat(vDelta / scrollStepPx, -MAX_NOTCHES_PER_EVENT, MAX_NOTCHES_PER_EVENT);
+            float fracX = clampFloat(hDelta / scrollStepPx, -MAX_NOTCHES_PER_EVENT, MAX_NOTCHES_PER_EVENT);
+            if (fracY != 0f || fracX != 0f) {
+                sink.wheel(fracY, fracX);
             }
         } else if (mode == Mode.THREE_PLUS && !moved && ptrCount > 0) {
             float sx = 0f, sy = 0f;
@@ -533,5 +525,11 @@ final class LinuxTouchGestures {
         if (n > MAX_NOTCHES_PER_EVENT) return MAX_NOTCHES_PER_EVENT;
         if (n < -MAX_NOTCHES_PER_EVENT) return -MAX_NOTCHES_PER_EVENT;
         return n;
+    }
+
+    private static float clampFloat(float v, float lo, float hi) {
+        if (v < lo) return lo;
+        if (v > hi) return hi;
+        return v;
     }
 }

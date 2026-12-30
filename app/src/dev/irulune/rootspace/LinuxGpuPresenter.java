@@ -407,9 +407,12 @@ final class LinuxGpuPresenter {
         final int surfH = surfaceSize[1];
         if (surfW <= 0 || surfH <= 0) return false;
 
-        // Clear full surface (letterbox/pillarbox bands) before setting destination viewport.
-        GLES20.glViewport(0, 0, surfW, surfH);
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+        // Only clear letterbox/pillarbox bands when the quad does not cover the full surface.
+        final int glY = surfH - (dstTop + dstHeight);
+        if (dstLeft > 0 || glY > 0 || dstWidth < surfW || dstHeight < surfH) {
+            GLES20.glViewport(0, 0, surfW, surfH);
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+        }
 
         final int q = quarterTurns & 3;
         final boolean rotated = (q & 1) != 0;
@@ -417,6 +420,7 @@ final class LinuxGpuPresenter {
         final int srcH = rotated ? texWidth : texHeight;
         final int linear = (dstWidth == srcW && dstHeight == srcH) ? 0 : 1;
 
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
         if (linear != lastLinear) {
             int filter = linear == 0 ? GLES20.GL_NEAREST : GLES20.GL_LINEAR;
@@ -425,13 +429,9 @@ final class LinuxGpuPresenter {
             lastLinear = linear;
         }
 
-        // Convert Android top-left destination rect to OpenGL bottom-left viewport origin.
-        final int glY = surfH - (dstTop + dstHeight);
         GLES20.glViewport(dstLeft, glY, dstWidth, dstHeight);
 
         GLES20.glUseProgram(program);
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
         GLES20.glUniform1i(samplerHandle, 0);
 
         posBuffer.position(0);
