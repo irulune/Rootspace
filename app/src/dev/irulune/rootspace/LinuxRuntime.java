@@ -199,8 +199,19 @@ final class LinuxRuntime {
         watchPower(app, guestProc, pb, power);
     }
 
-    /** Freezes (or thaws) every guest process: the nearest thing to sleep without root. */
+    private static volatile boolean suspended;
+
+    static boolean isSuspended() {
+        return suspended;
+    }
+
+    static boolean isHibernated(Context c) {
+        return c != null && new File(Device.LINUX_ARCH.home(c), "run/hibernate.flag").isFile();
+    }
+
+    /** Freezes (or thaws) every guest process in RAM (Suspend): the nearest thing to S3 without root. */
     static synchronized void sleep(boolean on) {
+        suspended = on;
         java.util.List<Integer> guest = new ArrayList<>();
         java.util.Set<Integer> tree = new java.util.HashSet<>();
         tree.add(android.os.Process.myPid());
@@ -235,7 +246,69 @@ final class LinuxRuntime {
         }
     }
 
+    /**
+     * Hibernates the Linux desktop: snapshots running user apps to {@code /run/rootspace/hibernate.apps},
+     * marks {@code hibernate.flag}, and cleanly shuts down guest processes (0 MB RAM / 0% CPU).
+     * Note: kernel-level CRIU full-memory page dumps are blocked on unrooted Android + PRoot.
+     */
+    static synchronized int hibernate(Context c) {
+        if (c == null) return 0;
+        File runDir = new File(Device.LINUX_ARCH.home(c), "run");
+        runDir.mkdirs();
+        java.util.LinkedHashSet<String> apps = collectUserApps();
+        try {
+            StringBuilder sb = new StringBuilder();
+            for (String app : apps) sb.append(app).append('\n');
+            java.nio.file.Files.write(new File(runDir, "hibernate.apps").toPath(),
+                    sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            java.nio.file.Files.write(new File(runDir, "hibernate.flag").toPath(),
+                    String.valueOf(System.currentTimeMillis()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            Log.w(TAG, "Failed writing hibernate state", e);
+        }
+        suspended = false;
+        stop();
+        Log.i(TAG, "Hibernated Linux session (" + apps.size() + " apps saved)");
+        return apps.size();
+    }
+
+    private static java.util.LinkedHashSet<String> collectUserApps() {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        java.util.Set<String> known = new java.util.HashSet<>(java.util.Arrays.asList(
+                "firefox", "firefox-esr", "chromium", "google-chrome", "brave",
+                "xfce4-terminal", "xterm", "konsole", "foot", "alacritty", "kitty",
+                "thunar", "dolphin", "nautilus", "mousepad", "geany", "code", "vlc", "mpv", "gimp"));
+        java.util.Set<Integer> tree = new java.util.HashSet<>();
+        tree.add(android.os.Process.myPid());
+        File[] procs = new File("/proc").listFiles();
+        if (procs == null) return out;
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (File p : procs) {
+                try {
+                    int pid = Integer.parseInt(p.getName());
+                    if (tree.contains(pid)) continue;
+                    String stat = new String(java.nio.file.Files.readAllBytes(new File(p, "stat").toPath()));
+                    int parent = Integer.parseInt(stat.substring(stat.lastIndexOf(')') + 2).split(" ")[1]);
+                    if (!tree.contains(parent)) continue;
+                    String cmd = new String(java.nio.file.Files.readAllBytes(new File(p, "cmdline").toPath()));
+                    if (cmd.contains(DISPLAY_BIN)) continue;
+                    tree.add(pid);
+                    grew = true;
+                    String[] parts = cmd.split("\0");
+                    if (parts.length > 0 && !parts[0].isEmpty()) {
+                        String base = new File(parts[0]).getName();
+                        if (known.contains(base)) out.add(base);
+                    }
+                } catch (IOException | NumberFormatException ignored) { }
+            }
+        }
+        return out;
+    }
+
     static synchronized void stop() {
+        suspended = false;
         if (guestProc != null) {
             guestProc.destroy();
             guestProc = null;

@@ -655,15 +655,26 @@ struct InputCtx {
     uint32_t height;
 };
 
-static void emit_wheel_clicks(struct X11Api *x11, unsigned int btn, float magnitude) {
-    if (magnitude <= 0.1f) return;
-    int steps = (int)(magnitude + 0.5f);
-    if (steps < 1) steps = 1;
-    if (steps > 8) steps = 8;
-    for (int i = 0; i < steps; ++i) {
+/* Signed fractional scroll accumulator preserves sub-notch movement across consecutive
+ * ILIN_WHEEL / ILIN_MOUSE packets and never discards travel on direction reversals.
+ * Returns true if at least one X11 button 4/5/6/7 press+release pair was emitted. */
+static bool accumulate_and_emit_wheel(struct X11Api *x11, float *accum, float delta,
+                                      unsigned int pos_btn, unsigned int neg_btn) {
+    if (delta == 0.0f) return false;
+    *accum += delta;
+    if (*accum > 16.0f) *accum = 16.0f;
+    if (*accum < -16.0f) *accum = -16.0f;
+    int steps = (int)(*accum);
+    if (steps == 0) return false;
+    *accum -= (float)steps;
+    unsigned int btn = (steps > 0) ? pos_btn : neg_btn;
+    int count = (steps > 0) ? steps : -steps;
+    if (count > 8) count = 8;
+    for (int i = 0; i < count; ++i) {
         x11->XTestFakeButtonEvent(x11->dpy, btn, 1, 0);
         x11->XTestFakeButtonEvent(x11->dpy, btn, 0, 0);
     }
+    return true;
 }
 
 static void *input_thread(void *arg) {
@@ -676,6 +687,8 @@ static void *input_thread(void *arg) {
 
     uint32_t last_buttons = 0;
     bool touch_down = false;
+    float wheel_accum_y = 0.0f;
+    float wheel_accum_x = 0.0f;
 
     while (!g_stop) {
         int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
@@ -756,18 +769,16 @@ static void *input_thread(void *arg) {
                     }
                 }
                 last_buttons = ev.a;
-                emit_wheel_clicks(&x11, 4, ev.wy);
-                emit_wheel_clicks(&x11, 5, -ev.wy);
-                emit_wheel_clicks(&x11, 7, ev.wx);
-                emit_wheel_clicks(&x11, 6, -ev.wx);
+                accumulate_and_emit_wheel(&x11, &wheel_accum_y, ev.wy, 4, 5);
+                accumulate_and_emit_wheel(&x11, &wheel_accum_x, ev.wx, 7, 6);
                 x11.XFlush(x11.dpy);
             } else if (ev.type == ILIN_WHEEL) {
                 /* X11 buttons: 4=up (wy>0), 5=down (wy<0), 6=left (wx<0), 7=right (wx>0). */
-                emit_wheel_clicks(&x11, 4, ev.wy);
-                emit_wheel_clicks(&x11, 5, -ev.wy);
-                emit_wheel_clicks(&x11, 7, ev.wx);
-                emit_wheel_clicks(&x11, 6, -ev.wx);
-                x11.XFlush(x11.dpy);
+                bool wy = accumulate_and_emit_wheel(&x11, &wheel_accum_y, ev.wy, 4, 5);
+                bool wx = accumulate_and_emit_wheel(&x11, &wheel_accum_x, ev.wx, 7, 6);
+                if (wy || wx) {
+                    x11.XFlush(x11.dpy);
+                }
             } else if (ev.type == ILIN_KEY) {
                 KeyCode kc = 0;
                 if (ev.a == PAGE_UNICODE) {

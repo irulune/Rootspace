@@ -198,14 +198,21 @@ while :; do
     fi
   fi
 
-  # 3) Live DPI/scale apply (zero extra daemon)
+  # 3) Live window/icon/panel/DPI scale apply (zero extra daemon)
   if [ -f /run/rootspace/scale.pending ]; then
     _DPI=$(cat /run/rootspace/scale.pending 2>/dev/null | tr -cd '0-9')
     rm -f /run/rootspace/scale.pending
     if [ -n "$_DPI" ] && [ "$_DPI" -ge 96 ] && [ "$_DPI" -le 192 ]; then
+      _WS=1
+      [ "$_DPI" -ge 144 ] && _WS=2
+      _CS=$(( (24 * _DPI + 48) / 96 ))
+      _PS=$(( (26 * _DPI + 48) / 96 ))
       command -v xrdb >/dev/null 2>&1 && [ -f /root/.Xresources ] && xrdb -merge /root/.Xresources >/dev/null 2>&1 || true
       if command -v xfconf-query >/dev/null 2>&1; then
         xfconf-query -c xsettings -p /Xft/DPI -n -t int -s "$_DPI" >/dev/null 2>&1 || true
+        xfconf-query -c xsettings -p /Gdk/WindowScalingFactor -n -t int -s "$_WS" >/dev/null 2>&1 || true
+        xfconf-query -c xsettings -p /Gtk/CursorThemeSize -n -t int -s "$_CS" >/dev/null 2>&1 || true
+        xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s "$_PS" >/dev/null 2>&1 || true
       fi
     fi
   fi

@@ -1802,7 +1802,7 @@ public final class SettingsActivity extends Activity {
                         LinuxScale.applyLive(this, next);
                         button.post(this::render);
                     });
-            ui.footer(scaleGroup, "Applies instantly to Xfce & new windows. Restart open browser/apps to rescale them.");
+            ui.footer(scaleGroup, "Scales Xfce windows, panel, icons & text instantly (avoid Xfce's Display → Scale box — Xvfb resets it to 0). Restart open apps/browser to rescale them.");
         }
         g = group(getString(R.string.panel_brightness));
         android.widget.SeekBar brightness = new android.widget.SeekBar(this);
