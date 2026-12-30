@@ -2,57 +2,79 @@
 
 package dev.irulune.rootspace;
 
+import java.io.File;
+import java.io.IOException;
+
 /** The session script's part that stands in for hardware: sound and power. */
 final class LinuxServices {
     private LinuxServices() { }
 
+    /**
+     * Writes static power wrappers and D-Bus system config from the Android host side
+     * so boot does not fork ~10 shell commands through PRoot on every launch.
+     */
+    static void writeHostFiles(File root) throws IOException {
+        File localBin = new File(root, "usr/local/bin");
+        localBin.mkdirs();
+        writeScript(new File(localBin, "poweroff"),
+                "#!/bin/sh\necho poweroff > /run/rootspace/power\n");
+        writeScript(new File(localBin, "reboot"),
+                "#!/bin/sh\necho reboot > /run/rootspace/power\n");
+        writeScript(new File(localBin, "shutdown"),
+                "#!/bin/sh\n"
+                + "for a in \"$@\"; do case \"$a\" in\n"
+                + "  -r|--reboot) exec /usr/local/bin/reboot ;;\n"
+                + "  -c|--help) exit 0 ;;\n"
+                + "esac; done\n"
+                + "exec /usr/local/bin/poweroff\n");
+
+        File busDir = new File(root, "etc/rootspace");
+        busDir.mkdirs();
+        LinuxInstaller.writeIfChanged(new File(busDir, "bus.conf"),
+                "<busconfig>\n"
+                + "  <listen>unix:path=/run/dbus/system_bus_socket</listen>\n"
+                + "  <policy context=\"default\">\n"
+                + "    <allow user=\"*\"/><allow own=\"*\"/>\n"
+                + "    <allow send_destination=\"*\"/><allow receive_sender=\"*\"/>\n"
+                + "  </policy>\n"
+                + "</busconfig>\n");
+    }
+
+    private static void writeScript(File file, String content) throws IOException {
+        if (LinuxInstaller.writeIfChanged(file, content)) {
+            LinuxInstaller.tryChmod(file.getPath(), 0755);
+        }
+    }
+
     static String script() {
         return String.join("\n",
-            "# Power: command line, then the desktop's buttons through a private system bus.",
-            "rm -f /run/rootspace/power",
-            "cat > /usr/local/bin/poweroff <<'PWR'",
-            "#!/bin/sh",
-            "echo poweroff > /run/rootspace/power",
-            "PWR",
-            "cat > /usr/local/bin/reboot <<'PWR'",
-            "#!/bin/sh",
-            "echo reboot > /run/rootspace/power",
-            "PWR",
-            "cat > /usr/local/bin/shutdown <<'PWR'",
-            "#!/bin/sh",
-            "for a in \"$@\"; do case \"$a\" in",
-            "  -r|--reboot) exec /usr/local/bin/reboot ;;",
-            "  -c|--help) exit 0 ;;",
-            "esac; done",
-            "exec /usr/local/bin/poweroff",
-            "PWR",
-            "chmod 755 /usr/local/bin/poweroff /usr/local/bin/reboot /usr/local/bin/shutdown",
+            "# Power: private system bus + logind stand-in (static wrappers written on host).",
+            "rm -f /run/rootspace/power /run/dbus/system_bus_socket",
             "mkdir -p /run/dbus /run/systemd/seats",
-            "rm -f /run/dbus/system_bus_socket",
-            "cat > /tmp/rootspace-bus.conf <<'BUS'",
-            "<busconfig>",
-            "  <listen>unix:path=/run/dbus/system_bus_socket</listen>",
-            "  <policy context=\"default\">",
-            "    <allow user=\"*\"/><allow own=\"*\"/>",
-            "    <allow send_destination=\"*\"/><allow receive_sender=\"*\"/>",
-            "  </policy>",
-            "</busconfig>",
-            "BUS",
             "export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket",
-            "if dbus-daemon --config-file=/tmp/rootspace-bus.conf --fork --nopidfile; then",
+            "if dbus-daemon --config-file=/etc/rootspace/bus.conf --fork --nopidfile; then",
             "  \"$BRIDGE\" --logind &",
             "fi",
-            "# Sound: PulseAudio into the FIFO that the app's display relay reads.",
-            "if ! command -v pulseaudio >/dev/null 2>&1; then",
-            "  pacman -S --noconfirm --needed pulseaudio pulseaudio-alsa || echo \"sound: install failed\"",
-            "fi",
+            "# Sound: export socket immediately; install/start PulseAudio async so it does not delay desktop boot.",
+            "export PULSE_SERVER=unix:/tmp/pulse-native",
             "if command -v pulseaudio >/dev/null 2>&1; then",
-            "  export PULSE_SERVER=unix:/tmp/pulse-native",
-            "  rm -f /tmp/pulse-native /run/rootspace/audio.fifo",
-            "  pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no --disable-shm=yes \\",
-            "    -L \"module-pipe-sink sink_name=rootspace file=/run/rootspace/audio.fifo format=s16le rate=48000 channels=2 use_system_clock_for_timing=yes\" \\",
-            "    -L module-suspend-on-idle \\",
-            "    -L \"module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse-native\" &",
+            "  (",
+            "    sleep 1",
+            "    rm -f /tmp/pulse-native /run/rootspace/audio.fifo",
+            "    exec pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no --disable-shm=yes \\",
+            "      -L \"module-pipe-sink sink_name=rootspace file=/run/rootspace/audio.fifo format=s16le rate=48000 channels=2 use_system_clock_for_timing=yes\" \\",
+            "      -L module-suspend-on-idle \\",
+            "      -L \"module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse-native\"",
+            "  ) &",
+            "else",
+            "  pacman -S --noconfirm --needed pulseaudio pulseaudio-alsa || echo \"sound: install failed\"",
+            "  if command -v pulseaudio >/dev/null 2>&1; then",
+            "    rm -f /tmp/pulse-native /run/rootspace/audio.fifo",
+            "    pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no --disable-shm=yes \\",
+            "      -L \"module-pipe-sink sink_name=rootspace file=/run/rootspace/audio.fifo format=s16le rate=48000 channels=2 use_system_clock_for_timing=yes\" \\",
+            "      -L module-suspend-on-idle \\",
+            "      -L \"module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse-native\" &",
+            "  fi",
             "fi",
             "") + "\n";
     }

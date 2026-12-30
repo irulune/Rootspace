@@ -75,6 +75,10 @@ final class PanelLink {
     interface Listener {
         /** A frame: width * height RGBA pixels, valid until return. True if the bitmap path used it. */
         boolean onFrame(int width, int height, ByteBuffer pixels);
+        /** Same as above, reporting which rows [first, first + rows) changed since the last frame. */
+        default boolean onFrame(int width, int height, ByteBuffer pixels, int first, int rows) {
+            return onFrame(width, height, pixels);
+        }
         /** Power and maximum refresh rate from the same display notification. */
         void onPower(PanelLink source, boolean on, int hz);
         void onBrightness(PanelLink source, int percent);
@@ -442,7 +446,7 @@ final class PanelLink {
         in.readFully(pixels.array(), first * width * 4, rows * width * 4);
         if (!running) return;
         pixels.rewind();
-        if (!listener.onFrame(width, height, pixels)) releaseFrameBuffer();
+        if (!listener.onFrame(width, height, pixels, first, rows)) releaseFrameBuffer();
     }
 
     private void readLoop() {

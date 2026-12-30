@@ -281,6 +281,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         updateControls();
     };
     private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint sharpPaint = new Paint();
     private Bitmap cursorBitmap;  // guarded by lock (CPU fallback)
     private byte[] cursorRgba;    // guarded by lock
     private int cursorImgW, cursorImgH;  // guarded by lock
@@ -1341,7 +1342,10 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                                 // whole under it.
                                 if (frame != null && panelOn && shown > 0) {
                                     if (quarterTurns == 0) {
-                                        c.drawBitmap(frame, null, screen, bitmapPaint);
+                                        Paint p = (frame.getWidth() == Math.round(screen.width())
+                                                && frame.getHeight() == Math.round(screen.height()))
+                                                ? sharpPaint : bitmapPaint;
+                                        c.drawBitmap(frame, null, screen, p);
                                     } else {
                                         frameMatrix.reset();
                                         frameMatrix.postTranslate(-frame.getWidth() / 2f, -frame.getHeight() / 2f);
@@ -1798,6 +1802,11 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     @Override
     public boolean onFrame(int width, int height, ByteBuffer pixels) {
+        return onFrame(width, height, pixels, 0, height);
+    }
+
+    @Override
+    public boolean onFrame(int width, int height, ByteBuffer pixels, int first, int rows) {
         if (skipLinkFrame()) return false;
         boolean resized = false;
         // Keep a bitmap immutable until the canvas that references it is posted.
@@ -1808,7 +1817,11 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                     frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
                     resized = true;
                 }
-                frame.copyPixelsFromBuffer(pixels);
+                if (resized || rows >= height || !pixels.hasArray()
+                        || !DisplayLink.copyRows(frame, pixels.array(), width, first, rows)) {
+                    pixels.rewind();
+                    frame.copyPixelsFromBuffer(pixels);
+                }
                 ++linkFrames;
             }
         }

@@ -30,12 +30,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <linux/futex.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 #include "../rootspace_linux_proto.h"
 #include "font8x16.h"
@@ -130,10 +135,13 @@ static inline uint32_t seq_begin(_Atomic uint32_t *seq) {
 
 static inline void seq_end(_Atomic uint32_t *seq, uint32_t odd) {
     atomic_store_explicit(seq, odd + 1u, memory_order_release);
+    syscall(SYS_futex, (int *)seq, FUTEX_WAKE, 1, NULL, NULL, 0);
 }
 
-/* Boot picture: the prompt mark, a blinking cursor, the step (1 to 3) and the newest log line. */
-static void draw_boot(uint32_t *px, uint32_t w, uint32_t h, const char *log, int tick, int secs) {
+/* Boot picture: the prompt mark, a blinking cursor, the step (1 to 3) and the newest log line.
+ * Draws the full background once, then clears/updates only the compact animated band. */
+static void draw_boot(uint32_t *px, uint32_t w, uint32_t h, const char *log, int tick, int secs,
+                      bool full_bg, uint32_t *out_y0, uint32_t *out_y1) {
     const uint32_t bg = 0xFF17110Bu, line = 0xFF423426u, accent = 0xFFF0B44Cu;
     const uint32_t fg = 0xFFF4EEE8u, dim = 0xFFB5A493u;
     int u = (int)h / 90 > 2 ? (int)h / 90 : 2;
@@ -141,8 +149,24 @@ static void draw_boot(uint32_t *px, uint32_t w, uint32_t h, const char *log, int
     int cx = (int)w / 2, top = (int)h / 2 - 22 * u;
     int step = strstr(log, "[3/3]") ? 3 : strstr(log, "[2/3]") ? 2 : 1;
     static const char *const names[3] = {"STARTING UP", "INSTALLING PACKAGES", "STARTING DESKTOP"};
+    int bar = 60 * u, seg = (bar - 2 * u) / 3, y = top + 29 * u;
+    int text_bot = y + 9 * u + 8 * s;
 
-    fill_rect(px, w, h, 0, 0, (int)w, (int)h, bg);
+    if (full_bg) {
+        fill_rect(px, w, h, 0, 0, (int)w, (int)h, bg);
+        draw_text(px, w, h, cx - 27 * s * 2, top + 20 * u, "ROOTSPACE", fg, s * 2);
+        *out_y0 = 0;
+        *out_y1 = h;
+    } else {
+        int band_y0 = top > 0 ? top : 0;
+        int band_y1 = text_bot < (int)h ? text_bot : (int)h;
+        /* Clear chevron/cursor strip above wordmark and progress/status strip below wordmark. */
+        fill_rect(px, w, h, 0, band_y0, (int)w, 16 * u, bg);
+        fill_rect(px, w, h, 0, y, (int)w, band_y1 - y, bg);
+        *out_y0 = (uint32_t)band_y0;
+        *out_y1 = (uint32_t)band_y1;
+    }
+
     int drawn = tick < 14 ? tick + 1 : 14; /* the chevron writes itself once */
     for (int i = 0; i < drawn; ++i) {
         int row = i < 7 ? i : 13 - i;
@@ -150,8 +174,6 @@ static void draw_boot(uint32_t *px, uint32_t w, uint32_t h, const char *log, int
     }
     if (tick >= 14 && (tick / 3) % 2 == 0) fill_rect(px, w, h, cx + u, top + 11 * u, 11 * u, 3 * u, fg);
 
-    draw_text(px, w, h, cx - 27 * s * 2, top + 20 * u, "ROOTSPACE", fg, s * 2);
-    int bar = 60 * u, seg = (bar - 2 * u) / 3, y = top + 29 * u;
     for (int i = 0; i < 3; ++i) {
         int x = cx - bar / 2 + i * (seg + u);
         fill_rect(px, w, h, x, y, seg, u, i < step - 1 ? accent : line);
@@ -198,9 +220,11 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
     time_t last_mtime_sec = 0;
     long last_mtime_nsec = -1;
     bool first = true;
+    bool boot_bg_drawn = false;
 
     char *file_buf = (char *)malloc(65536);
     if (!file_buf) { munmap(m, sz); return 1; }
+    file_buf[0] = '\0';
 
     /* Boot shows the picture; errors and ended sessions show the log. */
     const bool boot = title && strncmp(title, "ARCH LINUX", 10) == 0;
@@ -224,27 +248,36 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
         }
 
         if (boot) {
-            size_t n = 0;
-            int lfd = open(log_path, O_RDONLY | O_CLOEXEC);
-            if (lfd >= 0) {
-                off_t size = lseek(lfd, 0, SEEK_END);
-                lseek(lfd, size > 65535 ? size - 65535 : 0, SEEK_SET);
-                ssize_t got = read(lfd, file_buf, 65535);
-                if (got > 0) n = (size_t)got;
-                close(lfd);
+            if (log_changed) {
+                size_t n = 0;
+                int lfd = open(log_path, O_RDONLY | O_CLOEXEC);
+                if (lfd >= 0) {
+                    off_t size = lseek(lfd, 0, SEEK_END);
+                    lseek(lfd, size > 65535 ? size - 65535 : 0, SEEK_SET);
+                    ssize_t got = read(lfd, file_buf, 65535);
+                    if (got > 0) n = (size_t)got;
+                    close(lfd);
+                }
+                file_buf[n] = '\0';
             }
-            file_buf[n] = '\0';
             if (!strstr(file_buf, "ERROR:") && !strstr(file_buf, "error: failed")) {
                 struct timespec now;
                 clock_gettime(CLOCK_MONOTONIC, &now);
+                uint32_t dy0 = 0, dy1 = h;
                 uint32_t frame = seq_begin((_Atomic uint32_t *)&hdr->seq);
-                draw_boot(px, w, h, file_buf, tick++, (int)(now.tv_sec - began.tv_sec));
+                draw_boot(px, w, h, file_buf, tick++, (int)(now.tv_sec - began.tv_sec),
+                          !boot_bg_drawn, &dy0, &dy1);
+                hdr->dirty_y0 = dy0;
+                hdr->dirty_y1 = dy1;
                 seq_end((_Atomic uint32_t *)&hdr->seq, frame);
-                log_changed = true; /* redraw the log in full if it has to be shown */
-                first = true;
+                boot_bg_drawn = true;
+                first = false;
                 usleep(200000);
                 continue;
             }
+            /* Switching from boot splash to error log requires a full redraw. */
+            boot_bg_drawn = false;
+            log_changed = true;
         }
 
         uint32_t odd = seq_begin((_Atomic uint32_t *)&hdr->seq);
@@ -293,12 +326,16 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
                 draw_text(px, w, h, pad_x, y, clipped, (i == count - 1) ? fg : dim, scale);
                 y += line_h;
             }
+            hdr->dirty_y0 = 0;
+            hdr->dirty_y1 = h;
             first = false;
         } else {
             /* Update only the spinner glyph inside the header bar when log is idle. */
             int sx = pad_x + 6 * scale;
             fill_rect(px, w, h, sx, 12, 5 * scale, 7 * scale, bar);
             draw_char(px, w, h, sx, 12, spin[tick & 3], accent, scale);
+            hdr->dirty_y0 = 12;
+            hdr->dirty_y1 = (uint32_t)(12 + 7 * scale);
         }
         seq_end((_Atomic uint32_t *)&hdr->seq, odd);
         ++tick;
@@ -612,28 +649,67 @@ static inline uint32_t read_be32(const uint8_t *p) {
            ((uint32_t)p[2] << 8)  | ((uint32_t)p[3]);
 }
 
-/* Fast BGRX -> RGBA8888 (LE 0xAABBGGRR) conversion using 64-bit SWAR (2 pixels/iter). */
-static inline void convert_bgrx_to_rgba_row(uint32_t *dst, const uint32_t *src, uint32_t count) {
+/* Fused single-pass snapshot (prev_raw = BGRX) + BGRX -> RGBA8888 (LE 0xAABBGGRR) conversion.
+ * On arm64 uses contiguous NEON vld1q_u8 + vqtbl1q_u8 byte-shuffle (full L2/DRAM bandwidth). */
+static inline void copy_and_convert_bgrx_to_rgba_row(uint32_t *dst, uint8_t *prev,
+                                                     const uint8_t *src, uint32_t count,
+                                                     bool force) {
     uint32_t x = 0;
-    if ((((uintptr_t)dst | (uintptr_t)src) & 7u) == 0u) {
-        const uint64_t *s64 = (const uint64_t *)src;
-        uint64_t *d64 = (uint64_t *)dst;
-        uint32_t pairs = count >> 1;
-        for (uint32_t i = 0; i < pairs; ++i) {
-            uint64_t v = s64[i];
-            d64[i] = 0xFF000000FF000000ull |
-                     ((v & 0x00FF000000FF0000ull) >> 16) |
-                     (v & 0x0000FF000000FF00ull) |
-                     ((v & 0x000000FF000000FFull) << 16);
+#if defined(__aarch64__)
+    static const uint8_t perm_bytes[16] = {
+        2, 1, 0, 3,  6, 5, 4, 7,  10, 9, 8, 11,  14, 13, 12, 15
+    };
+    const uint8x16_t perm = vld1q_u8(perm_bytes);
+    const uint8x16_t alpha = vreinterpretq_u8_u32(vdupq_n_u32(0xFF000000u));
+    if (force) {
+        for (; x + 4u <= count; x += 4u) {
+            size_t off = (size_t)x * 4u;
+            uint8x16_t v = vld1q_u8(src + off);
+            vst1q_u8(prev + off, v);
+            vst1q_u8((uint8_t *)(dst + x), vorrq_u8(vqtbl1q_u8(v, perm), alpha));
         }
-        x = pairs << 1;
+    } else {
+        for (; x + 4u <= count; x += 4u) {
+            size_t off = (size_t)x * 4u;
+            uint8x16_t v = vld1q_u8(src + off);
+            uint8x16_t p = vld1q_u8(prev + off);
+            if (vminvq_u8(vceqq_u8(v, p)) != 0xFFu) {
+                vst1q_u8(prev + off, v);
+                vst1q_u8((uint8_t *)(dst + x), vorrq_u8(vqtbl1q_u8(v, perm), alpha));
+            }
+        }
     }
-    for (; x < count; ++x) {
-        uint32_t v = src[x];
-        dst[x] = 0xFF000000u |
-                 ((v & 0x00FF0000u) >> 16) |
-                 (v & 0x0000FF00u) |
-                 ((v & 0x000000FFu) << 16);
+#else
+    (void)force;
+#endif
+    if (x < count) {
+        uint32_t rem = count - x;
+        const uint8_t *s_tail = src + (size_t)x * 4u;
+        uint8_t *p_tail = prev + (size_t)x * 4u;
+        memcpy(p_tail, s_tail, (size_t)rem * 4u);
+        uint32_t *d_tail = dst + x;
+        const uint32_t *psrc = (const uint32_t *)p_tail;
+        uint32_t i = 0;
+        if ((((uintptr_t)d_tail | (uintptr_t)psrc) & 7u) == 0u) {
+            const uint64_t *s64 = (const uint64_t *)psrc;
+            uint64_t *d64 = (uint64_t *)d_tail;
+            uint32_t pairs = rem >> 1;
+            for (uint32_t k = 0; k < pairs; ++k) {
+                uint64_t v = s64[k];
+                d64[k] = 0xFF000000FF000000ull |
+                         ((v & 0x00FF000000FF0000ull) >> 16) |
+                         (v & 0x0000FF000000FF00ull) |
+                         ((v & 0x000000FF000000FFull) << 16);
+            }
+            i = pairs << 1;
+        }
+        for (; i < rem; ++i) {
+            uint32_t v = psrc[i];
+            d_tail[i] = 0xFF000000u |
+                        ((v & 0x00FF0000u) >> 16) |
+                        (v & 0x0000FF00u) |
+                        ((v & 0x000000FFu) << 16);
+        }
     }
 }
 
@@ -696,7 +772,7 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     const uint32_t copy_w = src_w < dst_w ? src_w : dst_w;
     const uint32_t copy_h = src_h < dst_h ? src_h : dst_h;
     const size_t row_bytes = (size_t)copy_w * 4u;
-    const size_t row_stride = (row_bytes + 7u) & ~(size_t)7u; /* 8-byte aligned for SWAR */
+    const size_t row_stride = (row_bytes + 15u) & ~(size_t)15u; /* 16-byte aligned for NEON/SWAR */
     uint8_t *prev_raw = (uint8_t *)malloc(row_stride * (size_t)copy_h);
     if (!prev_raw) {
         g_stop = 1;
@@ -707,7 +783,7 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     }
 
     hdr->flags = 2u;
-    fprintf(stderr, "rootspace-linux-bridge: mirroring Xvfb %ux%u -> %ux%u (SWAR+row-skip)\n",
+    fprintf(stderr, "rootspace-linux-bridge: mirroring Xvfb %ux%u -> %ux%u (NEON+dirty-span+futex)\n",
             src_w, src_h, dst_w, dst_h);
 
     const uint8_t *src_base = xmap + pixel_off;
@@ -723,6 +799,8 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         uint64_t t0_ns = monotonic_ns();
         bool changed = false;
         uint32_t odd = 0;
+        uint32_t dy0 = copy_h;
+        uint32_t dy1 = 0;
 
         for (uint32_t y = 0; y < copy_h; ++y) {
             const uint8_t *srow = src_base + (size_t)y * bpl;
@@ -732,13 +810,16 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
             }
             if (!changed) {
                 odd = seq_begin((_Atomic uint32_t *)&hdr->seq);
+                dy0 = y;
                 changed = true;
             }
-            memcpy(prow, srow, row_bytes);
-            convert_bgrx_to_rgba_row(dst_px + (size_t)y * dst_w, (const uint32_t *)prow, copy_w);
+            dy1 = y + 1u;
+            copy_and_convert_bgrx_to_rgba_row(dst_px + (size_t)y * dst_w, prow, srow, copy_w, first_frame);
         }
 
         if (changed) {
+            hdr->dirty_y0 = dy0;
+            hdr->dirty_y1 = dy1;
             seq_end((_Atomic uint32_t *)&hdr->seq, odd);
             first_frame = false;
             last_active_ns = t0_ns;

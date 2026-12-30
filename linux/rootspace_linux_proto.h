@@ -24,10 +24,12 @@ struct IlfbHeader {
     uint32_t width;      /* pixels */
     uint32_t height;     /* pixels */
     uint32_t stride;     /* bytes per row (width * 4) */
-    uint32_t seq;        /* incremented atomically after every complete frame */
+    uint32_t seq;        /* even = complete frame, odd = write in progress */
     uint32_t format;     /* 0 = RGBA8888 */
     uint32_t flags;      /* bit 0 = console active, bit 1 = X11/Wayland active */
-    uint8_t reserved[32];
+    uint32_t dirty_y0;   /* first modified row (inclusive) */
+    uint32_t dirty_y1;   /* last modified row (exclusive; 0 = full frame) */
+    uint8_t reserved[24];
 };
 
 _Static_assert(sizeof(struct IlfbHeader) == ILFB_HEADER_SIZE, "IlfbHeader must be 64 bytes");

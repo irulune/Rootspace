@@ -503,39 +503,94 @@ final class LinuxInstaller {
                 + "exec \"$@\"\n");
         tryChmod(bwrap.getPath(), 0755);
 
+        LinuxServices.writeHostFiles(root);
+        writeDesktopSeeds(root, env);
+
         writeSessionScript(new File(localBin, "rootspace-linux-session"), env,
                 LinuxDesktop.resolution(c), LinuxDesktop.useVulkanZink(c), LinuxDesktop.fpsCap(c));
     }
 
-    private static boolean shouldRankMirrors(File mirrorlist, File deMarker) {
-        // Always rank until the DE is installed: the stock rootfs mirrorlist can look "fresh".
-        return !deMarker.exists() || !mirrorlist.exists() || mirrorlist.length() == 0;
+    private static void writeDesktopSeeds(File root, LinuxDesktop.Environment env) throws IOException {
+        File localBin = new File(root, "usr/local/bin");
+        localBin.mkdirs();
+        File desktopScript = new File(localBin, "rootspace-desktop");
+        if (writeIfChanged(desktopScript, env.sessionCommand + "\n")) {
+            tryChmod(desktopScript.getPath(), 0755);
+        }
+
+        if (env == LinuxDesktop.Environment.XFCE) {
+            File xfDir = new File(root, "root/.config/xfce4/xfconf/xfce-perchannel-xml");
+            File xfwm = new File(xfDir, "xfwm4.xml");
+            if (!xfwm.exists()) {
+                xfDir.mkdirs();
+                writeIfChanged(xfwm,
+                        "<channel name=\"xfwm4\" version=\"1.0\"><property name=\"general\" type=\"empty\">"
+                        + "<property name=\"use_compositing\" type=\"bool\" value=\"false\"/></property></channel>\n");
+            }
+            File autostart = new File(root, "root/.config/autostart");
+            autostart.mkdirs();
+            for (String app : new String[] {
+                    "xfce4-screensaver", "xfce4-power-manager", "polkit-gnome-authentication-agent-1" }) {
+                File stub = new File(autostart, app + ".desktop");
+                if (!stub.exists()) {
+                    writeIfChanged(stub, "[Desktop Entry]\nHidden=true\n");
+                }
+            }
+        } else if (env == LinuxDesktop.Environment.HYPRLAND) {
+            File hyprDir = new File(root, "root/.config/hypr");
+            File hyprConf = new File(hyprDir, "hyprland.conf");
+            if (!hyprConf.exists()) {
+                hyprDir.mkdirs();
+                writeIfChanged(hyprConf,
+                        "monitor=,preferred,auto,1\n"
+                        + "general {\n  gaps_in = 4\n  gaps_out = 8\n  border_size = 2\n}\n"
+                        + "decoration {\n  rounding = 6\n  blur { enabled = false }\n  shadow { enabled = false }\n}\n"
+                        + "animations { enabled = false }\n"
+                        + "misc { disable_hyprland_logo = true }\n"
+                        + "$mod = SUPER\n"
+                        + "bind = $mod, Return, exec, foot\n"
+                        + "bind = $mod, Q, exec, foot\n"
+                        + "bind = $mod, R, exec, wofi --show drun\n"
+                        + "bind = $mod, C, killactive\n"
+                        + "bind = $mod, M, exit\n"
+                        + "bind = $mod, V, togglefloating\n"
+                        + "bind = $mod, F, fullscreen\n");
+            }
+        }
     }
 
-    private static void writeIfChanged(File file, String content) throws IOException {
+    private static boolean shouldRankMirrors(File mirrorlist, File deMarker) {
+        // Always rank until the DE is installed: the stock rootfs mirrorlist can look "fresh".
+        if (!deMarker.exists() || !mirrorlist.exists() || mirrorlist.length() == 0) return true;
+        return false;
+    }
+
+    static boolean writeIfChanged(File file, String content) throws IOException {
         byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
         if (file.exists() && file.length() == bytes.length) {
             byte[] existing = Files.readAllBytes(file.toPath());
-            if (java.util.Arrays.equals(existing, bytes)) return;
+            if (java.util.Arrays.equals(existing, bytes)) return false;
         }
         Files.write(file.toPath(), bytes);
+        return true;
     }
 
+    // Direct Arch Linux ARM mirrors only (GeoIP redirector mirror.archlinuxarm.org is excluded
+    // from probing so a fast 302 can never outrank direct mirrors and stall pacman).
     private static final String[] PROBE_MIRRORS = {
-            "https://mi.us.mirror.archlinuxarm.org",
             "https://ca.us.mirror.archlinuxarm.org",
             "https://de3.mirror.archlinuxarm.org",
-            "http://tw.mirror.archlinuxarm.org",
-            "http://tw2.mirror.archlinuxarm.org",
-            "http://hu.mirror.archlinuxarm.org",
-            "http://dk.mirror.archlinuxarm.org",
-            "http://de4.mirror.archlinuxarm.org",
-            "http://de.mirror.archlinuxarm.org",
-            "http://fr.mirror.archlinuxarm.org",
-            "http://gr.mirror.archlinuxarm.org",
+            "https://mi.us.mirror.archlinuxarm.org",
             "http://va.us.mirror.archlinuxarm.org",
             "http://fl.us.mirror.archlinuxarm.org",
-            "http://mirror.archlinuxarm.org",
+            "http://dk.mirror.archlinuxarm.org",
+            "http://fr.mirror.archlinuxarm.org",
+            "http://hu.mirror.archlinuxarm.org",
+            "http://de4.mirror.archlinuxarm.org",
+            "http://de.mirror.archlinuxarm.org",
+            "http://gr.mirror.archlinuxarm.org",
+            "http://tw2.mirror.archlinuxarm.org",
+            "http://tw.mirror.archlinuxarm.org",
     };
 
     private static void writeRankedMirrorlist(File mirrorlist) throws IOException {
@@ -552,9 +607,9 @@ final class LinuxInstaller {
                             long t0 = System.nanoTime();
                             conn = (HttpURLConnection) new URL(base + "/aarch64/core/core.db").openConnection();
                             conn.setRequestMethod("HEAD");
-                            conn.setInstanceFollowRedirects(true);
-                            conn.setConnectTimeout(2000);
-                            conn.setReadTimeout(2000);
+                            conn.setInstanceFollowRedirects(false);
+                            conn.setConnectTimeout(3000);
+                            conn.setReadTimeout(3000);
                             conn.setRequestProperty("User-Agent", "Rootspace/1.0");
                             int code = conn.getResponseCode();
                             long ms = (System.nanoTime() - t0) / 1_000_000L;
@@ -569,7 +624,7 @@ final class LinuxInstaller {
                 java.util.List<Object[]> ok = new java.util.ArrayList<>();
                 for (java.util.concurrent.Future<Object[]> f : futures) {
                     try {
-                        Object[] r = f.get(3000, java.util.concurrent.TimeUnit.MILLISECONDS);
+                        Object[] r = f.get(4000, java.util.concurrent.TimeUnit.MILLISECONDS);
                         if (r != null) ok.add(r);
                     } catch (Exception ignored) { }
                 }
@@ -588,17 +643,18 @@ final class LinuxInstaller {
         }
 
         StringBuilder sb = new StringBuilder();
-        sb.append("# Ranked by Rootspace (fastest nearby Arch Linux ARM mirrors)\n");
+        sb.append("# Ranked by Rootspace (fastest nearby direct Arch Linux ARM mirrors)\n");
         if (ranked.isEmpty()) {
-            sb.append("Server = https://de3.mirror.archlinuxarm.org/$arch/$repo\n");
             sb.append("Server = https://ca.us.mirror.archlinuxarm.org/$arch/$repo\n");
-            sb.append("Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo\n");
-            sb.append("Server = http://mirror.archlinuxarm.org/$arch/$repo\n");
+            sb.append("Server = http://va.us.mirror.archlinuxarm.org/$arch/$repo\n");
+            sb.append("Server = https://de3.mirror.archlinuxarm.org/$arch/$repo\n");
+            sb.append("Server = http://dk.mirror.archlinuxarm.org/$arch/$repo\n");
+            sb.append("Server = http://fr.mirror.archlinuxarm.org/$arch/$repo\n");
         } else {
             for (String line : ranked) sb.append(line).append('\n');
-            // Keep GeoIP redirector last as fallback.
-            sb.append("Server = http://mirror.archlinuxarm.org/$arch/$repo\n");
         }
+        // Keep GeoIP redirector last as a final fallback only.
+        sb.append("Server = http://mirror.archlinuxarm.org/$arch/$repo\n");
         Files.write(mirrorlist.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
     }
 
@@ -612,8 +668,10 @@ final class LinuxInstaller {
                 + "export vblank_mode=0\n"
                 + "export LIBGL_ALWAYS_SOFTWARE=1\n"
                 + "export WLR_RENDERER_ALLOW_SOFTWARE=1\n";
+        // Only enable Zink when a real hardware Vulkan ICD is present (never lavapipe/swrast,
+        // which would stack OpenGL -> Zink -> lavapipe -> CPU double emulation).
         String gpuEnv = vulkanZink
-                ? "if ls /usr/share/vulkan/icd.d/*.json >/dev/null 2>&1; then\n"
+                ? "if ls /usr/share/vulkan/icd.d/*.json 2>/dev/null | grep -vqE 'lvp_icd|swrast|llvmpipe'; then\n"
                 + "export MESA_LOADER_DRIVER_OVERRIDE=zink\n"
                 + "export GALLIUM_DRIVER=zink\n"
                 + "export LIBGL_ALWAYS_SOFTWARE=0\n"
@@ -621,56 +679,12 @@ final class LinuxInstaller {
                 + "else\n" + software + "fi\n"
                 : software;
 
-        String hyprSeed = env == LinuxDesktop.Environment.HYPRLAND
-                ? "if [ ! -f /root/.config/hypr/hyprland.conf ]; then\n"
-                + "  mkdir -p /root/.config/hypr\n"
-                + "  cat > /root/.config/hypr/hyprland.conf <<'HYPRCONF'\n"
-                + "monitor=,preferred,auto,1\n"
-                + "general {\n"
-                + "  gaps_in = 4\n"
-                + "  gaps_out = 8\n"
-                + "  border_size = 2\n"
-                + "}\n"
-                + "decoration {\n"
-                + "  rounding = 6\n"
-                + "  blur { enabled = false }\n"
-                + "  shadow { enabled = false }\n"
-                + "}\n"
-                + "animations { enabled = false }\n"
-                + "misc { disable_hyprland_logo = true }\n"
-                + "$mod = SUPER\n"
-                + "bind = $mod, Return, exec, foot\n"
-                + "bind = $mod, Q, exec, foot\n"
-                + "bind = $mod, R, exec, wofi --show drun\n"
-                + "bind = $mod, C, killactive\n"
-                + "bind = $mod, M, exit\n"
-                + "bind = $mod, V, togglefloating\n"
-                + "bind = $mod, F, fullscreen\n"
-                + "HYPRCONF\n"
-                + "fi\n"
-                : "";
-
         String extraEnsure = env == LinuxDesktop.Environment.HYPRLAND
                 ? "if ! command -v cage >/dev/null 2>&1; then\n"
                 + "  echo \"[2/3] Installing cage (Wayland host for Hyprland inside Xvfb)...\"\n"
                 + "  rm -f /var/lib/pacman/db.lck\n"
                 + "  pacman -S --noconfirm --needed cage || true\n"
                 + "fi\n"
-                : "";
-
-        // Xfwm compositing is all CPU work on Xvfb: off by default, a user's own setting is kept.
-        String xfceSeed = env == LinuxDesktop.Environment.XFCE
-                ? "_XF=/root/.config/xfce4/xfconf/xfce-perchannel-xml\n"
-                + "if [ ! -f \"$_XF/xfwm4.xml\" ]; then\n"
-                + "  mkdir -p \"$_XF\"\n"
-                + "  echo '<channel name=\"xfwm4\" version=\"1.0\"><property name=\"general\" type=\"empty\">"
-                + "<property name=\"use_compositing\" type=\"bool\" value=\"false\"/></property></channel>' > \"$_XF/xfwm4.xml\"\n"
-                + "fi\n"
-                // No system bus or power hardware here: skip autostarts that cannot work.
-                + "mkdir -p /root/.config/autostart\n"
-                + "for _A in xfce4-screensaver xfce4-power-manager polkit-gnome-authentication-agent-1; do\n"
-                + "  [ -f \"/root/.config/autostart/$_A.desktop\" ] || printf '[Desktop Entry]\\nHidden=true\\n' > \"/root/.config/autostart/$_A.desktop\"\n"
-                + "done\n"
                 : "";
 
         String content = "#!/bin/bash\n"
@@ -683,12 +697,18 @@ final class LinuxInstaller {
                 + "export DISPLAY=:0\n"
                 + "export ROOTSPACE_FPS=" + fps + "\n"
                 + "export XDG_RUNTIME_DIR=/tmp/runtime-0\n"
+                + "export XDG_CACHE_HOME=/root/.cache\n"
+                // Disable accessibility bridges & GVFS FUSE to prevent redundant daemons under PRoot.
                 + "export NO_AT_BRIDGE=1\n"
+                + "export GTK_A11Y=none\n"
+                + "export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=0\n"
+                + "export GVFS_DISABLE_FUSE=1\n"
+                + "export GIO_USE_VFS=local\n"
                 // Firefox's process sandbox does not work under PRoot and its tabs crash.
                 + "export MOZ_FAKE_NO_SANDBOX=1\n"
                 + "export MOZ_DISABLE_CONTENT_SANDBOX=1\n"
                 + gpuEnv
-                + "mkdir -p \"$XDG_RUNTIME_DIR\" /run/rootspace /dev/shm\n"
+                + "mkdir -p \"$XDG_RUNTIME_DIR\" /run/rootspace /dev/shm \"$XDG_CACHE_HOME\"\n"
                 + "chmod 700 \"$XDG_RUNTIME_DIR\"\n"
                 + "LOG=/run/rootspace/session.log\n"
                 + ": > \"$LOG\"\n"
@@ -762,10 +782,14 @@ final class LinuxInstaller {
                 + "\n"
                 + "echo \"[3/3] Starting Xvfb " + res.width + "x" + res.height + " and " + env.label + "...\"\n"
                 + "rm -f /run/rootspace/Xvfb_screen0 /tmp/.X0-lock\n"
-                // Xvfb 26 keeps a 1280x1024 monitor whatever -screen says, and desktops draw to the
-                // monitor. Older Xvfb does not know -crtcs and would refuse to start.
+                // Cache -crtcs support so we do not spawn Xvfb twice (Xvfb -help) on every boot.
+                + "_CRTC_CACHE=/var/lib/rootspace/.xvfb_crtcs\n"
+                + "if [ ! -f \"$_CRTC_CACHE\" ]; then\n"
+                + "  mkdir -p /var/lib/rootspace\n"
+                + "  if Xvfb -help 2>&1 | grep -q -- -crtcs; then echo yes > \"$_CRTC_CACHE\"; else echo no > \"$_CRTC_CACHE\"; fi\n"
+                + "fi\n"
                 + "_CRTC=\n"
-                + "Xvfb -help 2>&1 | grep -q -- -crtcs && _CRTC=\"-crtcs 1@" + res.width + "x" + res.height + "\"\n"
+                + "[ \"$(cat \"$_CRTC_CACHE\" 2>/dev/null)\" = yes ] && _CRTC=\"-crtcs 1@" + res.width + "x" + res.height + "\"\n"
                 + "Xvfb :0 -screen 0 " + res.width + "x" + res.height + "x24 $_CRTC -fbdir /run/rootspace -ac -nolisten tcp -noreset +extension RANDR -dpi 96 &\n"
                 + "XVFB_PID=$!\n"
                 + "for _ in $(seq 1 250); do\n"
@@ -796,8 +820,6 @@ final class LinuxInstaller {
                 + "trap cleanup EXIT\n"
                 + "\n"
                 + LinuxServices.script()
-                + hyprSeed
-                + xfceSeed
                 + "echo \"[3/3] Launching " + env.label + "...\"\n"
                 + "# Still black after 90 s: show the log for a minute, then go back to the desktop.\n"
                 + "(\n"
@@ -840,9 +862,10 @@ final class LinuxInstaller {
                 + "  ) &\n"
                 + "fi\n"
                 + "echo \"TIMING: launching desktop after ${SECONDS}s\"\n"
-                + "( for _ in $(seq 1 120); do grep -qx xfdesktop /proc/[0-9]*/comm 2>/dev/null && { echo \"TIMING: xfdesktop running after ${SECONDS}s\"; break; }; sleep 1; done ) &\n"
+                + (env == LinuxDesktop.Environment.XFCE
+                        ? "( for _ in $(seq 1 20); do sleep 2; grep -qx xfdesktop /proc/[0-9]*/comm 2>/dev/null && { echo \"TIMING: xfdesktop running after ${SECONDS}s\"; break; }; done ) &\n"
+                        : "")
                 + "set +e\n"
-                + "cat > /usr/local/bin/rootspace-desktop <<'DESKTOP'\n" + env.sessionCommand + "\nDESKTOP\n"
                 // The account asked for in setup; root if there is none or it cannot be used.
                 + "if [ -f /var/lib/rootspace/newuser ]; then\n"
                 + "  IFS=: read -r _U _P < /var/lib/rootspace/newuser\n"
@@ -854,11 +877,15 @@ final class LinuxInstaller {
                 + "  unset _P\n"
                 + "fi\n"
                 + "_U=$(cat /var/lib/rootspace/user 2>/dev/null)\n"
-                + "if [ -n \"$_U\" ] && su \"$_U\" -c true; then\n"
-                + "  _H=/home/$_U; mkdir -p \"$_H/.config\" /tmp/runtime-user\n"
-                + "  cp -rn /root/.config/. \"$_H/.config/\" 2>/dev/null\n"
-                + "  chown -R \"$_U\" \"$_H/.config\" /tmp/runtime-user; chmod 700 /tmp/runtime-user\n"
-                + "  su \"$_U\" -c \"HOME=$_H XDG_RUNTIME_DIR=/tmp/runtime-user bash /usr/local/bin/rootspace-desktop\"\n"
+                + "if [ -n \"$_U\" ] && id \"$_U\" >/dev/null 2>&1; then\n"
+                + "  _H=/home/$_U; mkdir -p \"$_H/.config\" /tmp/runtime-user; chmod 700 /tmp/runtime-user\n"
+                + "  if [ ! -f \"$_H/.rootspace_seeded\" ]; then\n"
+                + "    cp -rn /root/.config/. \"$_H/.config/\" 2>/dev/null || true\n"
+                + "    chown -R \"$_U\" \"$_H/.config\" /tmp/runtime-user 2>/dev/null || true\n"
+                + "    touch \"$_H/.rootspace_seeded\"\n"
+                + "  fi\n"
+                + "  chown \"$_U\" /tmp/runtime-user 2>/dev/null || true\n"
+                + "  su \"$_U\" -c \"HOME=$_H XDG_RUNTIME_DIR=/tmp/runtime-user bash /usr/local/bin/rootspace-desktop\" || bash /usr/local/bin/rootspace-desktop\n"
                 + "else\n"
                 + "  bash /usr/local/bin/rootspace-desktop\n"
                 + "fi\n"
@@ -972,7 +999,7 @@ final class LinuxInstaller {
         return Files.isSymbolicLink(f.toPath());
     }
 
-    private static void tryChmod(String path, int mode) {
+    static void tryChmod(String path, int mode) {
         try {
             Os.chmod(path, mode);
         } catch (ErrnoException ignored) { }
