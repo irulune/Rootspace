@@ -80,6 +80,28 @@ final class ThemePrefs {
                 android.R.color.system_accent1_200, android.R.color.system_accent1_600);
     }
 
+    /** Secondary aurora accent paired with {@link #accent(Context)} for hero gradients and progress rails. */
+    static int accent2(Context c) {
+        if (!monet(c)) return isDark(c) ? Distro.last(c).accent2 : Distro.last(c).lightAccent2;
+        return pick(c, R.color.ok,
+                android.R.color.system_accent2_200, android.R.color.system_accent2_600);
+    }
+
+    /** Elevated surface for icon wells, secondary pills, and active chips. */
+    static int raisedCard(Context c) {
+        int base = card(c);
+        if (isDark(c)) {
+            int r = Math.min(255, android.graphics.Color.red(base) + 12);
+            int g = Math.min(255, android.graphics.Color.green(base) + 14);
+            int b = Math.min(255, android.graphics.Color.blue(base) + 18);
+            return android.graphics.Color.rgb(r, g, b);
+        }
+        int r = Math.max(0, android.graphics.Color.red(base) - 18);
+        int g = Math.max(0, android.graphics.Color.green(base) - 14);
+        int b = Math.max(0, android.graphics.Color.blue(base) - 10);
+        return android.graphics.Color.rgb(r, g, b);
+    }
+
     static int onAccent(Context c) {
         double lum = android.graphics.Color.luminance(accent(c));
         double whiteContrast = 1.05 / (lum + 0.05);
