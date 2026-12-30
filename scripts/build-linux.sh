@@ -27,7 +27,7 @@ echo "== Building liblinuxdisplay.so (Android NDK arm64)"
 "$CC" -O3 -march=armv8-a -fomit-frame-pointer -Wall -Wextra -std=c11 -fPIE -pie \
   -o "$OUT/liblinuxdisplay.so" \
   linux/display/rootspace-linux-display.c linux/display/audio-relay.c \
-  -pthread
+  -pthread -landroid
 "$STRIP" "$OUT/liblinuxdisplay.so"
 
 # Guest-side bridge runs inside Arch Linux ARM (glibc) so dlopen("libX11.so.6") works.
