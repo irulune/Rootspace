@@ -16,7 +16,10 @@
 
 Stage 1 is written and tested on x86-64 Linux with `scripts/test-wlhost.sh` (rootful Xwayland),
 and by hand with nested Sway (`WLR_BACKENDS=wayland WLR_RENDERER=pixman`) and Weston's
-`simple-shm`. It has not run on a phone, and the app does not start it.
+`simple-shm`. It has not run on a phone. **Settings → Wayland host (experimental)** starts Xfce (through rootful
+`Xwayland`) or Sway on it, off by default, and falls back to `Xvfb` if the host does not start.
+On this path the desktop runs as root, not as the account made in setup, and reopening apps after
+hibernation and the black-screen watchdog are not wired up.
 
 Missing: a mouse cursor, clipboard (`wl_data_device_manager`), `wl_subcompositor`, soft-keyboard
 characters outside the US layout, and a real vsync (frames are paced by a 16 ms timer). Ordinary
