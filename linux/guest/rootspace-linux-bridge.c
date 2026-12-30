@@ -976,6 +976,20 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         }
 
         if (changed) {
+            if (!first_frame && (dy1 - dy0) < (copy_h * 3u) / 4u) {
+                /* Xvfb paints asynchronously top-to-bottom; settle 3 ms and merge the rest
+                 * of the in-flight frame into this single seqlock publish to stop rolling tears. */
+                usleep(3000);
+                for (uint32_t y = 0; y < copy_h; ++y) {
+                    const uint8_t *srow = src_base + (size_t)y * bpl;
+                    uint8_t *prow = prev_raw + (size_t)y * row_stride;
+                    if (!diff_and_convert_bgrx_to_rgba_row(dst_px + (size_t)y * dst_w, prow, srow, copy_w, false)) {
+                        continue;
+                    }
+                    if (y < dy0) dy0 = y;
+                    if (y + 1u > dy1) dy1 = y + 1u;
+                }
+            }
             hdr->dirty_y0 = dy0;
             hdr->dirty_y1 = dy1;
             seq_end((_Atomic uint32_t *)&hdr->seq, odd);

@@ -193,10 +193,10 @@ final class LinuxScale {
         int dpi = clampDpi(rawDpi);
         float factor = dpi / (float) BASE_DPI;
         String factorStr = formatFactor(factor);
-        // GTK3/4 GDK_SCALE is integer-only. At 200% (192 DPI) pair GDK_SCALE=2 with
-        // GDK_DPI_SCALE=0.5 so Xft.dpi=192 renders crisp 2x text instead of 4x.
-        int gdkScale = dpi >= 192 ? 2 : 1;
-        String gdkDpiScale = gdkScale == 2 ? "0.5" : "1";
+        // GTK3/4 GDK_SCALE is integer-only. Match Xfce's WindowScalingFactor (2 at >=144 DPI)
+        // and compensate GDK_DPI_SCALE so text stays proportional instead of double-scaled.
+        int gdkScale = dpi >= 144 ? 2 : 1;
+        String gdkDpiScale = gdkScale == 2 ? formatFactor((dpi / (float) BASE_DPI) / 2f) : "1";
         int cursor = cursorSize(dpi);
         return "# Display scaling (" + dpi + " DPI, " + factorStr + "x; X11 pointer coords stay 1:1).\n"
                 + "export GDK_SCALE=" + gdkScale + "\n"
@@ -320,6 +320,9 @@ final class LinuxScale {
         File parent = file.getParentFile();
         if (parent != null) parent.mkdirs();
         String dpiStr = String.valueOf(dpi);
+        int winScale = dpi >= 144 ? 2 : 1;
+        String winScaleStr = String.valueOf(winScale);
+        String cursorStr = String.valueOf(cursorSize(dpi));
 
         if (!file.isFile()) {
             String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -329,6 +332,12 @@ final class LinuxScale {
                     + "    <property name=\"Antialias\" type=\"int\" value=\"1\"/>\n"
                     + "    <property name=\"Hinting\" type=\"int\" value=\"1\"/>\n"
                     + "    <property name=\"HintStyle\" type=\"string\" value=\"hintslight\"/>\n"
+                    + "  </property>\n"
+                    + "  <property name=\"Gdk\" type=\"empty\">\n"
+                    + "    <property name=\"WindowScalingFactor\" type=\"int\" value=\"" + winScaleStr + "\"/>\n"
+                    + "  </property>\n"
+                    + "  <property name=\"Gtk\" type=\"empty\">\n"
+                    + "    <property name=\"CursorThemeSize\" type=\"int\" value=\"" + cursorStr + "\"/>\n"
                     + "  </property>\n"
                     + "</channel>\n";
             LinuxInstaller.writeIfChanged(file, xml);
@@ -349,29 +358,11 @@ final class LinuxScale {
                 return;
             }
 
-            Element xft = findChildProperty(channel, "Xft");
-            if (xft == null) {
-                xft = doc.createElement("property");
-                xft.setAttribute("name", "Xft");
-                xft.setAttribute("type", "empty");
-                channel.appendChild(xft);
-            }
-
-            Element dpiEl = findChildProperty(xft, "DPI");
-            if (dpiEl != null) {
-                if ("int".equals(dpiEl.getAttribute("type"))
-                        && dpiStr.equals(dpiEl.getAttribute("value"))) {
-                    return; // Already up to date; leave user formatting untouched.
-                }
-                dpiEl.setAttribute("type", "int");
-                dpiEl.setAttribute("value", dpiStr);
-            } else {
-                dpiEl = doc.createElement("property");
-                dpiEl.setAttribute("name", "DPI");
-                dpiEl.setAttribute("type", "int");
-                dpiEl.setAttribute("value", dpiStr);
-                xft.appendChild(dpiEl);
-            }
+            boolean changed = false;
+            changed |= setIntProperty(doc, channel, "Xft", "DPI", dpiStr);
+            changed |= setIntProperty(doc, channel, "Gdk", "WindowScalingFactor", winScaleStr);
+            changed |= setIntProperty(doc, channel, "Gtk", "CursorThemeSize", cursorStr);
+            if (!changed) return;
 
             Transformer transformer = TransformerFactory.newInstance().newTransformer();
             transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
@@ -385,6 +376,32 @@ final class LinuxScale {
             // Never clobber an existing user-edited or malformed xsettings.xml.
             Log.w(TAG, "Skipping Xft/DPI update for " + file, e);
         }
+    }
+
+    private static boolean setIntProperty(Document doc, Element channel, String groupName,
+                                          String propName, String value) {
+        Element group = findChildProperty(channel, groupName);
+        if (group == null) {
+            group = doc.createElement("property");
+            group.setAttribute("name", groupName);
+            group.setAttribute("type", "empty");
+            channel.appendChild(group);
+        }
+        Element prop = findChildProperty(group, propName);
+        if (prop != null) {
+            if ("int".equals(prop.getAttribute("type")) && value.equals(prop.getAttribute("value"))) {
+                return false;
+            }
+            prop.setAttribute("type", "int");
+            prop.setAttribute("value", value);
+            return true;
+        }
+        prop = doc.createElement("property");
+        prop.setAttribute("name", propName);
+        prop.setAttribute("type", "int");
+        prop.setAttribute("value", value);
+        group.appendChild(prop);
+        return true;
     }
 
     private static Element findChildProperty(Element parent, String name) {

@@ -496,7 +496,7 @@ public final class HomeActivity extends Activity {
         LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(-1, -2);
         sbLp.topMargin = dp(6);
         scaleRow.addView(scaleBar, sbLp);
-        scaleRow.addView(Kit.label(this, "Applies instantly to Xfce & new windows; restart browser/apps to rescale.",
+        scaleRow.addView(Kit.label(this, "Scales windows, panel, icons & text (avoid Xfce's Display → Scale box — Xvfb resets it to 0).",
                 11.5f, soft, false));
         card.addView(scaleRow);
         View scaleDiv = new View(this);

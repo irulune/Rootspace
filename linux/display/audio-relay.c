@@ -50,6 +50,7 @@ static void *relay(void *arg) {
         if (srv >= 0) close(srv);
         return NULL;
     }
+    chmod(sock_path, 0600);
     unsigned char buf[CHUNK];
     size_t have = 0;
     int fifo = -1, client = -1;
@@ -57,7 +58,7 @@ static void *relay(void *arg) {
         if (fifo < 0) { /* PulseAudio makes the FIFO when it starts */
             struct stat st;
             if (!stat(fifo_path, &st) && S_ISFIFO(st.st_mode))
-                fifo = open(fifo_path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+                fifo = open(fifo_path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
         }
         struct pollfd p[2] = {{.fd = srv, .events = POLLIN}, {.fd = fifo, .events = POLLIN}};
         if (poll(p, 2, 200) <= 0) continue;

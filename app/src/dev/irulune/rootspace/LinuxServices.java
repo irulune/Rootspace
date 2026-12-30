@@ -38,6 +38,10 @@ final class LinuxServices {
                 + "    <allow send_destination=\"*\"/><allow receive_sender=\"*\"/>\n"
                 + "  </policy>\n"
                 + "</busconfig>\n");
+        File etcDir = new File(root, "etc");
+        etcDir.mkdirs();
+        LinuxInstaller.writeIfChanged(new File(etcDir, "asound.conf"),
+                "pcm.!default { type pulse }\nctl.!default { type pulse }\n");
     }
 
     private static void writeScript(File file, String content) throws IOException {
@@ -55,25 +59,31 @@ final class LinuxServices {
             "if dbus-daemon --config-file=/etc/rootspace/bus.conf --fork --nopidfile; then",
             "  \"$BRIDGE\" --logind &",
             "fi",
-            "# Sound: export socket immediately; install/start PulseAudio async so it does not delay desktop boot.",
+            "# Sound: export socket immediately; start PulseAudio async with world-accessible socket and pipe sink.",
             "export PULSE_SERVER=unix:/tmp/pulse-native",
+            "mkdir -p /root/.config/pulse",
+            "printf 'default-server = unix:/tmp/pulse-native\\nautospawn = no\\n' > /root/.config/pulse/client.conf",
             "if command -v pulseaudio >/dev/null 2>&1; then",
             "  (",
-            "    sleep 1",
             "    rm -f /tmp/pulse-native /run/rootspace/audio.fifo",
-            "    exec pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no --disable-shm=yes \\",
+            "    mkfifo -m 0666 /run/rootspace/audio.fifo 2>/dev/null || true",
+            "    pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no --disable-shm=yes \\",
             "      -L \"module-pipe-sink sink_name=rootspace file=/run/rootspace/audio.fifo format=s16le rate=48000 channels=2 use_system_clock_for_timing=yes\" \\",
-            "      -L module-suspend-on-idle \\",
-            "      -L \"module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse-native\"",
+            "      -L \"module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse-native auth-cookie-enabled=0\" &",
+            "    _PAPID=$!",
+            "    for _ in $(seq 1 40); do [ -S /tmp/pulse-native ] && break; sleep 0.1; done",
+            "    chmod 0666 /tmp/pulse-native /run/rootspace/audio.fifo 2>/dev/null || true",
+            "    command -v pactl >/dev/null 2>&1 && pactl set-default-sink rootspace 2>/dev/null || true",
+            "    wait \"$_PAPID\"",
             "  ) &",
             "else",
             "  pacman -S --noconfirm --needed pulseaudio pulseaudio-alsa || echo \"sound: install failed\"",
             "  if command -v pulseaudio >/dev/null 2>&1; then",
             "    rm -f /tmp/pulse-native /run/rootspace/audio.fifo",
+            "    mkfifo -m 0666 /run/rootspace/audio.fifo 2>/dev/null || true",
             "    pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no --disable-shm=yes \\",
             "      -L \"module-pipe-sink sink_name=rootspace file=/run/rootspace/audio.fifo format=s16le rate=48000 channels=2 use_system_clock_for_timing=yes\" \\",
-            "      -L module-suspend-on-idle \\",
-            "      -L \"module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse-native\" &",
+            "      -L \"module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse-native auth-cookie-enabled=0\" &",
             "  fi",
             "fi",
             "") + "\n";
