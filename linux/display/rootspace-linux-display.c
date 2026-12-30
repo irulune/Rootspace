@@ -21,9 +21,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <linux/futex.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/uio.h>
 #include <sys/un.h>
 #include <time.h>
@@ -31,6 +33,17 @@
 
 #include "../rootspace_linux_proto.h"
 #include "audio-relay.h"
+
+static void futex_wait_seq(_Atomic uint32_t *seq, uint32_t expected, long timeout_ms) {
+    struct timespec ts = {
+        .tv_sec = timeout_ms / 1000,
+        .tv_nsec = (timeout_ms % 1000) * 1000000l,
+    };
+    long r = syscall(SYS_futex, (int *)seq, FUTEX_WAIT, (int)expected, &ts, NULL, 0);
+    if (r < 0 && errno != EAGAIN && errno != EINTR && errno != ETIMEDOUT) {
+        usleep((useconds_t)(timeout_ms < 20 ? 4000 : 20000));
+    }
+}
 
 /* PanelLink wire magics (kernel/hostlink.h, little-endian) */
 #define ID_FRAME         0x42464449u /* 'IDFB' */
@@ -267,6 +280,8 @@ static bool init_fb(const char *path, uint32_t w, uint32_t h) {
     hdr->stride = w * 4u;
     hdr->format = 0u;
     hdr->flags = 0u;
+    hdr->dirty_y0 = 0u;
+    hdr->dirty_y1 = h;
     /* Fill background with dark slate (#0F172A) RGBA8888 so screen is visibly alive on start */
     uint32_t *px = (uint32_t *)(m + ILFB_HEADER_SIZE);
     const uint32_t bg = 0xFF2A170Fu; /* little-endian R=0F G=17 B=2A A=FF */
@@ -425,19 +440,13 @@ static void serve_panel_client(int fd) {
     if (pthread_create(&rt, NULL, panel_reader_thread, &ctx) != 0) return;
 
     uint32_t last_seq = 0;
-    const uint64_t frame_interval_us = 1000000ull / (g_refresh_hz > 0 ? g_refresh_hz : 60u);
-    const useconds_t active_poll_us = (useconds_t)(frame_interval_us / 2 < 4000 ? (frame_interval_us / 2 > 1000 ? frame_interval_us / 2 : 1000) : 4000);
-    const useconds_t idle_poll_us = 20000;
     uint64_t last_frame_ns = monotonic_ns();
     uint64_t odd_since_ns = 0;
 
     struct IlfbHeader *hdr = (struct IlfbHeader *)g_fb_map;
     uint8_t *px_copy = (uint8_t *)malloc((size_t)g_width * (size_t)g_height * 4u);
-    uint8_t *px_sent = (uint8_t *)malloc((size_t)g_width * (size_t)g_height * 4u);
     bool sent = false; /* a new client needs a whole frame first */
-    if (!px_copy || !px_sent) {
-        free(px_copy);
-        free(px_sent);
+    if (!px_copy) {
         atomic_store(&ctx.alive, false);
         shutdown(fd, SHUT_RDWR);
         pthread_join(rt, NULL);
@@ -459,43 +468,43 @@ static void serve_panel_client(int fd) {
             uint32_t w = hdr->width;
             uint32_t h = hdr->height;
             if (w == g_width && h == g_height) {
-                size_t bytes = (size_t)w * (size_t)h * 4u;
-                memcpy(px_copy, g_fb_map + ILFB_HEADER_SIZE, bytes);
+                uint32_t dy0 = hdr->dirty_y0;
+                uint32_t dy1 = hdr->dirty_y1;
+                /* Use producer's dirty row span when no frame was skipped; otherwise send full frame. */
+                bool partial = sent && !stuck_odd && (seq1 == last_seq + 2u)
+                        && (dy1 > dy0) && (dy1 <= h);
+                uint32_t y0 = partial ? dy0 : 0u;
+                uint32_t y1 = partial ? dy1 : h;
+                size_t row = (size_t)w * 4u;
+                size_t bytes = (size_t)(y1 - y0) * row;
+                memcpy(px_copy, g_fb_map + ILFB_HEADER_SIZE + (size_t)y0 * row, bytes);
                 atomic_thread_fence(memory_order_acquire);
                 uint32_t seq2 = atomic_load_explicit((_Atomic uint32_t *)&hdr->seq, memory_order_acquire);
                 if (seq2 == seq1) {
-                    uint32_t fh[4] = { ID_FRAME, w, h, seq1 };
-                    size_t row = (size_t)w * 4u;
-                    uint32_t y0 = 0, y1 = h;
-                    if (sent) {
-                        while (y0 < h && memcmp(px_copy + y0 * row, px_sent + y0 * row, row) == 0) y0++;
-                        while (y1 > y0 && memcmp(px_copy + (y1 - 1) * row, px_sent + (y1 - 1) * row, row) == 0) y1--;
+                    uint32_t fh[4] = {
+                        (y1 - y0 < h) ? ID_ROWS : ID_FRAME,
+                        w,
+                        h,
+                        (y1 - y0 < h) ? (y0 | ((y1 - y0) << 16)) : seq1
+                    };
+                    if (!write_frame_iov(fd, fh, sizeof(fh), px_copy, bytes)) {
+                        break;
                     }
-                    if (y0 < y1) {
-                        if (y1 - y0 < h) {
-                            fh[0] = ID_ROWS;
-                            fh[3] = y0 | ((y1 - y0) << 16);
-                        }
-                        if (!write_frame_iov(fd, fh, sizeof(fh), px_copy + y0 * row, (size_t)(y1 - y0) * row)) {
-                            break;
-                        }
-                        uint8_t *t = px_sent;
-                        px_sent = px_copy;
-                        px_copy = t;
-                        sent = true;
-                        last_frame_ns = now_ns;
-                    }
+                    sent = true;
                     last_seq = seq1;
+                    last_frame_ns = now_ns;
                     odd_since_ns = 0;
+                    continue;
                 }
+                continue;
             }
         }
         bool active = (now_ns - last_frame_ns) < 500000000ull;
-        usleep(active ? active_poll_us : idle_poll_us);
+        long wait_ms = seq_odd ? 16 : (active ? 50 : 250);
+        futex_wait_seq((_Atomic uint32_t *)&hdr->seq, seq1, wait_ms);
     }
 
     free(px_copy);
-    free(px_sent);
     atomic_store(&ctx.alive, false);
     shutdown(fd, SHUT_RDWR);
     pthread_join(rt, NULL);

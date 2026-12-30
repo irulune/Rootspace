@@ -173,6 +173,14 @@ final class DisplayLink {
     private static native void setCursorPos(
             int x, int y, int w, int h, int panelW, int panelH, boolean visible);
 
+    static boolean copyRows(android.graphics.Bitmap bitmap, byte[] src, int width, int first, int rows) {
+        if (!LOADED || bitmap == null || src == null || width <= 0 || first < 0 || rows <= 0) return false;
+        return copyRowsNative(bitmap, src, width, first, rows);
+    }
+
+    private static native boolean copyRowsNative(
+            android.graphics.Bitmap bitmap, byte[] src, int width, int first, int rows);
+
     private static native void setDisplayRefreshRate(int displayId, float modeHz, float liveHz, boolean capped);
 
     private DisplayLink() {}

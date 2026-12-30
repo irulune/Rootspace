@@ -9,6 +9,7 @@
 // is copied: not into this process, not into a bitmap.
 //
 // Java (DisplayLink) says what the layer lies on and where; a thread here serves the link.
+#include <android/bitmap.h>
 #include <android/choreographer.h>
 #include <android/looper.h>
 #include <android/data_space.h>
@@ -1705,4 +1706,36 @@ JNIEXPORT void JNICALL Java_dev_irulune_rootspace_DisplayLink_setDisplayRefreshR
     send_display_refresh_locked();
   }
   pthread_mutex_unlock(&g_client_lock);
+}
+
+// Copies only the changed row band [first, first + rows) into a mutable RGBA_8888 Bitmap,
+// avoiding an 8+ MB full-frame copyPixelsFromBuffer() on small UI / cursor / clock updates.
+JNIEXPORT jboolean JNICALL Java_dev_irulune_rootspace_DisplayLink_copyRowsNative(
+    JNIEnv* env, jclass cls, jobject bitmap, jbyteArray src, jint width, jint first, jint rows) {
+  (void)cls;
+  if (!bitmap || !src || width <= 0 || first < 0 || rows <= 0) return JNI_FALSE;
+  AndroidBitmapInfo info;
+  if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
+  if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+      (int32_t)info.width != width ||
+      first + rows > (int32_t)info.height) {
+    return JNI_FALSE;
+  }
+  void* dst = NULL;
+  if (AndroidBitmap_lockPixels(env, bitmap, &dst) != ANDROID_BITMAP_RESULT_SUCCESS || !dst) {
+    return JNI_FALSE;
+  }
+  const jint row_bytes = width * 4;
+  const jint offset = first * row_bytes;
+  const jint len = rows * row_bytes;
+  if (info.stride == (uint32_t)row_bytes) {
+    (*env)->GetByteArrayRegion(env, src, offset, len, (jbyte*)dst + offset);
+  } else {
+    for (jint y = 0; y < rows; ++y) {
+      (*env)->GetByteArrayRegion(env, src, offset + y * row_bytes, row_bytes,
+                                 (jbyte*)dst + (size_t)(first + y) * info.stride);
+    }
+  }
+  AndroidBitmap_unlockPixels(env, bitmap);
+  return JNI_TRUE;
 }

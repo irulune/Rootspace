@@ -85,10 +85,10 @@ mkdir -p "$O/lib/arm64-v8a"
 NDK="${ANDROID_NDK:-$SDK/ndk/29.0.14206865}"
 CC="$NDK/toolchains/llvm/prebuilt/$(ls "$NDK/toolchains/llvm/prebuilt" | head -1)/bin/aarch64-linux-android29-clang"
 "$CC" -O2 -Wall -Wextra -shared -fPIC -o "$O/lib/arm64-v8a/librootspacepanel.so" app/jni/display.c app/jni/video.c \
-  -landroid -lnativewindow -llog -ldl
+  -landroid -lnativewindow -ljnigraphics -llog -ldl
 "$CC" -O2 -Wall -Wextra -fPIE -pie -o "$O/lib/arm64-v8a/librootspacekeygrab.so" app/jni/keygrab.c
 # Native Linux runtime host display/input relay (linux/display/rootspace-linux-display.c).
-"$CC" -O2 -Wall -Wextra -std=c11 -fPIE -pie -o "$O/lib/arm64-v8a/liblinuxdisplay.so" \
+"$CC" -O3 -march=armv8-a -fomit-frame-pointer -Wall -Wextra -std=c11 -fPIE -pie -o "$O/lib/arm64-v8a/liblinuxdisplay.so" \
   linux/display/rootspace-linux-display.c linux/display/audio-relay.c -pthread
 LINUX_LIBS="lib/arm64-v8a/liblinuxdisplay.so"
 for lbin in liblinuxbridge.so libproot.so libprootloader.so; do

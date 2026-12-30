@@ -103,6 +103,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private final boolean watch;
     private final boolean mac;
     private final boolean linux;
+    private final LinuxTouchGestures linuxGestures;
     /** What the pen means here: an Apple Pencil on an iPad, a mouse on an iPhone or a Mac (PenState). */
     private final PenState pen;
     /** pen.mouse() and pen.pencil(), read on every sample. */
@@ -281,6 +282,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         updateControls();
     };
     private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint sharpPaint = new Paint();
     private Bitmap cursorBitmap;  // guarded by lock (CPU fallback)
     private byte[] cursorRgba;    // guarded by lock
     private int cursorImgW, cursorImgH;  // guarded by lock
@@ -394,6 +396,21 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 ? new TvRemote(slop, TvRemote.SURFACE_DP * getResources().getDisplayMetrics().density) : null;
         menuBar = mac ? new MacMenuBar(device.home(context), slop, this::sendDirect) : null;
         touchMouse = mac ? new MacTouchMouse(slop, this::sendContacts) : null;
+        linuxGestures = linux ? new LinuxTouchGestures(getResources().getDisplayMetrics().density, slop,
+                new LinuxTouchGestures.Sink() {
+                    @Override
+                    public void pointer(long nanos, int buttons, int flags, float x, float y) {
+                        if (link != null) link.pointer(nanos, buttons, flags, x, y);
+                    }
+                    @Override
+                    public void wheel(float dy, float dx) {
+                        if (link != null) link.wheel(dy, dx);
+                    }
+                }) : null;
+        if (linuxGestures != null) {
+            linuxGestures.setTrackpadMode(LinuxDesktop.trackpad(context));
+            linuxGestures.setNaturalScroll(LinuxDesktop.naturalScroll(context));
+        }
         phoneDisplayPrefs = device == Device.PHONE
                 ? context.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE) : null;
         macTouchPrefs = mac ? context.getSharedPreferences("panel", Context.MODE_PRIVATE) : null;
@@ -1092,6 +1109,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             if (forZoom) remote.cancelTouch(now, this::sendTvTouch);
             else cancelTvRemote(true);
         }
+        if (linuxGestures != null) linuxGestures.cancel(now);
         cancelContacts(now);
         if (link == null) return;
         mouseHasLast = false;
@@ -1341,7 +1359,10 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                                 // whole under it.
                                 if (frame != null && panelOn && shown > 0) {
                                     if (quarterTurns == 0) {
-                                        c.drawBitmap(frame, null, screen, bitmapPaint);
+                                        Paint p = (frame.getWidth() == Math.round(screen.width())
+                                                && frame.getHeight() == Math.round(screen.height()))
+                                                ? sharpPaint : bitmapPaint;
+                                        c.drawBitmap(frame, null, screen, p);
                                     } else {
                                         frameMatrix.reset();
                                         frameMatrix.postTranslate(-frame.getWidth() / 2f, -frame.getHeight() / 2f);
@@ -1798,6 +1819,11 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     @Override
     public boolean onFrame(int width, int height, ByteBuffer pixels) {
+        return onFrame(width, height, pixels, 0, height);
+    }
+
+    @Override
+    public boolean onFrame(int width, int height, ByteBuffer pixels, int first, int rows) {
         if (skipLinkFrame()) return false;
         boolean resized = false;
         // Keep a bitmap immutable until the canvas that references it is posted.
@@ -1808,7 +1834,11 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                     frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
                     resized = true;
                 }
-                frame.copyPixelsFromBuffer(pixels);
+                if (resized || rows >= height || !pixels.hasArray()
+                        || !DisplayLink.copyRows(frame, pixels.array(), width, first, rows)) {
+                    pixels.rewind();
+                    frame.copyPixelsFromBuffer(pixels);
+                }
                 ++linkFrames;
             }
         }
@@ -2760,6 +2790,21 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             return true;
         }
         if (!watch && !mac && Mouse.motion(e)) return mouseEvent(e, false);
+        if (linux && linuxGestures != null && link != null) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                linuxGestures.setTrackpadMode(LinuxDesktop.trackpad(getContext()));
+                linuxGestures.setNaturalScroll(LinuxDesktop.naturalScroll(getContext()));
+                requestUnbufferedDispatch(e);
+            }
+            float l, t, w, h;
+            synchronized (lock) {
+                l = screen.left;
+                t = screen.top;
+                w = screen.width();
+                h = screen.height();
+            }
+            return linuxGestures.onTouchEvent(e, l, t, w, h);
+        }
         if (penMouse && !mac && e.getPointerCount() > 0 && isStylus(e, 0)) {  // an iPhone's pen: its button's clicks
             penAsMouse(e);
             int pa = e.getActionMasked();
