@@ -436,6 +436,17 @@ final class LinuxInstaller {
             }
         }
 
+        File bundledWlhost = new File(c.getApplicationInfo().nativeLibraryDir, "liblinuxwlhost.so");
+        File guestWlhost = new File(localBin, "rootspace-wlhost");
+        if (!bundledWlhost.exists()) {
+            guestWlhost.delete();
+        } else if (!guestWlhost.exists() || guestWlhost.length() != bundledWlhost.length()
+                || guestWlhost.lastModified() != bundledWlhost.lastModified()) {
+            copyFile(bundledWlhost, guestWlhost);
+            tryChmod(guestWlhost.getPath(), 0755);
+            guestWlhost.setLastModified(bundledWlhost.lastModified());
+        }
+
         // Patch pacman.conf for rootless proot + fast parallel downloads:
         // - DisableSandbox (uncommenting stock #DisableSandbox)
         // - Comment out DownloadUser = alpm
