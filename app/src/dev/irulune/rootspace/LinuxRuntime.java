@@ -72,8 +72,19 @@ final class LinuxRuntime {
         dispCmd.add(String.valueOf(res.width));
         dispCmd.add("--height");
         dispCmd.add(String.valueOf(res.height));
+        int refreshHz = 60;
+        try {
+            android.hardware.display.DisplayManager dm = c.getSystemService(android.hardware.display.DisplayManager.class);
+            if (dm != null) {
+                android.view.Display d = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+                if (d != null) {
+                    int r = Math.round(d.getRefreshRate());
+                    if (r >= 30 && r <= 240) refreshHz = r;
+                }
+            }
+        } catch (Throwable ignored) { }
         dispCmd.add("--refresh");
-        dispCmd.add("60");
+        dispCmd.add(String.valueOf(refreshHz));
         dispCmd.add("--audio-socket");
         dispCmd.add(AudioLink.socketPath(c).getPath());
         dispCmd.add("--audio-fifo");
@@ -143,7 +154,6 @@ final class LinuxRuntime {
         env.remove("PROOT_NO_SECCOMP");
         env.put("TERM", "xterm-256color");
         env.put("ROOTSPACE_T0", Long.toString(startedMs));
-        env.put("ROOTSPACE_FPS", Integer.toString(LinuxDesktop.effectiveFpsCap(c)));
         env.put("ROOTSPACE_NATIVE_BOOT", "1");
         // Android's TMPDIR is the app's cache directory, which the rootfs does not have.
         env.put("TMPDIR", "/tmp");

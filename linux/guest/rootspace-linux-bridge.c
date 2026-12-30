@@ -418,6 +418,8 @@ struct X11Api {
     KeySym *(*XGetKeyboardMapping)(Display *, KeyCode, int, int *);
     int (*XChangeKeyboardMapping)(Display *, int, int, KeySym *, int);
     int (*XFree)(void *);
+    int (*XGrabServer)(Display *);
+    int (*XUngrabServer)(Display *);
 };
 
 static bool load_x11(struct X11Api *api, const char *display_name) {
@@ -430,6 +432,7 @@ static bool load_x11(struct X11Api *api, const char *display_name) {
     api->XCloseDisplay = dlsym(api->libx11, "XCloseDisplay");
     api->XFlush = dlsym(api->libx11, "XFlush");
     api->XKeysymToKeycode = dlsym(api->libx11, "XKeysymToKeycode");
+
     api->XTestFakeMotionEvent = dlsym(api->libxtst, "XTestFakeMotionEvent");
     api->XTestFakeRelativeMotionEvent = dlsym(api->libxtst, "XTestFakeRelativeMotionEvent");
     api->XTestFakeButtonEvent = dlsym(api->libxtst, "XTestFakeButtonEvent");
@@ -440,6 +443,8 @@ static bool load_x11(struct X11Api *api, const char *display_name) {
     api->XGetKeyboardMapping = dlsym(api->libx11, "XGetKeyboardMapping");
     api->XChangeKeyboardMapping = dlsym(api->libx11, "XChangeKeyboardMapping");
     api->XFree = dlsym(api->libx11, "XFree");
+    api->XGrabServer = dlsym(api->libx11, "XGrabServer");
+    api->XUngrabServer = dlsym(api->libx11, "XUngrabServer");
 
     if (!api->XOpenDisplay || !api->XFlush || !api->XKeysymToKeycode ||
         !api->XTestFakeMotionEvent || !api->XTestFakeButtonEvent || !api->XTestFakeKeyEvent) {
@@ -849,8 +854,31 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         return 1;
     }
 
+    uint8_t *first_row = (uint8_t *)malloc(row_bytes);
+    if (!first_row) {
+        free(prev_raw);
+        g_stop = 1;
+        if (have_in) pthread_join(in_th, NULL);
+        munmap(xmap, (size_t)xst.st_size);
+        munmap(dst_map, dst_sz);
+        return 1;
+    }
+
+    /* Separate X11 connection used only to pause Xvfb request dispatch while reading
+     * Xvfb_screen0 via mmap, preventing mid-blit horizontal raster-scan tearing without
+     * copying pixels over a socket. Never shared with input_thread (Xlib is not thread-safe). */
+    void *snap_lib = dlopen("libX11.so.6", RTLD_LAZY);
+    Display *(*snap_open)(const char *) = snap_lib ? dlsym(snap_lib, "XOpenDisplay") : NULL;
+    int (*snap_close)(Display *) = snap_lib ? dlsym(snap_lib, "XCloseDisplay") : NULL;
+    int (*snap_grab)(Display *) = snap_lib ? dlsym(snap_lib, "XGrabServer") : NULL;
+    int (*snap_ungrab)(Display *) = snap_lib ? dlsym(snap_lib, "XUngrabServer") : NULL;
+    int (*snap_sync)(Display *, int) = snap_lib ? dlsym(snap_lib, "XSync") : NULL;
+    int (*snap_flush)(Display *) = snap_lib ? dlsym(snap_lib, "XFlush") : NULL;
+    Display *snap_dpy = NULL;
+    uint64_t next_snap_try_ns = 0;
+
     hdr->flags = 2u;
-    fprintf(stderr, "rootspace-linux-bridge: mirroring Xvfb %ux%u -> %ux%u (fused-NEON+dirty-span+futex)\n",
+    fprintf(stderr, "rootspace-linux-bridge: mirroring Xvfb %ux%u -> %ux%u (atomic-grab+seqlock-stage+fused-NEON)\n",
             src_w, src_h, dst_w, dst_h);
 
     const uint8_t *src_base = xmap + pixel_off;
@@ -859,28 +887,53 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     uint64_t last_active_ns = monotonic_ns();
     const char *cap_env = getenv("ROOTSPACE_FPS");
     const int cap = cap_env ? atoi(cap_env) : 0;
-    const uint64_t active_interval_us = (cap >= 10 && cap <= 1000) ? 1000000ull / (unsigned)cap : 16666ull;
-    const uint64_t idle_interval_us = (cap >= 1000) ? 4000ull : 40000ull;   /* 250 Hz idle probe in 1000 Hz mode, else 25 Hz */
+    const uint64_t active_interval_us = (cap >= 10 && cap < 60) ? 1000000ull / (unsigned)cap : 16666ull;
+    const uint64_t idle_interval_us = 40000ull;   /* 25 Hz idle probe for snappier wake */
 
     while (!g_stop) {
         uint64_t t0_ns = monotonic_ns();
+        if (!snap_dpy && snap_open && snap_grab && snap_ungrab && snap_sync && snap_flush
+                && t0_ns >= next_snap_try_ns) {
+            snap_dpy = snap_open(display_name);
+            next_snap_try_ns = t0_ns + 500000000ull;
+        }
         bool changed = false;
         uint32_t odd = 0;
         uint32_t dy0 = copy_h;
         uint32_t dy1 = 0;
 
+        bool grabbed = false;
+        if (snap_dpy) {
+            snap_grab(snap_dpy);
+            snap_sync(snap_dpy, 0);
+            grabbed = true;
+        }
+
         for (uint32_t y = 0; y < copy_h; ++y) {
             const uint8_t *srow = src_base + (size_t)y * bpl;
             uint8_t *prow = prev_raw + (size_t)y * row_stride;
-            if (!diff_and_convert_bgrx_to_rgba_row(dst_px + (size_t)y * dst_w, prow, srow, copy_w, first_frame)) {
-                continue;
-            }
             if (!changed) {
+                /* Stage the candidate row off-fb until a diff is found so we NEVER write
+                 * into shared fb0.raw while hdr->seq is still even (previous frame). */
+                if (!diff_and_convert_bgrx_to_rgba_row((uint32_t *)first_row, prow, srow, copy_w, first_frame)) {
+                    continue;
+                }
                 odd = seq_begin((_Atomic uint32_t *)&hdr->seq);
+                memcpy(dst_px + (size_t)y * dst_w, first_row, row_bytes);
                 dy0 = y;
+                dy1 = y + 1u;
                 changed = true;
+            } else {
+                if (!diff_and_convert_bgrx_to_rgba_row(dst_px + (size_t)y * dst_w, prow, srow, copy_w, first_frame)) {
+                    continue;
+                }
+                dy1 = y + 1u;
             }
-            dy1 = y + 1u;
+        }
+
+        if (grabbed) {
+            snap_ungrab(snap_dpy);
+            snap_flush(snap_dpy);
         }
 
         if (changed) {
@@ -908,6 +961,9 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         }
     }
 
+    if (snap_dpy && snap_close) snap_close(snap_dpy);
+    if (snap_lib) dlclose(snap_lib);
+    free(first_row);
     free(prev_raw);
     if (have_in) pthread_join(in_th, NULL);
     munmap(xmap, (size_t)xst.st_size);

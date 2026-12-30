@@ -512,7 +512,7 @@ final class LinuxInstaller {
         AndroidStorageMount.writeGuestBookmarks(root);
 
         writeSessionScript(new File(localBin, "rootspace-linux-session"), env,
-                res, LinuxDesktop.useVulkanZink(c), LinuxDesktop.effectiveFpsCap(c), dpi,
+                res, LinuxDesktop.useVulkanZink(c), LinuxDesktop.fpsCap(c), dpi,
                 true);
     }
 
