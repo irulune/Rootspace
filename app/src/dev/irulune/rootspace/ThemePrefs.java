@@ -7,9 +7,8 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 
 /**
- * User-selected appearance. The framework activities are not AppCompat, so an explicit
- * light/dark choice is applied by overriding the activity configuration in
- * {@link #wrap(Context)}; resource qualifiers and {@code getColor()} then agree.
+ * User-selected appearance. Distro accent and background shift automatically based on the
+ * picked or last-run machine unless Material You wallpaper colors are enabled.
  */
 final class ThemePrefs {
     static final int SYSTEM = 0;
@@ -31,7 +30,6 @@ final class ThemePrefs {
         prefs(context).edit().putInt(KEY, mode).apply();
     }
 
-    /** Material You: the Android 12+ wallpaper palette, on unless switched off. */
     static boolean monet(Context context) {
         return android.os.Build.VERSION.SDK_INT >= 31
                 && WatchSettings.flag(context, KEY_MONET, false);
@@ -115,9 +113,6 @@ final class ThemePrefs {
     static Context wrap(Context base) {
         int mode = mode(base);
         if (mode == SYSTEM) return base;
-
-        // Start from an empty override so density, screen size, keyboard and other
-        // configuration changes keep propagating from the system/base context.
         Configuration override = new Configuration();
         int baseUiMode = base.getResources().getConfiguration().uiMode;
         override.uiMode = (baseUiMode & Configuration.UI_MODE_TYPE_MASK)

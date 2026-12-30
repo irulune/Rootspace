@@ -126,6 +126,7 @@ final class LinuxRuntime {
         cmd.add(runDir.getPath() + ":/run/rootspace");
         cmd.add("-b");
         cmd.add(tmpDir.getPath() + ":/tmp");
+        AndroidStorageMount.appendBindMounts(c, root, cmd);
         cmd.add("-w");
         cmd.add("/root");
         cmd.add("/usr/local/bin/rootspace-linux-session");
