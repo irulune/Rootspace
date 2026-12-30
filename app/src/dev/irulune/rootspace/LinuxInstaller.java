@@ -513,7 +513,7 @@ final class LinuxInstaller {
 
         writeSessionScript(new File(localBin, "rootspace-linux-session"), env,
                 res, LinuxDesktop.useVulkanZink(c), LinuxDesktop.fpsCap(c), dpi,
-                true);
+                true, LinuxDesktop.waylandHost(c));
     }
 
     private static void writeDesktopSeeds(File root, LinuxDesktop.Environment env) throws IOException {
@@ -665,9 +665,63 @@ final class LinuxInstaller {
         Files.write(mirrorlist.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * Experimental: runs the desktop on rootspace-wlhost instead of Xvfb (docs/wayland-host.md).
+     * Falls through to the Xvfb path when the host is missing or does not start.
+     */
+    private static String waylandBlock(LinuxDesktop.Environment env, LinuxDesktop.Resolution res,
+                                       int fps, int dpi) {
+        boolean xfce = env == LinuxDesktop.Environment.XFCE;
+        if (!xfce && env != LinuxDesktop.Environment.SWAY) return "";
+        String start = xfce
+                ? "  rm -f /tmp/.X0-lock /tmp/.X11-unix/X0\n"
+                + "  WAYLAND_DISPLAY=wayland-rootspace Xwayland :0 -shm -geometry " + res.width + "x" + res.height
+                + " -dpi " + dpi + " -ac -nolisten tcp -noreset &\n"
+                + "  X_PID=$!\n"
+                + "  for _ in $(seq 1 300); do [ -S /tmp/.X11-unix/X0 ] && break; kill -0 $X_PID 2>/dev/null || break; sleep 0.01; done\n"
+                + "  [ -S /tmp/.X11-unix/X0 ] && kill -0 $X_PID 2>/dev/null && WL_OK=1\n"
+                : "  WL_OK=1\n";
+        String run = xfce
+                ? "    (command -v xrdb >/dev/null 2>&1 && [ -f /root/.Xresources ] && xrdb -merge /root/.Xresources) &\n"
+                + "    [ -x /usr/local/bin/rootspace-clipboard ] && { /usr/local/bin/rootspace-clipboard & CLIP_PID=$!; }\n"
+                + "    dbus-run-session startxfce4\n"
+                : "    unset DISPLAY\n"
+                + "    WAYLAND_DISPLAY=wayland-rootspace WLR_BACKENDS=wayland WLR_RENDERER=pixman "
+                + "XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway dbus-run-session sway\n";
+        return "if [ -x /usr/local/bin/rootspace-wlhost ]; then\n"
+                + (xfce ? "  if ! command -v Xwayland >/dev/null 2>&1; then\n"
+                + "    rm -f /var/lib/pacman/db.lck\n"
+                + "    pacman -S --noconfirm --needed xorg-xwayland wayland libxkbcommon || true\n"
+                + "  fi\n" : "")
+                + "  stop_console\n"
+                + "  rm -f \"$XDG_RUNTIME_DIR/wayland-rootspace\" \"$XDG_RUNTIME_DIR/wayland-rootspace.lock\"\n"
+                + "  /usr/local/bin/rootspace-wlhost --fb /run/rootspace/fb0.raw --input-socket /run/rootspace/input.sock"
+                + (fps > 0 ? " --fps " + fps : "") + " &\n"
+                + "  WL_PID=$!\n"
+                + "  X_PID=\n"
+                + "  CLIP_PID=\n"
+                + "  WL_OK=\n"
+                + "  for _ in $(seq 1 300); do [ -S \"$XDG_RUNTIME_DIR/wayland-rootspace\" ] && break; kill -0 $WL_PID 2>/dev/null || break; sleep 0.01; done\n"
+                + "  if [ -S \"$XDG_RUNTIME_DIR/wayland-rootspace\" ] && kill -0 $WL_PID 2>/dev/null; then\n"
+                + start
+                + "  fi\n"
+                + "  if [ -n \"$WL_OK\" ]; then\n"
+                + LinuxServices.script()
+                + "    echo \"TIMING: launching desktop on the Wayland host after ${SECONDS}s\"\n"
+                + run
+                + "    RC=$?\n"
+                + "    kill $CLIP_PID $X_PID $WL_PID 2>/dev/null\n"
+                + "    exit $RC\n"
+                + "  fi\n"
+                + "  echo \"Wayland host did not start; using Xvfb\"\n"
+                + "  kill $X_PID $WL_PID 2>/dev/null\n"
+                + "  start_console \"ARCH LINUX ARM - " + env.label.toUpperCase() + "\"\n"
+                + "fi\n";
+    }
+
     static void writeSessionScript(File script, LinuxDesktop.Environment env,
                                    LinuxDesktop.Resolution res, boolean vulkanZink, int fps,
-                                   int dpi, boolean nativeBoot) throws IOException {
+                                   int dpi, boolean nativeBoot, boolean waylandHost) throws IOException {
         // Only enable Zink when a real hardware Vulkan ICD is present (never lavapipe/swrast,
         // which would stack OpenGL -> Zink -> lavapipe -> CPU double emulation).
         String gpuEnv = LinuxGpuConfig.sessionEnvSnippet(vulkanZink);
@@ -774,6 +828,7 @@ final class LinuxInstaller {
                 + "echo \"TIMING: packages ready after ${SECONDS}s\"\n"
                 + extraEnsure
                 + "\n"
+                + (waylandHost ? waylandBlock(env, res, fps, dpi) : "")
                 + "if ! command -v Xvfb >/dev/null 2>&1; then\n"
                 + "  echo \"ERROR: Xvfb missing; check internet connection and retry.\"\n"
                 + "  sleep 60\n"

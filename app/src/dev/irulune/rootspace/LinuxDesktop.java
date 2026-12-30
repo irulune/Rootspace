@@ -146,6 +146,14 @@ final class LinuxDesktop {
         prefs(c).edit().putBoolean(KEY_DIRECT_DL, enabled).apply();
     }
 
+    static boolean waylandHost(Context c) {
+        return prefs(c).getBoolean("wayland_host", false);
+    }
+
+    static void setWaylandHost(Context c, boolean enabled) {
+        prefs(c).edit().putBoolean("wayland_host", enabled).apply();
+    }
+
     static boolean useVulkanZink(Context c) {
         // On for new setups; an install from before keeps software drawing.
         return prefs(c).getBoolean(KEY_GPU, !c.getSharedPreferences("setup", Context.MODE_PRIVATE).getBoolean("done", false));
