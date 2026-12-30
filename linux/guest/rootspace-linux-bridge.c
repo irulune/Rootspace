@@ -854,16 +854,6 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         return 1;
     }
 
-    uint8_t *first_row = (uint8_t *)malloc(row_bytes);
-    if (!first_row) {
-        free(prev_raw);
-        g_stop = 1;
-        if (have_in) pthread_join(in_th, NULL);
-        munmap(xmap, (size_t)xst.st_size);
-        munmap(dst_map, dst_sz);
-        return 1;
-    }
-
     /* Separate X11 connection used only to pause Xvfb request dispatch while reading
      * Xvfb_screen0 via mmap, preventing mid-blit horizontal raster-scan tearing without
      * copying pixels over a socket. Never shared with input_thread (Xlib is not thread-safe). */
@@ -878,7 +868,7 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     uint64_t next_snap_try_ns = 0;
 
     hdr->flags = 2u;
-    fprintf(stderr, "rootspace-linux-bridge: mirroring Xvfb %ux%u -> %ux%u (atomic-grab+seqlock-stage+fused-NEON)\n",
+    fprintf(stderr, "rootspace-linux-bridge: mirroring Xvfb %ux%u -> %ux%u (atomic-grab+seqlock+fused-NEON)\n",
             src_w, src_h, dst_w, dst_h);
 
     const uint8_t *src_base = xmap + pixel_off;
@@ -913,20 +903,17 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
             const uint8_t *srow = src_base + (size_t)y * bpl;
             uint8_t *prow = prev_raw + (size_t)y * row_stride;
             if (!changed) {
-                /* Stage the candidate row off-fb until a diff is found so we NEVER write
-                 * into shared fb0.raw while hdr->seq is still even (previous frame). */
-                if (!diff_and_convert_bgrx_to_rgba_row((uint32_t *)first_row, prow, srow, copy_w, first_frame)) {
+                /* Wait until a dirty row is found before calling seq_begin() so we never
+                 * touch shared fb0.raw while hdr->seq is even, and never overwrite unchanged
+                 * pixels from a stale scratch row. */
+                if (!first_frame && memcmp(srow, prow, row_bytes) == 0) {
                     continue;
                 }
                 odd = seq_begin((_Atomic uint32_t *)&hdr->seq);
-                memcpy(dst_px + (size_t)y * dst_w, first_row, row_bytes);
                 dy0 = y;
-                dy1 = y + 1u;
                 changed = true;
-            } else {
-                if (!diff_and_convert_bgrx_to_rgba_row(dst_px + (size_t)y * dst_w, prow, srow, copy_w, first_frame)) {
-                    continue;
-                }
+            }
+            if (diff_and_convert_bgrx_to_rgba_row(dst_px + (size_t)y * dst_w, prow, srow, copy_w, first_frame)) {
                 dy1 = y + 1u;
             }
         }
@@ -963,7 +950,6 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
 
     if (snap_dpy && snap_close) snap_close(snap_dpy);
     if (snap_lib) dlclose(snap_lib);
-    free(first_row);
     free(prev_raw);
     if (have_in) pthread_join(in_th, NULL);
     munmap(xmap, (size_t)xst.st_size);
