@@ -428,8 +428,8 @@ static void *panel_reader_thread(void *arg) {
 }
 
 static void serve_panel_client(int fd) {
-    /* Enlarge Unix socket send buffer so full 720p/1080p frames avoid repeated stalls. */
-    int sndbuf = 4 * 1024 * 1024;
+    /* Enlarge Unix socket send buffer so high-res video bursts avoid repeated stalls. */
+    int sndbuf = 8 * 1024 * 1024;
     setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf));
 
     uint32_t power[4] = { ID_POWER, 1u, g_refresh_hz, 0u };
@@ -500,7 +500,7 @@ static void serve_panel_client(int fd) {
             }
         }
         bool active = (now_ns - last_frame_ns) < 500000000ull;
-        long wait_ms = seq_odd ? 16 : (active ? 50 : 250);
+        long wait_ms = seq_odd ? 4 : (active ? 16 : 200);
         futex_wait_seq((_Atomic uint32_t *)&hdr->seq, seq1, wait_ms);
     }
 

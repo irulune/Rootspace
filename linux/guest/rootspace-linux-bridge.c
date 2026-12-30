@@ -803,12 +803,14 @@ static inline uint32_t read_be32(const uint8_t *p) {
            ((uint32_t)p[2] << 8)  | ((uint32_t)p[3]);
 }
 
-/* Fused single-pass snapshot (prev_raw = BGRX) + BGRX -> RGBA8888 (LE 0xAABBGGRR) conversion.
- * On arm64 uses contiguous NEON vld1q_u8 + vqtbl1q_u8 byte-shuffle (full L2/DRAM bandwidth). */
-static inline void copy_and_convert_bgrx_to_rgba_row(uint32_t *dst, uint8_t *prev,
-                                                     const uint8_t *src, uint32_t count,
-                                                     bool force) {
+/* Fused single-pass diff + snapshot (prev_raw = BGRX) + BGRX -> RGBA8888 (LE 0xAABBGGRR) conversion.
+ * Eliminates the separate memcmp() scan that previously read every dirty row twice from DRAM.
+ * Returns true if any pixel in the row changed (or force == true). */
+static inline bool diff_and_convert_bgrx_to_rgba_row(uint32_t *dst, uint8_t *prev,
+                                                    const uint8_t *src, uint32_t count,
+                                                    bool force) {
     uint32_t x = 0;
+    bool row_dirty = force;
 #if defined(__aarch64__)
     static const uint8_t perm_bytes[16] = {
         2, 1, 0, 3,  6, 5, 4, 7,  10, 9, 8, 11,  14, 13, 12, 15
@@ -828,43 +830,46 @@ static inline void copy_and_convert_bgrx_to_rgba_row(uint32_t *dst, uint8_t *pre
             uint8x16_t v = vld1q_u8(src + off);
             uint8x16_t p = vld1q_u8(prev + off);
             if (vminvq_u8(vceqq_u8(v, p)) != 0xFFu) {
+                row_dirty = true;
                 vst1q_u8(prev + off, v);
                 vst1q_u8((uint8_t *)(dst + x), vorrq_u8(vqtbl1q_u8(v, perm), alpha));
             }
         }
     }
-#else
-    (void)force;
 #endif
     if (x < count) {
         uint32_t rem = count - x;
         const uint8_t *s_tail = src + (size_t)x * 4u;
         uint8_t *p_tail = prev + (size_t)x * 4u;
-        memcpy(p_tail, s_tail, (size_t)rem * 4u);
-        uint32_t *d_tail = dst + x;
-        const uint32_t *psrc = (const uint32_t *)p_tail;
-        uint32_t i = 0;
-        if ((((uintptr_t)d_tail | (uintptr_t)psrc) & 7u) == 0u) {
-            const uint64_t *s64 = (const uint64_t *)psrc;
-            uint64_t *d64 = (uint64_t *)d_tail;
-            uint32_t pairs = rem >> 1;
-            for (uint32_t k = 0; k < pairs; ++k) {
-                uint64_t v = s64[k];
-                d64[k] = 0xFF000000FF000000ull |
-                         ((v & 0x00FF000000FF0000ull) >> 16) |
-                         (v & 0x0000FF000000FF00ull) |
-                         ((v & 0x000000FF000000FFull) << 16);
+        if (force || memcmp(s_tail, p_tail, (size_t)rem * 4u) != 0) {
+            row_dirty = true;
+            memcpy(p_tail, s_tail, (size_t)rem * 4u);
+            uint32_t *d_tail = dst + x;
+            const uint32_t *psrc = (const uint32_t *)p_tail;
+            uint32_t i = 0;
+            if ((((uintptr_t)d_tail | (uintptr_t)psrc) & 7u) == 0u) {
+                const uint64_t *s64 = (const uint64_t *)psrc;
+                uint64_t *d64 = (uint64_t *)d_tail;
+                uint32_t pairs = rem >> 1;
+                for (uint32_t k = 0; k < pairs; ++k) {
+                    uint64_t v = s64[k];
+                    d64[k] = 0xFF000000FF000000ull |
+                             ((v & 0x00FF000000FF0000ull) >> 16) |
+                             (v & 0x0000FF000000FF00ull) |
+                             ((v & 0x000000FF000000FFull) << 16);
+                }
+                i = pairs << 1;
             }
-            i = pairs << 1;
-        }
-        for (; i < rem; ++i) {
-            uint32_t v = psrc[i];
-            d_tail[i] = 0xFF000000u |
-                        ((v & 0x00FF0000u) >> 16) |
-                        (v & 0x0000FF00u) |
-                        ((v & 0x000000FFu) << 16);
+            for (; i < rem; ++i) {
+                uint32_t v = psrc[i];
+                d_tail[i] = 0xFF000000u |
+                            ((v & 0x00FF0000u) >> 16) |
+                            (v & 0x0000FF00u) |
+                            ((v & 0x000000FFu) << 16);
+            }
         }
     }
+    return row_dirty;
 }
 
 static int run_xvfb(const char *fb_path, const char *xvfb_path,
@@ -937,7 +942,7 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     }
 
     hdr->flags = 2u;
-    fprintf(stderr, "rootspace-linux-bridge: mirroring Xvfb %ux%u -> %ux%u (NEON+dirty-span+futex)\n",
+    fprintf(stderr, "rootspace-linux-bridge: mirroring Xvfb %ux%u -> %ux%u (fused-NEON+dirty-span+futex)\n",
             src_w, src_h, dst_w, dst_h);
 
     const uint8_t *src_base = xmap + pixel_off;
@@ -947,7 +952,7 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     const char *cap_env = getenv("ROOTSPACE_FPS");
     const int cap = cap_env ? atoi(cap_env) : 0;
     const uint64_t active_interval_us = (cap >= 10 && cap < 60) ? 1000000ull / (unsigned)cap : 16666ull;
-    const uint64_t idle_interval_us = 50000ull;   /* 20 Hz */
+    const uint64_t idle_interval_us = 40000ull;   /* 25 Hz idle probe for snappier wake */
 
     while (!g_stop) {
         uint64_t t0_ns = monotonic_ns();
@@ -959,7 +964,7 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         for (uint32_t y = 0; y < copy_h; ++y) {
             const uint8_t *srow = src_base + (size_t)y * bpl;
             uint8_t *prow = prev_raw + (size_t)y * row_stride;
-            if (!first_frame && memcmp(srow, prow, row_bytes) == 0) {
+            if (!diff_and_convert_bgrx_to_rgba_row(dst_px + (size_t)y * dst_w, prow, srow, copy_w, first_frame)) {
                 continue;
             }
             if (!changed) {
@@ -968,7 +973,6 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
                 changed = true;
             }
             dy1 = y + 1u;
-            copy_and_convert_bgrx_to_rgba_row(dst_px + (size_t)y * dst_w, prow, srow, copy_w, first_frame);
         }
 
         if (changed) {

@@ -1508,6 +1508,53 @@ public final class SettingsActivity extends Activity {
                         LinuxDesktop.setVulkanZink(this, checked);
                         button.post(this::render);
                     });
+            boolean nativeBoot = LinuxDesktop.nativeBootScreen(this);
+            ui.switchRow(g, "Live boot console",
+                    "Show Linux boot logs instead of splash screen", nativeBoot,
+                    (button, checked) -> {
+                        LinuxDesktop.setNativeBootScreen(this, checked);
+                        button.post(this::render);
+                    });
+            android.content.SharedPreferences lprefs = getSharedPreferences("linux", MODE_PRIVATE);
+            int[] caps = {0, 30, 45};
+            int cap = lprefs.getInt("fps_cap", 0);
+            row(g, "FPS cap", cap == 0 ? "None (up to 60 FPS)" : cap + " FPS", v ->
+                Dialogs.builder(this)
+                        .setTitle("FPS cap")
+                        .setItems(new String[]{"None (up to 60 FPS)", "30 FPS", "45 FPS"}, (d, which) -> {
+                            lprefs.edit().putInt("fps_cap", caps[which]).apply();
+                            render();
+                        })
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show());
+            ui.footer(g, "Desktop environment, resolution, FPS cap, Zink/Vulkan, and boot console apply on next boot.");
+
+            LinearLayout live = group("Instant controls");
+            boolean hostGpu = LinuxGpuConfig.hostPresentationEnabled(this);
+            ui.switchRow(live, "GPU screen presentation",
+                    "Render frames via GLES20 instead of Canvas (applies immediately)", hostGpu,
+                    (button, checked) -> {
+                        LinuxGpuConfig.setHostPresentationEnabled(this, checked);
+                        button.post(this::render);
+                    });
+            boolean tp = LinuxDesktop.trackpad(this);
+            row(live, "Mouse mode", tp ? "Trackpad" : "Touchscreen", v ->
+                Dialogs.builder(this)
+                        .setTitle("Mouse mode")
+                        .setItems(new String[]{"Trackpad", "Touchscreen"}, (d, which) -> {
+                            lprefs.edit().putBoolean("trackpad", which == 0).apply();
+                            render();
+                        })
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show());
+            boolean nat = LinuxDesktop.naturalScroll(this);
+            ui.switchRow(live, "Natural 2-finger scroll",
+                    "Swipe down to scroll up (applies immediately)", nat,
+                    (button, checked) -> {
+                        LinuxDesktop.setNaturalScroll(this, checked);
+                        button.post(this::render);
+                    });
+            ui.footer(live, "These controls apply immediately without restarting Linux.");
         }
         if (current == Device.PHONE && current.installed(this))
             row(g, getString(R.string.safe_start), getString(R.string.safe_detail), v -> safeStart());
@@ -1702,6 +1749,60 @@ public final class SettingsActivity extends Activity {
                     panelPrefs.getBoolean(LockScreen.LOCK_PREF, false),
                     (button, checked) -> panelPrefs.edit()
                             .putBoolean(LockScreen.LOCK_PREF, checked).apply());
+        }
+        if (current.linux()) {
+            LinearLayout scaleGroup = group("Linux display scale");
+            LinuxScale.Scale curScale = LinuxScale.get(this);
+            LinuxDesktop.Resolution curRes = LinuxDesktop.resolution(this);
+            int curDpi = LinuxScale.dpi(this, curRes);
+            LinuxScale.Scale[] manualScales = {
+                    LinuxScale.Scale.S100, LinuxScale.Scale.S125, LinuxScale.Scale.S150,
+                    LinuxScale.Scale.S175, LinuxScale.Scale.S200
+            };
+            int initIdx = 1;
+            LinuxScale.Scale nearest = LinuxScale.nearestScale(curDpi);
+            for (int i = 0; i < manualScales.length; i++) {
+                if (manualScales[i] == nearest) { initIdx = i; break; }
+            }
+            LinearLayout scaleBox = new LinearLayout(this);
+            scaleBox.setOrientation(LinearLayout.VERTICAL);
+            scaleBox.setPadding(dp(16), dp(12), dp(16), dp(12));
+            LinearLayout header = new LinearLayout(this);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            TextView scaleTitle = Kit.label(this, "Scale", 15, WHITE, false);
+            header.addView(scaleTitle, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView scaleVal = Kit.label(this,
+                    (curScale == LinuxScale.Scale.AUTO ? "Auto · " : "") + nearest.label + " (" + curDpi + " DPI)",
+                    13.5f, GREY, false);
+            header.addView(scaleVal);
+            scaleBox.addView(header);
+            android.widget.SeekBar scaleBar = new android.widget.SeekBar(this);
+            scaleBar.setMax(manualScales.length - 1);
+            scaleBar.setProgress(initIdx);
+            scaleBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
+                    if (!fromUser) return;
+                    LinuxScale.Scale s = manualScales[progress];
+                    scaleVal.setText(s.label + " (" + s.dpi + " DPI)");
+                }
+                @Override public void onStartTrackingTouch(android.widget.SeekBar bar) { }
+                @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {
+                    LinuxScale.Scale s = manualScales[bar.getProgress()];
+                    LinuxScale.applyLive(SettingsActivity.this, s);
+                    scaleVal.setText(s.label + " (" + s.dpi + " DPI)");
+                }
+            });
+            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(-1, -2);
+            sLp.topMargin = dp(8);
+            scaleBox.addView(scaleBar, sLp);
+            ui.addGroupItem(scaleGroup, scaleBox);
+            ui.switchRow(scaleGroup, "Auto scale", "Pick readable DPI automatically from screen size",
+                    curScale == LinuxScale.Scale.AUTO, (button, checked) -> {
+                        LinuxScale.Scale next = checked ? LinuxScale.Scale.AUTO : manualScales[scaleBar.getProgress()];
+                        LinuxScale.applyLive(this, next);
+                        button.post(this::render);
+                    });
+            ui.footer(scaleGroup, "Applies instantly to Xfce & new windows. Restart open browser/apps to rescale them.");
         }
         g = group(getString(R.string.panel_brightness));
         android.widget.SeekBar brightness = new android.widget.SeekBar(this);

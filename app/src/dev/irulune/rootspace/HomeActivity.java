@@ -272,8 +272,12 @@ public final class HomeActivity extends Activity {
         if (LinuxInstaller.isRunning()) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView dl = Kit.label(this, "\u2913  ", 22, accent, true);
-            row.addView(dl);
+            ImageView dl = new ImageView(this);
+            dl.setImageResource(R.drawable.ic_ui_download);
+            dl.setColorFilter(accent);
+            LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+            dlLp.rightMargin = dp(10);
+            row.addView(dl, dlLp);
             ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
             bar.setMax(1000);
             bar.setIndeterminate(st.total <= 0);
@@ -450,11 +454,54 @@ public final class HomeActivity extends Activity {
         cfgChoice(card, "Resolution", LinuxDesktop.resolution(this).label, labels, true,
                 i -> LinuxDesktop.setResolution(this, all[i]));
 
-        LinuxScale.Scale[] scales = LinuxScale.Scale.values();
-        String[] scaleLabels = new String[scales.length];
-        for (int i = 0; i < scales.length; i++) scaleLabels[i] = scales[i].label;
-        cfgChoice(card, "Scale", LinuxScale.get(this).label, scaleLabels, true,
-                i -> LinuxScale.set(this, scales[i]));
+        LinuxScale.Scale curScale = LinuxScale.get(this);
+        LinuxDesktop.Resolution curRes = LinuxDesktop.resolution(this);
+        int curDpi = LinuxScale.dpi(this, curRes);
+        LinuxScale.Scale[] manualScales = {
+                LinuxScale.Scale.S100, LinuxScale.Scale.S125, LinuxScale.Scale.S150,
+                LinuxScale.Scale.S175, LinuxScale.Scale.S200
+        };
+        int initScaleIdx = 1;
+        LinuxScale.Scale nearestScale = LinuxScale.nearestScale(curDpi);
+        for (int i = 0; i < manualScales.length; i++) {
+            if (manualScales[i] == nearestScale) { initScaleIdx = i; break; }
+        }
+        LinearLayout scaleRow = new LinearLayout(this);
+        scaleRow.setOrientation(LinearLayout.VERTICAL);
+        scaleRow.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout scaleTop = new LinearLayout(this);
+        scaleTop.setGravity(Gravity.CENTER_VERTICAL);
+        scaleTop.addView(Kit.label(this, "Scale", 15, text, false), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView scaleVal = Kit.label(this,
+                (curScale == LinuxScale.Scale.AUTO ? "Auto · " : "") + nearestScale.label + " (" + curDpi + " DPI)",
+                13, soft, false);
+        scaleTop.addView(scaleVal);
+        scaleRow.addView(scaleTop);
+        android.widget.SeekBar scaleBar = new android.widget.SeekBar(this);
+        scaleBar.setMax(manualScales.length - 1);
+        scaleBar.setProgress(initScaleIdx);
+        scaleBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                LinuxScale.Scale s = manualScales[progress];
+                scaleVal.setText(s.label + " (" + s.dpi + " DPI)");
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {
+                LinuxScale.Scale s = manualScales[bar.getProgress()];
+                LinuxScale.applyLive(HomeActivity.this, s);
+                scaleVal.setText(s.label + " (" + s.dpi + " DPI)");
+            }
+        });
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(-1, -2);
+        sbLp.topMargin = dp(6);
+        scaleRow.addView(scaleBar, sbLp);
+        scaleRow.addView(Kit.label(this, "Applies instantly to Xfce & new windows; restart browser/apps to rescale.",
+                11.5f, soft, false));
+        card.addView(scaleRow);
+        View scaleDiv = new View(this);
+        scaleDiv.setBackgroundColor(ThemePrefs.line(this));
+        card.addView(scaleDiv, new LinearLayout.LayoutParams(-1, 1));
 
         int[] caps = {0, 30, 45};
         int cap = linux().getInt("fps_cap", 0);
@@ -501,6 +548,9 @@ public final class HomeActivity extends Activity {
         bootRow.addView(bootSwitch);
         bootRow.setOnClickListener(v -> bootSwitch.toggle());
         card.addView(bootRow);
+
+        Kit.text(body, "Mouse mode & Scale apply immediately. Resolution, FPS cap, Zink/Vulkan, and boot console apply on next boot.",
+                12, soft, 8);
 
         if (!editing) {
             LinuxDesktop.setVulkanZink(this, zink.isChecked());
