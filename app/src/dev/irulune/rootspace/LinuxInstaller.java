@@ -536,7 +536,8 @@ final class LinuxInstaller {
             File autostart = new File(root, "root/.config/autostart");
             autostart.mkdirs();
             for (String app : new String[] {
-                    "xfce4-screensaver", "xfce4-power-manager", "polkit-gnome-authentication-agent-1" }) {
+                    "xfce4-screensaver", "xfce4-power-manager", "polkit-gnome-authentication-agent-1",
+                    "xfce4-clipman", "blueman", "nm-applet", "light-locker", "xiccd", "at-spi-dbus-bus" }) {
                 File stub = new File(autostart, app + ".desktop");
                 if (!stub.exists()) {
                     writeIfChanged(stub, "[Desktop Entry]\nHidden=true\n");
@@ -698,6 +699,9 @@ final class LinuxInstaller {
                 + "export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=0\n"
                 + "export GVFS_DISABLE_FUSE=1\n"
                 + "export GIO_USE_VFS=local\n"
+                + "export MALLOC_ARENA_MAX=2\n"
+                + "export LIBGL_DRI3_DISABLE=1\n"
+                + (env.wayland ? "" : "export GDK_BACKEND=x11\nexport QT_QPA_PLATFORM=xcb\n")
                 // Firefox's process sandbox does not work under PRoot and its tabs crash.
                 + "export MOZ_FAKE_NO_SANDBOX=1\n"
                 + "export MOZ_DISABLE_CONTENT_SANDBOX=1\n"
@@ -788,10 +792,10 @@ final class LinuxInstaller {
                 + "[ \"$(cat \"$_CRTC_CACHE\" 2>/dev/null)\" = yes ] && _CRTC=\"-crtcs 1@" + res.width + "x" + res.height + "\"\n"
                 + "Xvfb :0 -screen 0 " + res.width + "x" + res.height + "x24 $_CRTC -fbdir /run/rootspace -ac -nolisten tcp -noreset +extension RANDR -dpi " + dpi + " &\n"
                 + "XVFB_PID=$!\n"
-                + "for _ in $(seq 1 250); do\n"
+                + "for _ in $(seq 1 500); do\n"
                 + "  kill -0 \"$XVFB_PID\" 2>/dev/null || break\n"
                 + "  [ -s /run/rootspace/Xvfb_screen0 ] && break\n"
-                + "  sleep 0.02\n"
+                + "  sleep 0.01\n"
                 + "done\n"
                 + "\n"
                 + "if ! kill -0 \"$XVFB_PID\" 2>/dev/null || [ ! -s /run/rootspace/Xvfb_screen0 ]; then\n"
@@ -801,7 +805,7 @@ final class LinuxInstaller {
                 + "fi\n"
                 + "\n"
                 + "stop_console\n"
-                + "command -v xrdb >/dev/null 2>&1 && [ -f /root/.Xresources ] && xrdb -merge /root/.Xresources || true\n"
+                + "(command -v xrdb >/dev/null 2>&1 && [ -f /root/.Xresources ] && xrdb -merge /root/.Xresources) &\n"
                 + "\n"
                 + "BRIDGE_PID=\n"
                 + "if [ -x \"$BRIDGE\" ]; then\n"

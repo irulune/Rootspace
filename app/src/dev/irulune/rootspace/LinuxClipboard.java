@@ -427,6 +427,18 @@ final class LinuxClipboard {
                 + "    fi\n"
                 + "  fi\n"
                 + "\n"
+                + "  # 3) Live DPI/scale apply (zero extra daemon)\n"
+                + "  if [ -f /run/rootspace/scale.pending ]; then\n"
+                + "    _DPI=$(cat /run/rootspace/scale.pending 2>/dev/null | tr -cd '0-9')\n"
+                + "    rm -f /run/rootspace/scale.pending\n"
+                + "    if [ -n \"$_DPI\" ] && [ \"$_DPI\" -ge 96 ] && [ \"$_DPI\" -le 192 ]; then\n"
+                + "      command -v xrdb >/dev/null 2>&1 && [ -f /root/.Xresources ] && xrdb -merge /root/.Xresources >/dev/null 2>&1 || true\n"
+                + "      if command -v xfconf-query >/dev/null 2>&1; then\n"
+                + "        xfconf-query -c xsettings -p /Xft/DPI -n -t int -s \"$_DPI\" >/dev/null 2>&1 || true\n"
+                + "      fi\n"
+                + "    fi\n"
+                + "  fi\n"
+                + "\n"
                 + "  sleep \"$POLL_SECS\"\n"
                 + "done\n";
     }
