@@ -1775,6 +1775,12 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
      * the animation's state moved on to then. Holds lock.
      */
     private float iosShown(long now) {
+        if (linux && LinuxDesktop.nativeBootScreen(getContext())) {
+            splashStart = splashFade = 0;
+            bootShown = true;
+            if (stats != null) stats.show(); else Kernel.shown();
+            return 1f;
+        }
         if (!up(now)) {
             splashFade = 0;
             if (!bootShown && splashStart == 0 && now - downSince >= SPLASH_AFTER_MS) splashStart = now;

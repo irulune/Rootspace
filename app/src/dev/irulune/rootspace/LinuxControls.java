@@ -164,17 +164,31 @@ final class LinuxControls extends FrameLayout {
         Context c = getContext();
         android.app.Activity a = activity();
         Dialogs.builder(c).setTitle("Power")
-                .setItems(new String[] {"Shut down", "Restart", "Leave to Home (keeps running)"}, (d, which) -> {
-                    if (which == 2) {
+                .setItems(new String[] {
+                        "Suspend (freeze in RAM)",
+                        "Hibernate (save apps & exit)",
+                        "Shut down",
+                        "Restart",
+                        "Leave to Home (keeps running)"
+                }, (d, which) -> {
+                    if (which == 0) {
+                        sleep();
+                        return;
+                    }
+                    if (which == 1) {
+                        hibernate();
+                        return;
+                    }
+                    if (which == 4) {
                         c.startActivity(new Intent(c, HomeActivity.class));
                         return;
                     }
                     new Thread(() -> {
-                        if (which == 0) Kernel.shutdown(c.getApplicationContext());
+                        if (which == 2) Kernel.shutdown(c.getApplicationContext());
                         else Kernel.restart(c.getApplicationContext());
                         post(() -> {
                             if (a == null) return;
-                            if (which == 1) a.recreate();
+                            if (which == 3) a.recreate();
                             else {
                                 c.startActivity(new Intent(c, HomeActivity.class));
                                 a.finish();
@@ -182,6 +196,22 @@ final class LinuxControls extends FrameLayout {
                         });
                     }).start();
                 }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void hibernate() {
+        Context c = getContext();
+        android.app.Activity a = activity();
+        new Thread(() -> {
+            int count = LinuxRuntime.hibernate(c.getApplicationContext());
+            Kernel.shutdown(c.getApplicationContext());
+            post(() -> {
+                android.widget.Toast.makeText(c,
+                        "Hibernated (" + count + " app" + (count == 1 ? "" : "s") + " saved)",
+                        android.widget.Toast.LENGTH_SHORT).show();
+                c.startActivity(new Intent(c, HomeActivity.class));
+                if (a != null) a.finish();
+            });
+        }, "linux-hibernate").start();
     }
 
     private android.app.Activity activity() {
@@ -195,13 +225,11 @@ final class LinuxControls extends FrameLayout {
 
     private void sleep() {
         TextView cover = new TextView(getContext());
-        cover.setText("Asleep. Tap to wake.");
+        cover.setText("Suspended (frozen in RAM). Tap to wake.");
         cover.setTextColor(0xFF9AA8B5);
         cover.setBackgroundColor(0xFF000000);
         cover.setGravity(Gravity.CENTER);
-        cover.setOnClickListener(v -> {
-            wake();
-        });
+        cover.setOnClickListener(v -> wake());
         addView(cover, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         asleep = cover;
         LinuxRuntime.sleep(true);
