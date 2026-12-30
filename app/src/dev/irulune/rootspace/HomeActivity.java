@@ -450,6 +450,12 @@ public final class HomeActivity extends Activity {
         cfgChoice(card, "Resolution", LinuxDesktop.resolution(this).label, labels, true,
                 i -> LinuxDesktop.setResolution(this, all[i]));
 
+        LinuxScale.Scale[] scales = LinuxScale.Scale.values();
+        String[] scaleLabels = new String[scales.length];
+        for (int i = 0; i < scales.length; i++) scaleLabels[i] = scales[i].label;
+        cfgChoice(card, "Scale", LinuxScale.get(this).label, scaleLabels, true,
+                i -> LinuxScale.set(this, scales[i]));
+
         int[] caps = {0, 30, 45};
         int cap = linux().getInt("fps_cap", 0);
         cfgChoice(card, "FPS cap", cap == 0 ? "None" : cap + " FPS",
@@ -476,8 +482,29 @@ public final class HomeActivity extends Activity {
         zinkRow.setOnClickListener(v -> zink.toggle());
         card.addView(zinkRow);
 
+        View bootDiv = new View(this);
+        bootDiv.setBackgroundColor(ThemePrefs.line(this));
+        card.addView(bootDiv, new LinearLayout.LayoutParams(-1, 1));
+
+        LinearLayout bootRow = new LinearLayout(this);
+        bootRow.setGravity(Gravity.CENTER_VERTICAL);
+        bootRow.setMinimumHeight(dp(58));
+        bootRow.setPadding(dp(16), dp(10), dp(12), dp(10));
+        LinearLayout bText = new LinearLayout(this);
+        bText.setOrientation(LinearLayout.VERTICAL);
+        bText.addView(Kit.label(this, "Live boot console", 15, text, false));
+        bText.addView(Kit.label(this, "Show Linux boot logs instead of splash screen", 12, soft, false));
+        bootRow.addView(bText, new LinearLayout.LayoutParams(0, -2, 1));
+        Switch bootSwitch = new Switch(this);
+        bootSwitch.setChecked(LinuxDesktop.nativeBootScreen(this));
+        bootSwitch.setOnCheckedChangeListener((v, on) -> LinuxDesktop.setNativeBootScreen(this, on));
+        bootRow.addView(bootSwitch);
+        bootRow.setOnClickListener(v -> bootSwitch.toggle());
+        card.addView(bootRow);
+
         if (!editing) {
             LinuxDesktop.setVulkanZink(this, zink.isChecked());
+            LinuxDesktop.setNativeBootScreen(this, bootSwitch.isChecked());
             linux().edit().putBoolean("trackpad", LinuxDesktop.trackpad(this)).apply();
         }
 

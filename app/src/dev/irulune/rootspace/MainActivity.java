@@ -1425,6 +1425,7 @@ public class MainActivity extends Activity {
         syncPerformanceOverlay(isInPictureInPictureMode());
         registerLockReceiver();
         maybePinScreen();
+        if (Device.current(this).linux()) LinuxClipboard.start(this);
         if (lockEntryPending) {
             lockEntryPending = false;
             if (lockScreen() && !isInPictureInPictureMode()) {
@@ -1457,6 +1458,7 @@ public class MainActivity extends Activity {
         View decor = getWindow().peekDecorView();
         if (decor != null) decor.removeCallbacks(reapplyImmersive);
         if (mic != null) mic.focus(false);
+        LinuxClipboard.stop();
         pendingQuickActions = false;
         if (quickActions != null) quickActions.setActive(false);
         super.onPause();
@@ -1477,7 +1479,10 @@ public class MainActivity extends Activity {
         View decor = getWindow().peekDecorView();
         if (mic != null) mic.focus(resumed && hasFocus && !isInPictureInPictureMode());
         bluetooth.focus(resumed && hasFocus && !isInPictureInPictureMode());
-        if (hasFocus) GuestClipboard.onPanelFocus(this);
+        if (hasFocus) {
+            GuestClipboard.onPanelFocus(this);
+            if (Device.current(this).linux()) LinuxClipboard.onFocus(this);
+        }
         inputFocus(panelHasFocus() && resumed && !isInPictureInPictureMode());
         if (hasFocus) {
             if (decor != null) decor.removeCallbacks(releaseKeysIfUnfocused);

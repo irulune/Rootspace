@@ -504,10 +504,16 @@ final class LinuxInstaller {
         tryChmod(bwrap.getPath(), 0755);
 
         LinuxServices.writeHostFiles(root);
+        LinuxClipboard.writeHostFiles(root);
+        LinuxDesktop.Resolution res = LinuxDesktop.resolution(c);
+        int dpi = LinuxScale.dpi(c, res);
+        LinuxScale.writeHostConfigs(root, dpi);
         writeDesktopSeeds(root, env);
+        AndroidStorageMount.writeGuestBookmarks(root);
 
         writeSessionScript(new File(localBin, "rootspace-linux-session"), env,
-                LinuxDesktop.resolution(c), LinuxDesktop.useVulkanZink(c), LinuxDesktop.fpsCap(c));
+                res, LinuxDesktop.useVulkanZink(c), LinuxDesktop.fpsCap(c), dpi,
+                LinuxDesktop.nativeBootScreen(c));
     }
 
     private static void writeDesktopSeeds(File root, LinuxDesktop.Environment env) throws IOException {
@@ -659,25 +665,11 @@ final class LinuxInstaller {
     }
 
     static void writeSessionScript(File script, LinuxDesktop.Environment env,
-                                   LinuxDesktop.Resolution res, boolean vulkanZink, int fps) throws IOException {
-        String software = "_CORES=$(nproc 2>/dev/null || echo 4)\n"
-                + "_LP=$(( _CORES / 2 ))\n"
-                + "[ \"$_LP\" -lt 2 ] && _LP=2\n"
-                + "[ \"$_LP\" -gt 4 ] && _LP=4\n"
-                + "export LP_NUM_THREADS=$_LP\n"
-                + "export vblank_mode=0\n"
-                + "export LIBGL_ALWAYS_SOFTWARE=1\n"
-                + "export WLR_RENDERER_ALLOW_SOFTWARE=1\n";
+                                   LinuxDesktop.Resolution res, boolean vulkanZink, int fps,
+                                   int dpi, boolean nativeBoot) throws IOException {
         // Only enable Zink when a real hardware Vulkan ICD is present (never lavapipe/swrast,
         // which would stack OpenGL -> Zink -> lavapipe -> CPU double emulation).
-        String gpuEnv = vulkanZink
-                ? "if ls /usr/share/vulkan/icd.d/*.json 2>/dev/null | grep -vqE 'lvp_icd|swrast|llvmpipe'; then\n"
-                + "export MESA_LOADER_DRIVER_OVERRIDE=zink\n"
-                + "export GALLIUM_DRIVER=zink\n"
-                + "export LIBGL_ALWAYS_SOFTWARE=0\n"
-                + "export vblank_mode=0\n"
-                + "else\n" + software + "fi\n"
-                : software;
+        String gpuEnv = LinuxGpuConfig.sessionEnvSnippet(vulkanZink);
 
         String extraEnsure = env == LinuxDesktop.Environment.HYPRLAND
                 ? "if ! command -v cage >/dev/null 2>&1; then\n"
@@ -695,7 +687,9 @@ final class LinuxInstaller {
                 + "export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin\n"
                 + "export LANG=C.UTF-8\n"
                 + "export DISPLAY=:0\n"
+                + LinuxScale.sessionEnv(dpi)
                 + "export ROOTSPACE_FPS=" + fps + "\n"
+                + "export ROOTSPACE_NATIVE_BOOT=" + (nativeBoot ? "1" : "0") + "\n"
                 + "export XDG_RUNTIME_DIR=/tmp/runtime-0\n"
                 + "export XDG_CACHE_HOME=/root/.cache\n"
                 // Disable accessibility bridges & GVFS FUSE to prevent redundant daemons under PRoot.
@@ -716,9 +710,11 @@ final class LinuxInstaller {
                 + "\n"
                 + "BRIDGE=/usr/local/bin/rootspace-linux-bridge\n"
                 + "CONSOLE_PID=\n"
+                + "CONSOLE_ARGS=\n"
+                + "[ \"${ROOTSPACE_NATIVE_BOOT:-0}\" = \"1\" ] && CONSOLE_ARGS=\"--console-raw\"\n"
                 + "start_console() {\n"
                 + "  if [ -x \"$BRIDGE\" ] && [ -z \"${CONSOLE_PID:-}\" ]; then\n"
-                + "    \"$BRIDGE\" --console \"$LOG\" --title \"$1\" --fb /run/rootspace/fb0.raw &\n"
+                + "    \"$BRIDGE\" --console \"$LOG\" $CONSOLE_ARGS --title \"$1\" --fb /run/rootspace/fb0.raw &\n"
                 + "    CONSOLE_PID=$!\n"
                 + "  fi\n"
                 + "}\n"
@@ -790,7 +786,7 @@ final class LinuxInstaller {
                 + "fi\n"
                 + "_CRTC=\n"
                 + "[ \"$(cat \"$_CRTC_CACHE\" 2>/dev/null)\" = yes ] && _CRTC=\"-crtcs 1@" + res.width + "x" + res.height + "\"\n"
-                + "Xvfb :0 -screen 0 " + res.width + "x" + res.height + "x24 $_CRTC -fbdir /run/rootspace -ac -nolisten tcp -noreset +extension RANDR -dpi 96 &\n"
+                + "Xvfb :0 -screen 0 " + res.width + "x" + res.height + "x24 $_CRTC -fbdir /run/rootspace -ac -nolisten tcp -noreset +extension RANDR -dpi " + dpi + " &\n"
                 + "XVFB_PID=$!\n"
                 + "for _ in $(seq 1 250); do\n"
                 + "  kill -0 \"$XVFB_PID\" 2>/dev/null || break\n"
@@ -805,6 +801,7 @@ final class LinuxInstaller {
                 + "fi\n"
                 + "\n"
                 + "stop_console\n"
+                + "command -v xrdb >/dev/null 2>&1 && [ -f /root/.Xresources ] && xrdb -merge /root/.Xresources || true\n"
                 + "\n"
                 + "BRIDGE_PID=\n"
                 + "if [ -x \"$BRIDGE\" ]; then\n"
@@ -812,7 +809,14 @@ final class LinuxInstaller {
                 + "  BRIDGE_PID=$!\n"
                 + "fi\n"
                 + "\n"
+                + "CLIP_PID=\n"
+                + "if [ -x /usr/local/bin/rootspace-clipboard ]; then\n"
+                + "  /usr/local/bin/rootspace-clipboard &\n"
+                + "  CLIP_PID=$!\n"
+                + "fi\n"
+                + "\n"
                 + "cleanup() {\n"
+                + "  [ -n \"${CLIP_PID:-}\" ] && kill \"$CLIP_PID\" 2>/dev/null || true\n"
                 + "  [ -n \"${BRIDGE_PID:-}\" ] && kill \"$BRIDGE_PID\" 2>/dev/null || true\n"
                 + "  [ -n \"${XVFB_PID:-}\" ] && kill \"$XVFB_PID\" 2>/dev/null || true\n"
                 + "  stop_console\n"

@@ -5,9 +5,10 @@
  * into /usr/local/bin/rootspace-linux-bridge inside the Arch Linux ARM rootfs).
  *
  * Two modes:
- *   1. --console <logfile> --title <text> --fb <path>
+ *   1. --console <logfile> [--console-raw] --title <text> --fb <path>
  *      Renders live scrolling boot / pacman output straight into /run/rootspace/fb0.raw
- *      using the built-in bitmap font, so the user watches DE installation live.
+ *      using the built-in bitmap font, so the user watches boot & DE installation live.
+ *      Pass --console-raw or set ROOTSPACE_NATIVE_BOOT=1 to always show the native log console.
  *
  *   2. --xvfb <Xvfb_screen0> --display :0 --fb <path> --input-socket <path>
  *      Maps Xvfb's -fbdir XWD screen file (zero-copy mmap), converts pixels to RGBA8888
@@ -200,7 +201,97 @@ static void draw_boot(uint32_t *px, uint32_t w, uint32_t h, const char *log, int
     draw_text(px, w, h, cx - len * 3 * s, y + 9 * u, text, dim, s);
 }
 
-static int run_console(const char *fb_path, const char *log_path, const char *title) {
+/* Strip ANSI escape sequences (CSI/OSC/2-byte) and control chars so raw logs render cleanly. */
+static size_t strip_ansi_and_ctrl(const char *src, char *dst, size_t dst_cap) {
+    if (dst_cap == 0) return 0;
+    size_t out = 0;
+    const unsigned char *p = (const unsigned char *)src;
+    while (*p && out + 1 < dst_cap) {
+        unsigned char c = *p++;
+        if (c == 0x1Bu) {
+            if (*p == '[') {
+                ++p;
+                /* CSI: params 0x30-0x3F, intermediates 0x20-0x2F, final 0x40-0x7E */
+                while (*p >= 0x20u && *p <= 0x3Fu) ++p;
+                if (*p >= 0x40u && *p <= 0x7Eu) ++p;
+            } else if (*p == ']') {
+                ++p;
+                /* OSC: terminated by BEL (0x07) or ST (ESC \) */
+                while (*p) {
+                    if (*p == 0x07u) { ++p; break; }
+                    if (*p == 0x1Bu && p[1] == '\\') { p += 2; break; }
+                    ++p;
+                }
+            } else if (*p) {
+                ++p;
+            }
+            continue;
+        }
+        if (c == '\r') {
+            /* Carriage return in pacman/progress lines overwrites from column 0. */
+            if (*p && *p != '\n') out = 0;
+            continue;
+        }
+        if (c == '\t') {
+            size_t next = (out + 4u) & ~(size_t)3u;
+            if (next >= dst_cap) next = dst_cap - 1u;
+            while (out < next) dst[out++] = ' ';
+            continue;
+        }
+        if (c < 0x20u || c == 0x7Fu) continue;
+        dst[out++] = (char)c;
+    }
+    dst[out] = '\0';
+    return out;
+}
+
+static void classify_boot_line(const char *line, bool is_last,
+                               const char **out_badge, uint32_t *out_badge_col,
+                               uint32_t *out_text_col) {
+    /* RGBA little-endian (0xAABBGGRR) */
+    const uint32_t col_ok   = 0xFFB7E76Eu; /* #6EE7B7 */
+    const uint32_t col_warn = 0xFF4CC9F5u; /* #F5C94C */
+    const uint32_t col_fail = 0xFF6B6BFFu; /* #FF6B6B */
+    const uint32_t col_info = 0xFFF0B44Cu; /* #4CB4F0 */
+    const uint32_t col_fg   = 0xFFF4EEE8u; /* #E8EEF4 */
+    const uint32_t col_dim  = 0xFFB5A493u; /* #93A4B5 */
+
+    if (strstr(line, "ERROR:") || strstr(line, "error: failed") ||
+        strstr(line, "FATAL:") || strncmp(line, "error:", 6) == 0) {
+        *out_badge = "[ FAIL ] ";
+        *out_badge_col = col_fail;
+        *out_text_col = col_fail;
+    } else if (strstr(line, "WARN") || strstr(line, "warning:")) {
+        *out_badge = "[ WARN ] ";
+        *out_badge_col = col_warn;
+        *out_text_col = col_warn;
+    } else if (strncmp(line, "TIMING:", 7) == 0) {
+        *out_badge = "[  OK  ] ";
+        *out_badge_col = col_ok;
+        *out_text_col = col_fg;
+    } else if (strncmp(line, "[1/3]", 5) == 0 ||
+               strncmp(line, "[2/3]", 5) == 0 ||
+               strncmp(line, "[3/3]", 5) == 0) {
+        *out_badge = "[ INFO ] ";
+        *out_badge_col = col_info;
+        *out_text_col = col_fg;
+    } else if (strncmp(line, "NOTE:", 5) == 0) {
+        *out_badge = "[ INFO ] ";
+        *out_badge_col = col_info;
+        *out_text_col = col_dim;
+    } else if (strncmp(line, "===", 3) == 0) {
+        *out_badge = "";
+        *out_badge_col = col_info;
+        *out_text_col = col_info;
+    } else {
+        *out_badge = "";
+        *out_badge_col = col_dim;
+        *out_text_col = is_last ? col_fg : col_dim;
+    }
+}
+
+static int run_console(const char *fb_path, const char *log_path, const char *title,
+                       bool console_raw) {
     uint32_t w = 0, h = 0;
     size_t sz = 0;
     uint8_t *m = map_fb(fb_path, &w, &h, &sz);
@@ -211,14 +302,13 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
     const uint32_t bg = 0xFF1C140Au;      /* Arch bg #0A141C (RGBA LE) */
     const uint32_t bar = 0xFF2E2212u;     /* Card #12222E */
     const uint32_t accent = 0xFFF0B44Cu;  /* Accent #4CB4F0 */
-    const uint32_t fg = 0xFFF4EEE8u;
     const uint32_t dim = 0xFFB5A493u;
 
     const int scale = (w >= 1400) ? 3 : 2;
+    const int cell_w = 6 * scale;
     const int line_h = 9 * scale;
     const int pad_x = 16;
     const int header_h = 16 * scale + 24;
-    const int max_cols = ((int)w - pad_x * 2) / (6 * scale);
     const int max_lines = ((int)h - header_h - 16) / line_h;
     const char spin[4] = { '|', '/', '-', '\\' };
     int tick = 0;
@@ -232,8 +322,13 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
     if (!file_buf) { munmap(m, sz); return 1; }
     file_buf[0] = '\0';
 
-    /* Boot shows the picture; errors and ended sessions show the log. */
-    const bool boot = title && strncmp(title, "ARCH LINUX", 10) == 0;
+    /* Boot shows the splash picture unless --console-raw or ROOTSPACE_NATIVE_BOOT=1 is set;
+     * errors and ended sessions always show the live log console. */
+    const char *env_native = getenv("ROOTSPACE_NATIVE_BOOT");
+    const bool native_env = env_native &&
+                            (strcmp(env_native, "1") == 0 || strcmp(env_native, "true") == 0);
+    const bool force_raw = console_raw || native_env;
+    const bool boot = !force_raw && title && strncmp(title, "ARCH LINUX", 10) == 0;
     struct timespec began;
     clock_gettime(CLOCK_MONOTONIC, &began);
 
@@ -259,9 +354,11 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
                 int lfd = open(log_path, O_RDONLY | O_CLOEXEC);
                 if (lfd >= 0) {
                     off_t size = lseek(lfd, 0, SEEK_END);
-                    lseek(lfd, size > 65535 ? size - 65535 : 0, SEEK_SET);
-                    ssize_t got = read(lfd, file_buf, 65535);
-                    if (got > 0) n = (size_t)got;
+                    if (size > 0) {
+                        lseek(lfd, size > 65535 ? size - 65535 : 0, SEEK_SET);
+                        ssize_t got = read(lfd, file_buf, 65535);
+                        if (got > 0) n = (size_t)got;
+                    }
                     close(lfd);
                 }
                 file_buf[n] = '\0';
@@ -286,23 +383,42 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
             log_changed = true;
         }
 
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        long long elapsed_ms = (long long)(now.tv_sec - began.tv_sec) * 1000LL
+                             + (long long)(now.tv_nsec - began.tv_nsec) / 1000000LL;
+        if (elapsed_ms < 0) elapsed_ms = 0;
+        char clk[32];
+        int clk_len = snprintf(clk, sizeof(clk), "T+%02lld.%llds",
+                               elapsed_ms / 1000LL, (elapsed_ms % 1000LL) / 100LL);
+        if (clk_len < 0) clk_len = 0;
+        if (clk_len >= (int)sizeof(clk)) clk_len = (int)sizeof(clk) - 1;
+        int clk_x = (int)w - pad_x - clk_len * cell_w;
+        if (clk_x < pad_x) clk_x = pad_x;
+
         uint32_t odd = seq_begin((_Atomic uint32_t *)&hdr->seq);
         if (log_changed) {
             fill_rect(px, w, h, 0, 0, (int)w, (int)h, bg);
             fill_rect(px, w, h, 0, 0, (int)w, header_h, bar);
             fill_rect(px, w, h, 0, header_h - 3, (int)w, 3, accent);
 
+            int max_hdr_cols = (clk_x - pad_x) / cell_w - 1;
+            if (max_hdr_cols < 4) max_hdr_cols = 4;
+            if (max_hdr_cols > 159) max_hdr_cols = 159;
             char hdr_line[160];
-            snprintf(hdr_line, sizeof(hdr_line), "[%c] %s", spin[tick & 3], title ? title : "ARCH LINUX ARM");
+            snprintf(hdr_line, (size_t)max_hdr_cols + 1u, "[%c] %s",
+                     spin[tick & 3], title ? title : "ARCH LINUX ARM");
             draw_text(px, w, h, pad_x, 12, hdr_line, accent, scale);
+            draw_text(px, w, h, clk_x, 12, clk, dim, scale);
 
             /* Read tail of log file */
             int lfd = open(log_path, O_RDONLY | O_CLOEXEC);
             size_t nread = 0;
+            off_t start = 0;
             if (lfd >= 0) {
                 struct stat rst;
                 if (fstat(lfd, &rst) == 0 && rst.st_size > 0) {
-                    off_t start = rst.st_size > 65535 ? rst.st_size - 65535 : 0;
+                    start = rst.st_size > 65535 ? rst.st_size - 65535 : 0;
                     lseek(lfd, start, SEEK_SET);
                     ssize_t n = read(lfd, file_buf, 65535);
                     if (n > 0) nread = (size_t)n;
@@ -311,41 +427,70 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
             }
             file_buf[nread] = '\0';
 
-            /* Split into last max_lines lines */
+            /* Ring-buffer the newest lines so >128 lines in the tail still scroll properly. */
+            const int ring = 128;
             const char *lines[128];
-            int count = 0;
-            int cap = max_lines < 128 ? max_lines : 128;
+            int total = 0;
+            int cap = max_lines > 0 ? (max_lines < ring ? max_lines : ring) : 0;
             char *p = file_buf;
-            while (*p && count < 128) {
-                lines[count++] = p;
+            if (start > 0) {
+                char *first_nl = strchr(p, '\n');
+                if (first_nl) p = first_nl + 1;
+            }
+            while (*p) {
+                lines[total % ring] = p;
+                ++total;
                 char *nl = strchr(p, '\n');
                 if (!nl) break;
                 *nl = '\0';
                 p = nl + 1;
             }
-            int start_idx = count > cap ? count - cap : 0;
+            int avail = total < ring ? total : ring;
+            int show = avail < cap ? avail : cap;
+            int start_idx = total - show;
             int y = header_h + 12;
-            for (int i = start_idx; i < count; ++i) {
-                char clipped[256];
-                int len = max_cols < 255 ? max_cols : 255;
-                snprintf(clipped, (size_t)len + 1, "%s", lines[i]);
-                draw_text(px, w, h, pad_x, y, clipped, (i == count - 1) ? fg : dim, scale);
+            char clean[512];
+            char clipped[256];
+            for (int i = start_idx; i < total; ++i) {
+                strip_ansi_and_ctrl(lines[i % ring], clean, sizeof(clean));
+                const char *badge = "";
+                uint32_t badge_col = dim;
+                uint32_t text_col = dim;
+                classify_boot_line(clean, i == total - 1, &badge, &badge_col, &text_col);
+
+                int cur_x = pad_x;
+                if (badge[0] != '\0') {
+                    draw_text(px, w, h, cur_x, y, badge, badge_col, scale);
+                    cur_x += (int)strlen(badge) * cell_w;
+                }
+                int rem_cols = ((int)w - pad_x - cur_x) / cell_w;
+                if (rem_cols > 0) {
+                    if (rem_cols > 255) rem_cols = 255;
+                    size_t clen = strlen(clean);
+                    if (clen > (size_t)rem_cols) clen = (size_t)rem_cols;
+                    memcpy(clipped, clean, clen);
+                    clipped[clen] = '\0';
+                    draw_text(px, w, h, cur_x, y, clipped, text_col, scale);
+                }
                 y += line_h;
             }
             hdr->dirty_y0 = 0;
             hdr->dirty_y1 = h;
             first = false;
         } else {
-            /* Update only the spinner glyph inside the header bar when log is idle. */
-            int sx = pad_x + 6 * scale;
+            /* Update only the spinner glyph and elapsed clock inside the header bar. */
+            int sx = pad_x + cell_w;
             fill_rect(px, w, h, sx, 12, 5 * scale, 7 * scale, bar);
             draw_char(px, w, h, sx, 12, spin[tick & 3], accent, scale);
+            fill_rect(px, w, h, clk_x, 12, (int)w - pad_x - clk_x, 7 * scale, bar);
+            draw_text(px, w, h, clk_x, 12, clk, dim, scale);
+            uint32_t dy1 = (uint32_t)(12 + 7 * scale);
             hdr->dirty_y0 = 12;
-            hdr->dirty_y1 = (uint32_t)(12 + 7 * scale);
+            hdr->dirty_y1 = dy1 < h ? dy1 : h;
         }
         seq_end((_Atomic uint32_t *)&hdr->seq, odd);
         ++tick;
-        usleep(250000);
+        usleep(force_raw ? 100000 : 250000);
     }
 
     free(file_buf);
@@ -510,6 +655,17 @@ struct InputCtx {
     uint32_t height;
 };
 
+static void emit_wheel_clicks(struct X11Api *x11, unsigned int btn, float magnitude) {
+    if (magnitude <= 0.1f) return;
+    int steps = (int)(magnitude + 0.5f);
+    if (steps < 1) steps = 1;
+    if (steps > 8) steps = 8;
+    for (int i = 0; i < steps; ++i) {
+        x11->XTestFakeButtonEvent(x11->dpy, btn, 1, 0);
+        x11->XTestFakeButtonEvent(x11->dpy, btn, 0, 0);
+    }
+}
+
 static void *input_thread(void *arg) {
     struct InputCtx *ctx = (struct InputCtx *)arg;
     struct X11Api x11;
@@ -567,6 +723,10 @@ static void *input_thread(void *arg) {
                 if (ev.b & 1u) {
                     int x = (int)(ev.x * (float)ctx->width);
                     int y = (int)(ev.y * (float)ctx->height);
+                    if (x < 0) x = 0;
+                    if (y < 0) y = 0;
+                    if (x >= (int)ctx->width) x = (int)ctx->width - 1;
+                    if (y >= (int)ctx->height) y = (int)ctx->height - 1;
                     x11.XTestFakeMotionEvent(x11.dpy, -1, x, y, 0);
                 } else if (x11.XTestFakeRelativeMotionEvent) {
                     x11.XTestFakeRelativeMotionEvent(x11.dpy, (int)ev.x, (int)ev.y, 0);
@@ -596,29 +756,17 @@ static void *input_thread(void *arg) {
                     }
                 }
                 last_buttons = ev.a;
-                if (ev.wy > 0.1f) {
-                    x11.XTestFakeButtonEvent(x11.dpy, 4, 1, 0);
-                    x11.XTestFakeButtonEvent(x11.dpy, 4, 0, 0);
-                } else if (ev.wy < -0.1f) {
-                    x11.XTestFakeButtonEvent(x11.dpy, 5, 1, 0);
-                    x11.XTestFakeButtonEvent(x11.dpy, 5, 0, 0);
-                }
-                if (ev.wx > 0.1f) {
-                    x11.XTestFakeButtonEvent(x11.dpy, 7, 1, 0);
-                    x11.XTestFakeButtonEvent(x11.dpy, 7, 0, 0);
-                } else if (ev.wx < -0.1f) {
-                    x11.XTestFakeButtonEvent(x11.dpy, 6, 1, 0);
-                    x11.XTestFakeButtonEvent(x11.dpy, 6, 0, 0);
-                }
+                emit_wheel_clicks(&x11, 4, ev.wy);
+                emit_wheel_clicks(&x11, 5, -ev.wy);
+                emit_wheel_clicks(&x11, 7, ev.wx);
+                emit_wheel_clicks(&x11, 6, -ev.wx);
                 x11.XFlush(x11.dpy);
             } else if (ev.type == ILIN_WHEEL) {
-                if (ev.wy > 0.1f) {
-                    x11.XTestFakeButtonEvent(x11.dpy, 4, 1, 0);
-                    x11.XTestFakeButtonEvent(x11.dpy, 4, 0, 0);
-                } else if (ev.wy < -0.1f) {
-                    x11.XTestFakeButtonEvent(x11.dpy, 5, 1, 0);
-                    x11.XTestFakeButtonEvent(x11.dpy, 5, 0, 0);
-                }
+                /* X11 buttons: 4=up (wy>0), 5=down (wy<0), 6=left (wx<0), 7=right (wx>0). */
+                emit_wheel_clicks(&x11, 4, ev.wy);
+                emit_wheel_clicks(&x11, 5, -ev.wy);
+                emit_wheel_clicks(&x11, 7, ev.wx);
+                emit_wheel_clicks(&x11, 6, -ev.wx);
                 x11.XFlush(x11.dpy);
             } else if (ev.type == ILIN_KEY) {
                 KeyCode kc = 0;
@@ -865,10 +1013,12 @@ int main(int argc, char **argv) {
     const char *xvfb_path = NULL;
     const char *input_socket = "/run/rootspace/input.sock";
     const char *display_name = ":0";
+    bool console_raw = false;
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--fb") == 0 && i + 1 < argc) fb_path = argv[++i];
         else if (strcmp(argv[i], "--console") == 0 && i + 1 < argc) log_path = argv[++i];
+        else if (strcmp(argv[i], "--console-raw") == 0) console_raw = true;
         else if (strcmp(argv[i], "--title") == 0 && i + 1 < argc) title = argv[++i];
         else if (strcmp(argv[i], "--xvfb") == 0 && i + 1 < argc) xvfb_path = argv[++i];
         else if (strcmp(argv[i], "--input-socket") == 0 && i + 1 < argc) input_socket = argv[++i];
@@ -879,11 +1029,11 @@ int main(int argc, char **argv) {
     signal(SIGTERM, on_sig);
     signal(SIGPIPE, SIG_IGN);
 
-    if (log_path) return run_console(fb_path, log_path, title);
+    if (log_path) return run_console(fb_path, log_path, title, console_raw);
     if (xvfb_path) return run_xvfb(fb_path, xvfb_path, input_socket, display_name);
 
     fprintf(stderr, "Usage:\n"
-                    "  %s --console LOG [--title STR] [--fb PATH]\n"
+                    "  %s --console LOG [--console-raw] [--title STR] [--fb PATH]\n"
                     "  %s --xvfb Xvfb_screen0 [--display :0] [--fb PATH] [--input-socket PATH]\n",
             argv[0], argv[0]);
     return 2;
