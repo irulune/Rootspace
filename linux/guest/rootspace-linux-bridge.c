@@ -138,24 +138,21 @@ static inline void seq_end(_Atomic uint32_t *seq, uint32_t odd) {
     syscall(SYS_futex, (int *)seq, FUTEX_WAKE, 1, NULL, NULL, 0);
 }
 
-/* Boot picture: Obsidian Terminal emblem, 3-stage cyan/aurora bar, timer, and log capsule.
- * Draws the full background once, then clears/updates only the compact animated band. */
+/* Boot picture: Arch slate-blue field, 3-step progress bar, timer, newest log line.
+ * Draws the wordmark once, then clears/updates only the compact dirty_y0..dirty_y1 band. */
 static void draw_boot(uint32_t *px, uint32_t w, uint32_t h, const char *log, int tick, int secs,
                       bool full_bg, uint32_t *out_y0, uint32_t *out_y1) {
-    /* RGBA little-endian (0xAABBGGRR): Obsidian #070B11, Card #0F1723, Line #1F2E42,
-     * Cyan #38BDF8, Aurora Mint #34D399, Text #EDF2F7, Muted #94A3B8. */
-    const uint32_t bg = 0xFF110B07u, card = 0xFF23170Fu, line = 0xFF422E1Fu;
-    const uint32_t accent = 0xFFF8BD38u, accent2 = 0xFF99D334u;
-    const uint32_t fg = 0xFFF7F2EDu, dim = 0xFFB8A394u;
+    /* RGBA little-endian (0xAABBGGRR): Arch bg #0A141C, line #243B4C,
+     * accent #4CB4F0, ink #E8EEF4, muted #93A4B5. */
+    const uint32_t bg = 0xFF1C140Au, line = 0xFF4C3B24u;
+    const uint32_t accent = 0xFFF0B44Cu, fg = 0xFFF4EEE8u, dim = 0xFFB5A493u;
     int u = (int)h / 90 > 2 ? (int)h / 90 : 2;
     int s = u / 3 > 2 ? u / 3 : 2;
     int cx = (int)w / 2, top = (int)h / 2 - 22 * u;
     int step = strstr(log, "[3/3]") ? 3 : strstr(log, "[2/3]") ? 2 : 1;
     static const char *const names[3] = {"STARTING UP", "INSTALLING PACKAGES", "STARTING DESKTOP"};
-    int bar = 66 * u, gap = 2 * u, seg = (bar - gap * 2) / 3, y = top + 30 * u;
-    int box_y = y + 8 * u, box_h = 8 * s + 4 * u;
-    int text_bot = box_y + box_h + u;
-    int frame_sz = 18 * u, fx = cx - frame_sz / 2, fy = top - u;
+    int bar = 62 * u, gap = 2 * u, seg = (bar - gap * 2) / 3, y = top + 29 * u;
+    int text_bot = y + 9 * u + 8 * s;
 
     if (full_bg) {
         fill_rect(px, w, h, 0, 0, (int)w, (int)h, bg);
@@ -163,64 +160,44 @@ static void draw_boot(uint32_t *px, uint32_t w, uint32_t h, const char *log, int
         *out_y0 = 0;
         *out_y1 = h;
     } else {
-        int band_y0 = fy > 0 ? fy : 0;
+        int band_y0 = top > 0 ? top : 0;
         int band_y1 = text_bot < (int)h ? text_bot : (int)h;
-        /* Clear framed chevron strip above wordmark and progress/status/capsule strip below. */
-        fill_rect(px, w, h, 0, band_y0, (int)w, frame_sz + u, bg);
-        fill_rect(px, w, h, 0, y - u, (int)w, band_y1 - (y - u), bg);
+        fill_rect(px, w, h, 0, band_y0, (int)w, 16 * u, bg);
+        fill_rect(px, w, h, 0, y, (int)w, band_y1 - y, bg);
         *out_y0 = (uint32_t)band_y0;
         *out_y1 = (uint32_t)band_y1;
     }
 
-    /* Framed emblem badge with pulsing border. */
-    uint32_t border = (tick % 6 < 3) ? accent : line;
-    fill_rect(px, w, h, fx, fy, frame_sz, frame_sz, card);
-    fill_rect(px, w, h, fx, fy, frame_sz, u / 2 > 1 ? u / 2 : 1, border);
-    fill_rect(px, w, h, fx, fy + frame_sz - (u / 2 > 1 ? u / 2 : 1), frame_sz, u / 2 > 1 ? u / 2 : 1, border);
-    fill_rect(px, w, h, fx, fy, u / 2 > 1 ? u / 2 : 1, frame_sz, border);
-    fill_rect(px, w, h, fx + frame_sz - (u / 2 > 1 ? u / 2 : 1), fy, u / 2 > 1 ? u / 2 : 1, frame_sz, border);
-
-    int drawn = tick < 12 ? tick + 1 : 12; /* chevron writes itself once */
+    int drawn = tick < 14 ? tick + 1 : 14;
     for (int i = 0; i < drawn; ++i) {
-        int row = i < 6 ? i : 11 - i;
-        fill_rect(px, w, h, cx - 5 * u + row * u, top + 2 * u + i * u, 2 * u, u, accent);
+        int row = i < 7 ? i : 13 - i;
+        fill_rect(px, w, h, cx - 12 * u + row * u, top + i * u, 4 * u, u, accent);
     }
-    if (tick >= 12 && (tick / 3) % 2 == 0) {
-        fill_rect(px, w, h, cx + 1 * u, top + 12 * u, 5 * u, 2 * u, fg);
+    if (tick >= 14 && (tick / 3) % 2 == 0) {
+        fill_rect(px, w, h, cx + u, top + 11 * u, 11 * u, 3 * u, fg);
     }
 
-    /* 3-stage glowing bar: completed = aurora mint, active = sliding cyan pulse, pending = slate. */
     for (int i = 0; i < 3; ++i) {
         int x = cx - bar / 2 + i * (seg + gap);
-        fill_rect(px, w, h, x, y, seg, u + 1, i < step - 1 ? accent2 : line);
+        fill_rect(px, w, h, x, y, seg, u + 1, i < step - 1 ? accent : line);
         if (i == step - 1) {
-            int pulse_w = seg * 2 / 5;
-            fill_rect(px, w, h, x + (tick % 12) * (seg - pulse_w) / 11, y, pulse_w, u + 1, accent);
+            fill_rect(px, w, h, x + (tick % 12) * (seg * 3 / 4) / 11, y, seg / 4, u + 1, accent);
         }
     }
-
     char text[96];
     snprintf(text, sizeof(text), "%s  %d:%02d", names[step - 1], secs / 60, secs % 60);
-    draw_text(px, w, h, cx - (int)strlen(text) * 3 * s, y + 3 * u, text, fg, s);
-
-    /* Bordered live log status capsule. */
-    int cap_w = bar + 12 * u;
-    if (cap_w > (int)w - 24) cap_w = (int)w - 24;
-    int cap_x = cx - cap_w / 2;
-    fill_rect(px, w, h, cap_x, box_y, cap_w, box_h, card);
-    fill_rect(px, w, h, cap_x, box_y, cap_w, 1, line);
-    fill_rect(px, w, h, cap_x, box_y + box_h - 1, cap_w, 1, line);
+    draw_text(px, w, h, cx - (int)strlen(text) * 3 * s, y + 4 * u, text, fg, s);
 
     const char *end = log + strlen(log);
     while (end > log && end[-1] == '\n') --end;
     const char *start = end;
     while (start > log && start[-1] != '\n') --start;
-    int max = (cap_w - 24) / (6 * s), len = (int)(end - start);
+    int max = ((int)w - 32) / (6 * s), len = (int)(end - start);
     if (max < 1) max = 1;
     if (len > max) len = max;
     if (len > 95) len = 95;
     snprintf(text, sizeof(text), "%.*s", len, start);
-    draw_text(px, w, h, cx - len * 3 * s, box_y + 2 * u, text, dim, s);
+    draw_text(px, w, h, cx - len * 3 * s, y + 9 * u, text, dim, s);
 }
 
 static int run_console(const char *fb_path, const char *log_path, const char *title) {
@@ -231,11 +208,11 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
     struct IlfbHeader *hdr = (struct IlfbHeader *)m;
     uint32_t *px = (uint32_t *)(m + ILFB_HEADER_SIZE);
 
-    const uint32_t bg = 0xFF110B07u;      /* Obsidian bg #070B11 (RGBA LE) */
-    const uint32_t bar = 0xFF23170Fu;     /* Card #0F1723 */
-    const uint32_t accent = 0xFFF8BD38u;  /* Cyan #38BDF8 */
-    const uint32_t fg = 0xFFF7F2EDu;      /* Primary #EDF2F7 */
-    const uint32_t dim = 0xFFB8A394u;     /* Muted #94A3B8 */
+    const uint32_t bg = 0xFF1C140Au;      /* Arch bg #0A141C (RGBA LE) */
+    const uint32_t bar = 0xFF2E2212u;     /* Card #12222E */
+    const uint32_t accent = 0xFFF0B44Cu;  /* Accent #4CB4F0 */
+    const uint32_t fg = 0xFFF4EEE8u;
+    const uint32_t dim = 0xFFB5A493u;
 
     const int scale = (w >= 1400) ? 3 : 2;
     const int line_h = 9 * scale;

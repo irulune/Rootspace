@@ -4,35 +4,32 @@ package dev.irulune.rootspace;
 
 import android.content.Context;
 
-/** The distributions the app lists, and the Obsidian/Frost colour palette each gives the app. */
+/** The distributions the app lists, and the colours (accent + background) each gives the app. */
 enum Distro {
     ARCH("Arch", true,
-            0xFF38BDF8, 0xFF34D399, 0xFF070B11, 0xFF0F1723, 0xFF1F2E42,
-            0xFF0284C7, 0xFF059669, 0xFFF2F6FA, 0xFFFFFFFF, 0xFFD6E1EC),
+            0xFF4CB4F0, 0xFF0A141C, 0xFF12222E, 0xFF243B4C,
+            0xFF0B6A9F, 0xFFF1F7FB, 0xFFFFFFFF, 0xFFD3E3EE),
     UBUNTU("Ubuntu", false,
-            0xFFFF7A45, 0xFFFBBF24, 0xFF120A0D, 0xFF1E1217, 0xFF3A242D,
-            0xFFC2410C, 0xFFD97706, 0xFFFAF4F2, 0xFFFFFFFF, 0xFFEFDCD5),
+            0xFFFF8A5B, 0xFF1C0F14, 0xFF2D1A22, 0xFF4A2D38,
+            0xFFB23C10, 0xFFFCF4F1, 0xFFFFFFFF, 0xFFEFDAD2),
     MORE("More distributions", false,
-            0xFF34D399, 0xFF38BDF8, 0xFF060E0D, 0xFF0C1917, 0xFF1B332F,
-            0xFF059669, 0xFF0284C7, 0xFFF0F8F6, 0xFFFFFFFF, 0xFFD4E5DF);
+            0xFF93A4B5, 0xFF0B1117, 0xFF141D26, 0xFF263442,
+            0xFF4C5C6B, 0xFFF4F6F8, 0xFFFFFFFF, 0xFFDDE3E8);
 
     final String label;
     final boolean available;
-    final int accent, accent2, bg, card, line;
-    final int lightAccent, lightAccent2, lightBg, lightCard, lightLine;
+    final int accent, bg, card, line, lightAccent, lightBg, lightCard, lightLine;
 
     Distro(String label, boolean available,
-           int accent, int accent2, int bg, int card, int line,
-           int lightAccent, int lightAccent2, int lightBg, int lightCard, int lightLine) {
+           int accent, int bg, int card, int line,
+           int lightAccent, int lightBg, int lightCard, int lightLine) {
         this.label = label;
         this.available = available;
         this.accent = accent;
-        this.accent2 = accent2;
         this.bg = bg;
         this.card = card;
         this.line = line;
         this.lightAccent = lightAccent;
-        this.lightAccent2 = lightAccent2;
         this.lightBg = lightBg;
         this.lightCard = lightCard;
         this.lightLine = lightLine;

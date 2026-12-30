@@ -1,10 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Penguin with the shape of Android (from the Rootspace redesign sketch). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#1F3A4D" android:pathData="M54,24C40,24 34,36 34,50C34,58 30,64 30,70C30,80 42,84 54,84C66,84 78,80 78,70C78,64 74,58 74,50C74,36 68,24 54,24Z" android:fillType="evenOdd" />
-    <path android:fillColor="#F5F5F7" android:pathData="M54,50C45,50 41,62 41,70C41,77 47,79 54,79C61,79 67,77 67,70C67,62 63,50 54,50Z" />
-    <path android:fillColor="#F5F5F7" android:pathData="M46,35a5,6 0,1 0,0.1,0ZM62,35a5,6 0,1 0,0.1,0Z" />
-    <path android:fillColor="#0A141C" android:pathData="M47,39a2.2,2.6 0,1 0,0.1,0ZM61,39a2.2,2.6 0,1 0,0.1,0Z" />
-    <path android:fillColor="#FFB340" android:pathData="M48,49L54,45L60,49L54,54ZM40,81a8,4 0,1 0,0.1,0ZM68,81a8,4 0,1 0,0.1,0Z" />
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Dome head -->
+    <path android:fillColor="#183042"
+        android:pathData="M54,24C39,24 30,34 30,48L78,48C78,34 69,24 54,24Z" />
+    <!-- Rounded Android-style torso (slight gap beneath head) -->
+    <path android:fillColor="#183042"
+        android:pathData="M30,50L78,50L78,66C78,74 72,80 64,80L44,80C36,80 30,74 30,66Z" />
+    <!-- Flippers / arms -->
+    <path android:fillColor="#183042"
+        android:pathData="M24,52L24,52A4,4 0 0,1 28,56L28,67A4,4 0 0,1 24,71L24,71A4,4 0 0,1 20,67L20,56A4,4 0 0,1 24,52ZM84,52L84,52A4,4 0 0,1 88,56L88,67A4,4 0 0,1 84,71L84,71A4,4 0 0,1 80,67L80,56A4,4 0 0,1 84,52Z" />
+    <!-- White belly -->
+    <path android:fillColor="#F5F7F9"
+        android:pathData="M39,65a15,13 0 1,0 30,0a15,13 0 1,0 -30,0" />
+    <!-- Eyes -->
+    <path android:fillColor="#F5F7F9"
+        android:pathData="M40,39a5,5 0 1,0 10,0a5,5 0 1,0 -10,0ZM58,39a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" />
+    <path android:fillColor="#0A141C"
+        android:pathData="M43.8,40a2.2,2.2 0 1,0 4.4,0a2.2,2.2 0 1,0 -4.4,0ZM59.8,40a2.2,2.2 0 1,0 4.4,0a2.2,2.2 0 1,0 -4.4,0" />
+    <!-- Beak and feet -->
+    <path android:fillColor="#FFB340"
+        android:pathData="M49,46L54,43L59,46L54,50ZM36.5,83a7.5,4 0 1,0 15,0a7.5,4 0 1,0 -15,0ZM56.5,83a7.5,4 0 1,0 15,0a7.5,4 0 1,0 -15,0" />
 </vector>

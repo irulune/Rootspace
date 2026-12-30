@@ -7,9 +7,8 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 
 /**
- * User-selected appearance. The framework activities are not AppCompat, so an explicit
- * light/dark choice is applied by overriding the activity configuration in
- * {@link #wrap(Context)}; resource qualifiers and {@code getColor()} then agree.
+ * User-selected appearance. Distro accent and background shift automatically based on the
+ * picked or last-run machine unless Material You wallpaper colors are enabled.
  */
 final class ThemePrefs {
     static final int SYSTEM = 0;
@@ -31,7 +30,6 @@ final class ThemePrefs {
         prefs(context).edit().putInt(KEY, mode).apply();
     }
 
-    /** Material You: the Android 12+ wallpaper palette, on unless switched off. */
     static boolean monet(Context context) {
         return android.os.Build.VERSION.SDK_INT >= 31
                 && WatchSettings.flag(context, KEY_MONET, false);
@@ -80,28 +78,6 @@ final class ThemePrefs {
                 android.R.color.system_accent1_200, android.R.color.system_accent1_600);
     }
 
-    /** Secondary aurora accent paired with {@link #accent(Context)} for hero gradients and progress rails. */
-    static int accent2(Context c) {
-        if (!monet(c)) return isDark(c) ? Distro.last(c).accent2 : Distro.last(c).lightAccent2;
-        return pick(c, R.color.ok,
-                android.R.color.system_accent2_200, android.R.color.system_accent2_600);
-    }
-
-    /** Elevated surface for icon wells, secondary pills, and active chips. */
-    static int raisedCard(Context c) {
-        int base = card(c);
-        if (isDark(c)) {
-            int r = Math.min(255, android.graphics.Color.red(base) + 12);
-            int g = Math.min(255, android.graphics.Color.green(base) + 14);
-            int b = Math.min(255, android.graphics.Color.blue(base) + 18);
-            return android.graphics.Color.rgb(r, g, b);
-        }
-        int r = Math.max(0, android.graphics.Color.red(base) - 18);
-        int g = Math.max(0, android.graphics.Color.green(base) - 14);
-        int b = Math.max(0, android.graphics.Color.blue(base) - 10);
-        return android.graphics.Color.rgb(r, g, b);
-    }
-
     static int onAccent(Context c) {
         double lum = android.graphics.Color.luminance(accent(c));
         double whiteContrast = 1.05 / (lum + 0.05);
@@ -137,9 +113,6 @@ final class ThemePrefs {
     static Context wrap(Context base) {
         int mode = mode(base);
         if (mode == SYSTEM) return base;
-
-        // Start from an empty override so density, screen size, keyboard and other
-        // configuration changes keep propagating from the system/base context.
         Configuration override = new Configuration();
         int baseUiMode = base.getResources().getConfiguration().uiMode;
         override.uiMode = (baseUiMode & Configuration.UI_MODE_TYPE_MASK)

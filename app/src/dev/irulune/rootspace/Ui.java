@@ -224,9 +224,8 @@ final class Ui {
             if (isGroupItem(group.getChildAt(i))) total++;
         }
         int idx = 0;
-        float outer = dp(18), inner = dp(6);
+        float outer = dp(16), inner = dp(4);
         int rippleColor = (textPrimary & 0x00FFFFFF) | 0x22000000;
-        int strokeColor = (line & 0x00FFFFFF) | 0xAA000000;
         for (int i = 0; i < group.getChildCount(); i++) {
             View child = group.getChildAt(i);
             if (!isGroupItem(child)) continue;
@@ -235,7 +234,6 @@ final class Ui {
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(card);
             bg.setCornerRadii(new float[] {topR, topR, topR, topR, botR, botR, botR, botR});
-            bg.setStroke(Math.max(1, dp(0.75f)), strokeColor);
             boolean clickable = child.isClickable();
             if (clickable) {
                 GradientDrawable mask = new GradientDrawable();
@@ -248,7 +246,7 @@ final class Ui {
             ViewGroup.LayoutParams rawLp = child.getLayoutParams();
             if (rawLp instanceof LinearLayout.LayoutParams) {
                 LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) rawLp;
-                lp.topMargin = idx == 0 ? 0 : dp(2.5f);
+                lp.topMargin = idx == 0 ? 0 : dp(2);
                 child.setLayoutParams(lp);
             }
             idx++;
