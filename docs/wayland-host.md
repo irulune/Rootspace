@@ -12,6 +12,16 @@
 3. Drive frame callbacks from Android's vsync instead of a timer.
 4. Move the compositor to the Android side and accept GPU buffers (`AHardwareBuffer`).
 
+## Status
+
+Stage 1 is written and tested on x86-64 Linux with `scripts/test-wlhost.sh` (rootful Xwayland),
+and by hand with nested Sway (`WLR_BACKENDS=wayland WLR_RENDERER=pixman`) and Weston's
+`simple-shm`. It has not run on a phone, and the app does not start it.
+
+Missing: a mouse cursor, clipboard (`wl_data_device_manager`), `wl_subcompositor`, soft-keyboard
+characters outside the US layout, and a real vsync (frames are paced by a 16 ms timer). Ordinary
+apps that need these cannot connect directly; run them inside Sway or Xwayland.
+
 ## Hyprland is still blocked
 
 Read from the sources on 2026-12-30 (Aquamarine `590a73b`, Hyprland `5e21432`), not run:
