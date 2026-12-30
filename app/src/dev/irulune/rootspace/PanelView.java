@@ -104,6 +104,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private final boolean mac;
     private final boolean linux;
     private final LinuxTouchGestures linuxGestures;
+    private final LinuxGpuPresenter linuxGpu;
+    private int gpuFrameW, gpuFrameH;  // guarded by lock
     /** What the pen means here: an Apple Pencil on an iPad, a mouse on an iPhone or a Mac (PenState). */
     private final PenState pen;
     /** pen.mouse() and pen.pencil(), read on every sample. */
@@ -411,6 +413,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             linuxGestures.setTrackpadMode(LinuxDesktop.trackpad(context));
             linuxGestures.setNaturalScroll(LinuxDesktop.naturalScroll(context));
         }
+        linuxGpu = linux ? new LinuxGpuPresenter() : null;
         phoneDisplayPrefs = device == Device.PHONE
                 ? context.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE) : null;
         macTouchPrefs = mac ? context.getSharedPreferences("panel", Context.MODE_PRIVATE) : null;
@@ -852,12 +855,14 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             synchronized (lock) {
                 surfaceReady = false;
                 surfaceWidth = surfaceHeight = 0;
+                gpuFrameW = gpuFrameH = 0;
                 settleFrames = 0;
                 surfaceCleared = false;
                 trackpadDrawn = false;
                 hasExternal = externalHolder != null;
             }
             if (!hasExternal) {
+                if (linuxGpu != null) linuxGpu.release();
                 color.target(null);
                 DisplayLink.surface(this, null);
             }
@@ -907,6 +912,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 touchMode = currentTouchMode();
             }
             if (targetChanged) {
+                if (linuxGpu != null) linuxGpu.release();
                 DisplayLink.surface(this, activeView, activeSurface);
                 color.target(activeSurface != null ? activeView : null);
                 if (activeSurface != null) syncCursorLayer();
@@ -944,6 +950,10 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 aspect = (float) frame.getWidth() / frame.getHeight();
                 panelWidth = frame.getWidth();
                 panelHeight = frame.getHeight();
+            } else if (gpuFrameW > 0 && gpuFrameH > 0) {
+                aspect = (float) gpuFrameW / gpuFrameH;
+                panelWidth = gpuFrameW;
+                panelHeight = gpuFrameH;
             }
         }
         if (panelWidth == 0 && !watch) {
@@ -1289,7 +1299,33 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         DisplayLink.panel(this, l, t, w, h, q, panelOn);
     }
 
+    private boolean linuxGpuEnabled() {
+        return linux && linuxGpu != null && !linuxGpu.isDisabled()
+                && LinuxGpuConfig.hostPresentationEnabled(getContext());
+    }
+
+    private boolean canUseLinuxGpuLocked(long now) {
+        return surfaceReady && externalHolder == null
+                && !failed && splashStart == 0 && panelOn && iosShown(now) >= 1f
+                && !posed && !away && canPose()
+                && !(cursorVisible && cursorBitmap != null);
+    }
+
+    private int[] linuxGpuRectLocked() {
+        float sx = 1f, sy = 1f;
+        if (!watch && !mac && externalHolder == null) {
+            sx = PhoneDisplay.surfaceScale(layoutWidth, surfaceWidth);
+            sy = PhoneDisplay.surfaceScale(layoutHeight, surfaceHeight);
+        }
+        int l = Math.round(screen.left * sx);
+        int t = Math.round(screen.top * sy);
+        int w = Math.round(screen.right * sx) - l;
+        int h = Math.round(screen.bottom * sy) - t;
+        return new int[]{l, t, w, h, quarterTurns};
+    }
+
     private void draw() {
+        boolean gpuEnabled = linuxGpuEnabled();
         synchronized (drawLock) {  // the link's thread, the main one and a boot's all draw
             float alpha;
             boolean byFrame;
@@ -1312,12 +1348,18 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             boolean needCanvas;
             long now;
             float shown;
+            boolean gpuEligible = false;
+            int[] gpuRect = null;
             synchronized (lock) {
                 target = externalHolder != null ? externalHolder : (surfaceReady ? getHolder() : null);
                 if (target == null) return;
                 showTrackpad = externalHolder != null && surfaceReady && !trackpadDrawn;
                 now = SystemClock.uptimeMillis();
                 shown = iosShown(now);
+                gpuEligible = gpuEnabled && canUseLinuxGpuLocked(now);
+                if (gpuEligible && linuxGpu.isAttached()) {
+                    gpuRect = linuxGpuRectLocked();
+                }
                 boolean empty = !failed && frame == null && splashStart == 0;
                 needCanvas = !empty || !surfaceCleared;
                 alpha = shown(now);
@@ -1327,6 +1369,21 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 orientationResyncGen++;
                     if (stats != null) orientationSyncedBoot = stats;
                     triggerOrientationResync = true;
+                }
+            }
+            if (gpuRect != null && gpuRect[2] > 0 && gpuRect[3] > 0
+                    && linuxGpu.redraw(gpuRect[0], gpuRect[1], gpuRect[2], gpuRect[3], gpuRect[4])) {
+                if (triggerOrientationResync) {
+                    removeCallbacks(orientationResync);
+                    postDelayed(orientationResync, 300);
+                }
+                return;
+            }
+            if (linuxGpu != null && linuxGpu.isAttached()) {
+                // Must disconnect EGL before lockHardwareCanvas() can acquire the Surface again.
+                linuxGpu.release();
+                synchronized (lock) {
+                    gpuFrameW = gpuFrameH = 0;
                 }
             }
             if (needCanvas) {
@@ -1825,10 +1882,59 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     @Override
     public boolean onFrame(int width, int height, ByteBuffer pixels, int first, int rows) {
         if (skipLinkFrame()) return false;
+        boolean gpuEnabled = linuxGpuEnabled();
         boolean resized = false;
         // Keep a bitmap immutable until the canvas that references it is posted.
         synchronized (drawLock) {
             if (skipLinkFrame()) return false; // GPU may have taken over while waiting
+            android.view.Surface gpuSurface = null;
+            boolean gpuEligible = false;
+            boolean gpuResized = false;
+            int lw = 0, lh = 0;
+            int[] gpuRect = null;
+            if (gpuEnabled) {
+                synchronized (lock) {
+                    if (canUseLinuxGpuLocked(SystemClock.uptimeMillis())) {
+                        gpuSurface = getHolder().getSurface();
+                        if (gpuSurface != null && gpuSurface.isValid()) {
+                            gpuEligible = true;
+                            gpuResized = (gpuFrameW != width || gpuFrameH != height);
+                            gpuFrameW = width;
+                            gpuFrameH = height;
+                            lw = externalHolder != null && externalWidth > 0 ? externalWidth : getWidth();
+                            lh = externalHolder != null && externalHeight > 0 ? externalHeight : getHeight();
+                            gpuRect = linuxGpuRectLocked();
+                        }
+                    }
+                }
+            }
+            if (gpuEligible) {
+                if (gpuResized && lw > 0 && lh > 0) {
+                    layoutScreen(lw, lh);
+                    synchronized (lock) {
+                        gpuRect = linuxGpuRectLocked();
+                    }
+                }
+                if (gpuRect != null && gpuRect[2] > 0 && gpuRect[3] > 0
+                        && linuxGpu.present(gpuSurface, width, height, pixels, first, rows,
+                                gpuRect[0], gpuRect[1], gpuRect[2], gpuRect[3], gpuRect[4])) {
+                    synchronized (lock) {
+                        frame = null;
+                        surfaceCleared = false;
+                        ++linkFrames;
+                    }
+                    return true;
+                }
+                if (linuxGpu.isAttached()) linuxGpu.release();
+                synchronized (lock) {
+                    gpuFrameW = gpuFrameH = 0;
+                }
+            } else if (linuxGpu != null && linuxGpu.isAttached()) {
+                linuxGpu.release();
+                synchronized (lock) {
+                    gpuFrameW = gpuFrameH = 0;
+                }
+            }
             synchronized (lock) {
                 if (frame == null || frame.getWidth() != width || frame.getHeight() != height) {
                     frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
