@@ -85,6 +85,10 @@ final class LinuxRuntime {
         } catch (Throwable ignored) { }
         dispCmd.add("--refresh");
         dispCmd.add(String.valueOf(refreshHz));
+        if (LinuxDesktop.directDisplayLink(c) && DisplayLink.LOADED
+                && android.os.Build.VERSION.SDK_INT >= 29) {
+            dispCmd.add("--display-link");
+        }
         dispCmd.add("--audio-socket");
         dispCmd.add(AudioLink.socketPath(c).getPath());
         dispCmd.add("--audio-fifo");
