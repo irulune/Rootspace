@@ -1545,6 +1545,30 @@ public final class SettingsActivity extends Activity {
                                 .setNegativeButton("Later", null)
                                 .show();
                     });
+            ui.switchRow(g, "Wayland host (experimental)",
+                    "Xfce 4 and Sway only. Replaces Xvfb to stop tearing; no mouse cursor yet",
+                    LinuxDesktop.waylandHost(this),
+                    (button, checked) -> {
+                        LinuxDesktop.setWaylandHost(this, checked);
+                        button.post(this::render);
+                        Dialogs.builder(this)
+                                .setTitle("Restart Rootspace?")
+                                .setMessage("Wayland host " + (checked ? "enabled" : "disabled")
+                                        + ". Restart the app to apply it on the next boot.")
+                                .setPositiveButton("Restart now", (d, which) -> {
+                                    android.content.Context app = getApplicationContext();
+                                    new Thread(() -> {
+                                        Kernel.shutdown(app);
+                                        android.content.Intent intent = new android.content.Intent(app, HomeActivity.class);
+                                        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                                                | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                                        app.startActivity(intent);
+                                        System.exit(0);
+                                    }, "restart-wayland").start();
+                                })
+                                .setNegativeButton("Later", null)
+                                .show();
+                    });
             ui.footer(g, "Boot animation is removed (boots straight to live logs/desktop). Desktop environment, resolution, FPS cap, Direct DisplayLink, and Zink/Vulkan apply on next boot.");
 
             LinearLayout live = group("Instant controls");
