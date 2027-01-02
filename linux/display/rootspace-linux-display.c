@@ -34,6 +34,7 @@
 
 #if defined(__ANDROID__)
 #include <android/hardware_buffer.h>
+#include <android/rect.h>
 #include "../../app/jni/display_link.h"
 #endif
 
@@ -747,8 +748,10 @@ static int dl_present(struct DlState *st, struct IlfbHeader *hdr, uint32_t seq1,
     }
     if (out_full) *out_full = (uy0 == 0u && uy1 == g_height);
 
+    const ARect dirty = { 0, (int32_t)uy0, (int32_t)g_width, (int32_t)uy1 };
+    const ARect *dirty_ptr = (uy0 > 0u || uy1 < g_height) ? &dirty : NULL;
     void *mapped = NULL;
-    if (AHardwareBuffer_lock(st->buf[slot], AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL, &mapped) != 0
+    if (AHardwareBuffer_lock(st->buf[slot], AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, dirty_ptr, &mapped) != 0
             || !mapped) {
         dl_close(st);
         return 0;
