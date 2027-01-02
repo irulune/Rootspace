@@ -918,6 +918,10 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         for (uint32_t y = 0; y < copy_h; ++y) {
             const uint8_t *srow = src_base + (size_t)y * bpl;
             uint8_t *prow = prev_raw + (size_t)y * row_stride;
+            if (y + 1u < copy_h) {
+                __builtin_prefetch(src_base + (size_t)(y + 1u) * bpl, 0, 0);
+                __builtin_prefetch(prev_raw + (size_t)(y + 1u) * row_stride, 0, 0);
+            }
             if (!changed) {
                 /* Wait until a dirty row is found before calling seq_begin() so we never
                  * touch shared fb0.raw while hdr->seq is even, and never overwrite unchanged

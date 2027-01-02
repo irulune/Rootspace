@@ -21,6 +21,7 @@
 #include <limits.h>
 #include <linux/futex.h>
 #include <linux/input-event-codes.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -154,6 +155,7 @@ static inline void convert_row(uint32_t *dst, const uint32_t *src, uint32_t n, b
     const uint8x16_t alpha = vreinterpretq_u8_u32(vdupq_n_u32(0xFF000000u));
     if (opaque) {
         for (; i + 16u <= n; i += 16u) {
+            __builtin_prefetch(src + i + 64u, 0, 0);
             uint8x16_t v0 = vld1q_u8((const uint8_t *)(src + i));
             uint8x16_t v1 = vld1q_u8((const uint8_t *)(src + i + 4u));
             uint8x16_t v2 = vld1q_u8((const uint8_t *)(src + i + 8u));
@@ -169,6 +171,7 @@ static inline void convert_row(uint32_t *dst, const uint32_t *src, uint32_t n, b
         }
     } else {
         for (; i + 16u <= n; i += 16u) {
+            __builtin_prefetch(src + i + 64u, 0, 0);
             uint8x16_t v0 = vld1q_u8((const uint8_t *)(src + i));
             uint8x16_t v1 = vld1q_u8((const uint8_t *)(src + i + 4u));
             uint8x16_t v2 = vld1q_u8((const uint8_t *)(src + i + 8u));
@@ -192,6 +195,12 @@ static inline void convert_row(uint32_t *dst, const uint32_t *src, uint32_t n, b
     }
 }
 
+/* Exact round((x) / 255) for 0 <= x <= 255*255 with no division instruction. */
+static inline uint32_t fast_div255(uint32_t x) {
+    uint32_t t = x + 128u;
+    return (t + (t >> 8)) >> 8;
+}
+
 /* Blend premultiplied RGBA8888 src pixel over opaque RGBA8888 dst pixel. */
 static inline uint32_t blend_premul_rgba(uint32_t dst, uint32_t src) {
     uint32_t a = src >> 24;
@@ -204,14 +213,45 @@ static inline uint32_t blend_premul_rgba(uint32_t dst, uint32_t src) {
     uint32_t dr = dst & 0xFFu;
     uint32_t dg = (dst >> 8) & 0xFFu;
     uint32_t db = (dst >> 16) & 0xFFu;
-    uint32_t r = sr + ((dr * inv + 127u) / 255u);
-    uint32_t g = sg + ((dg * inv + 127u) / 255u);
-    uint32_t b = sb + ((db * inv + 127u) / 255u);
+    uint32_t r = sr + fast_div255(dr * inv);
+    uint32_t g = sg + fast_div255(dg * inv);
+    uint32_t b = sb + fast_div255(db * inv);
     if (r > 255u) r = 255u;
     if (g > 255u) g = 255u;
     if (b > 255u) b = 255u;
     return 0xFF000000u | (b << 16) | (g << 8) | r;
 }
+
+#if defined(__aarch64__)
+static inline uint8x8_t neon_div255_u16(uint16x8_t x) {
+    uint16x8_t t = vaddq_u16(x, vdupq_n_u16(128u));
+    return vshrn_n_u16(vaddq_u16(t, vshrq_n_u16(t, 8)), 8);
+}
+
+static inline void blend_premul_row_neon(uint32_t *dst, const uint32_t *src, int32_t n) {
+    int32_t i = 0;
+    const uint8x8_t v255 = vdup_n_u8(255u);
+    for (; i + 8 <= n; i += 8) {
+        uint8x8x4_t s = vld4_u8((const uint8_t *)(src + i));
+        uint64_t a64 = vget_lane_u64(vreinterpret_u64_u8(s.val[3]), 0);
+        if (a64 == 0ull) continue; /* fully transparent span: skip load/store */
+        if (a64 == ~0ull) {        /* fully opaque span: copy directly */
+            vst4_u8((uint8_t *)(dst + i), s);
+            continue;
+        }
+        uint8x8x4_t d = vld4_u8((const uint8_t *)(dst + i));
+        uint8x8_t inv = vsub_u8(v255, s.val[3]);
+        uint8x8_t r = vqadd_u8(s.val[0], neon_div255_u16(vmull_u8(d.val[0], inv)));
+        uint8x8_t g = vqadd_u8(s.val[1], neon_div255_u16(vmull_u8(d.val[1], inv)));
+        uint8x8_t b = vqadd_u8(s.val[2], neon_div255_u16(vmull_u8(d.val[2], inv)));
+        uint8x8x4_t out = {{ r, g, b, v255 }};
+        vst4_u8((uint8_t *)(dst + i), out);
+    }
+    for (; i < n; i++) {
+        dst[i] = blend_premul_rgba(dst[i], src[i]);
+    }
+}
+#endif
 
 static void blend_overlay_rows(uint32_t *fb_px, uint32_t band_y0, uint32_t band_y1,
                                const uint32_t *ov_rgba, int32_t ov_x, int32_t ov_y,
@@ -225,15 +265,20 @@ static void blend_overlay_rows(uint32_t *fb_px, uint32_t band_y0, uint32_t band_
     int32_t sx1 = (ov_x + ov_w) < (int32_t)host.width ? (ov_x + ov_w) : (int32_t)host.width;
     if (sy0 >= sy1 || sx0 >= sx1) return;
 
+    int32_t span = sx1 - sx0;
     for (int32_t y = sy0; y < sy1; y++) {
-        uint32_t *dst = fb_px + (size_t)y * host.width;
-        const uint32_t *src = ov_rgba + (size_t)(y - ov_y) * (size_t)ov_w;
+        uint32_t *dst = fb_px + (size_t)y * host.width + sx0;
+        const uint32_t *src = ov_rgba + (size_t)(y - ov_y) * (size_t)ov_w + (sx0 - ov_x);
         if (opaque) {
-            memcpy(dst + sx0, src + (sx0 - ov_x), (size_t)(sx1 - sx0) * 4u);
+            memcpy(dst, src, (size_t)span * 4u);
         } else {
-            for (int32_t x = sx0; x < sx1; x++) {
-                dst[x] = blend_premul_rgba(dst[x], src[x - ov_x]);
+#if defined(__aarch64__)
+            blend_premul_row_neon(dst, src, span);
+#else
+            for (int32_t x = 0; x < span; x++) {
+                dst[x] = blend_premul_rgba(dst[x], src[x]);
             }
+#endif
         }
     }
 }
@@ -1596,6 +1641,44 @@ int main(int argc, char **argv) {
     if (map_fb(fb) != 0) return 1;
     host.px = (double)host.width * 0.5;
     host.py = (double)host.height * 0.5;
+
+#if defined(__linux__)
+    /* Keep the Wayland compositor on big/fast cores when running on big.LITTLE / DynamIQ SoCs. */
+    {
+        long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
+        if (ncpu > 2 && ncpu <= CPU_SETSIZE) {
+            unsigned long freq[128] = {0};
+            unsigned long min_f = 0;
+            long count = ncpu < 128 ? ncpu : 128;
+            for (long c = 0; c < count; ++c) {
+                char path[96];
+                snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%ld/cpufreq/cpuinfo_max_freq", c);
+                FILE *fp = fopen(path, "r");
+                if (!fp) continue;
+                unsigned long f = 0;
+                if (fscanf(fp, "%lu", &f) == 1 && f > 0) {
+                    freq[c] = f;
+                    if (!min_f || f < min_f) min_f = f;
+                }
+                fclose(fp);
+            }
+            if (min_f > 0) {
+                cpu_set_t set;
+                CPU_ZERO(&set);
+                int fast = 0;
+                for (long c = 0; c < count; ++c) {
+                    if (freq[c] > min_f) {
+                        CPU_SET((int)c, &set);
+                        fast++;
+                    }
+                }
+                if (fast >= 2 && sched_setaffinity(0, sizeof(set), &set) == 0) {
+                    fprintf(stderr, "rootspace-wlhost: pinned to %d fast CPU cores\n", fast);
+                }
+            }
+        }
+    }
+#endif
 
     wl_list_init(&host.frames);
     wl_list_init(&host.popups);

@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -988,6 +989,47 @@ int main(int argc, char **argv) {
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     signal(SIGPIPE, SIG_IGN);
+
+#if defined(__linux__)
+    /* On big.LITTLE / DynamIQ SoCs (e.g. Helio G200), keep the display pump on the fast cores
+     * so frame copies and futex wakes don't migrate onto efficiency cores. */
+    {
+        long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
+        if (ncpu > 2 && ncpu <= CPU_SETSIZE) {
+            unsigned long freq[128] = {0};
+            unsigned long min_f = 0;
+            long count = ncpu < 128 ? ncpu : 128;
+            for (long c = 0; c < count; ++c) {
+                char path[96];
+                snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%ld/cpufreq/cpuinfo_max_freq", c);
+                FILE *fp = fopen(path, "r");
+                if (!fp) continue;
+                unsigned long f = 0;
+                if (fscanf(fp, "%lu", &f) == 1 && f > 0) {
+                    freq[c] = f;
+                    if (!min_f || f < min_f) min_f = f;
+                }
+                fclose(fp);
+            }
+            if (min_f > 0) {
+                cpu_set_t set;
+                CPU_ZERO(&set);
+                int fast = 0;
+                for (long c = 0; c < count; ++c) {
+                    if (freq[c] > min_f) {
+                        CPU_SET((int)c, &set);
+                        fast++;
+                    }
+                }
+                if (fast >= 2) {
+                    if (sched_setaffinity(0, sizeof(set), &set) == 0) {
+                        fprintf(stderr, "rootspace-linux-display: pinned to %d fast CPU cores\n", fast);
+                    }
+                }
+            }
+        }
+    }
+#endif
 
     if (!init_fb(fb_path, g_width, g_height)) return 1;
 
