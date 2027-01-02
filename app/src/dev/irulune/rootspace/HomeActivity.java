@@ -71,6 +71,12 @@ public final class HomeActivity extends Activity {
     }
 
     @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (screen != null && root != null) show(screen, false);
+    }
+
+    @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         if (screen != null) out.putString("screen", screen.name());
@@ -145,10 +151,19 @@ public final class HomeActivity extends Activity {
         int bg = ThemePrefs.bg(this);
         getWindow().getDecorView().setBackgroundColor(bg);
 
+        boolean wide = getResources().getConfiguration().screenWidthDp >= 600;
+        FrameLayout shell = new FrameLayout(this);
+        shell.setBackgroundColor(bg);
+
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(20), dp(14), dp(20), dp(16));
+        int sidePad = dp(wide ? 32 : 20);
+        page.setPadding(sidePad, dp(wide ? 24 : 14), sidePad, dp(wide ? 20 : 16));
         page.setBackgroundColor(bg);
+        FrameLayout.LayoutParams shellLp = new FrameLayout.LayoutParams(
+                wide ? Math.min(getResources().getDisplayMetrics().widthPixels, dp(720)) : -1,
+                -1, Gravity.CENTER_HORIZONTAL);
+        shell.addView(page, shellLp);
 
         if (s == Screen.USER || (s == Screen.CONFIG && !editing)) {
             steps(page, s == Screen.USER ? 1 : 2);
@@ -175,14 +190,14 @@ public final class HomeActivity extends Activity {
         View old = moved ? root.getChildAt(root.getChildCount() - 1) : null;
         if (old == null) {
             root.removeAllViews();
-            root.addView(page);
+            root.addView(shell);
         } else {
-            page.setAlpha(0f);
-            page.setTranslationX(dp(44));
-            root.addView(page);
-            old.animate().alpha(0f).translationX(-dp(44)).setDuration(220)
+            shell.setAlpha(0f);
+            shell.setTranslationX(dp(36));
+            root.addView(shell);
+            old.animate().alpha(0f).translationX(-dp(36)).setDuration(190)
                     .withEndAction(() -> root.removeView(old)).start();
-            page.animate().alpha(1f).translationX(0f).setDuration(220).start();
+            shell.animate().alpha(1f).translationX(0f).setDuration(190).start();
         }
     }
 
@@ -603,7 +618,51 @@ public final class HomeActivity extends Activity {
         int line = ThemePrefs.line(this);
         String user = linux().getString("user", "");
 
-        Kit.text(body, search ? "Search" : "Hi, " + (user.isEmpty() ? "root" : user), 30, text, 14);
+        boolean wideHome = getResources().getConfiguration().screenWidthDp >= 600;
+        Kit.text(body, search ? "Search" : "Hi, " + (user.isEmpty() ? "root" : user), wideHome ? 36 : 32, text, 10);
+
+        // Quiet single-row hardware readout: Wi-Fi, Volume, and A: storage state.
+        if (!search) {
+            android.widget.HorizontalScrollView stripScroll = new android.widget.HorizontalScrollView(this);
+            stripScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout strip = new LinearLayout(this);
+            strip.setGravity(Gravity.CENTER_VERTICAL);
+            int soft = ThemePrefs.textSecondary(this);
+
+            LinuxWifi.Snapshot wf = LinuxWifi.snapshot(this);
+            String wfLabel = !wf.enabled ? "Off" : (wf.connected ? wf.ssid : "No Wi-Fi");
+            strip.addView(statusChip(R.drawable.nav_wifi, wfLabel, soft,
+                    v -> LinuxWifi.openWifiSettings(this)));
+
+            int volPct = LinuxVolume.getPercent(this);
+            boolean muted = LinuxVolume.isMuted(this);
+            LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
+            vlp.leftMargin = dp(8);
+            strip.addView(statusChip(muted ? R.drawable.ic_ui_volume_off : R.drawable.ic_ui_volume,
+                    muted ? "Muted" : volPct + "%", soft,
+                    v -> { LinuxVolume.toggleMute(this); show(Screen.HOME, false); }), vlp);
+
+            boolean sharedA = AndroidStorageMount.isUsingSharedStorage(this);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-2, -2);
+            alp.leftMargin = dp(8);
+            strip.addView(statusChip(R.drawable.ic_ui_home_device,
+                    sharedA ? "A: Shared" : "A: Grant access",
+                    sharedA ? soft : accent,
+                    v -> {
+                        if (!sharedA) {
+                            try {
+                                startActivity(AndroidStorageMount.requestAccessIntent(this));
+                            } catch (android.content.ActivityNotFoundException ignored) { }
+                        } else {
+                            android.widget.Toast.makeText(this,
+                                    "A: -> " + AndroidStorageMount.currentBindPath(this),
+                                    android.widget.Toast.LENGTH_SHORT).show();
+                        }
+                    }), alp);
+            stripScroll.addView(strip);
+            Kit.add(body, stripScroll, 8);
+        }
+
         if (Setup.phantom(this) == Setup.Phantom.ON && !search) {
             Kit.button(body, "Android may stop your desktop. Fix this", false, 12,
                     v -> startActivity(new Intent(this, SetupActivity.class)));
@@ -665,6 +724,22 @@ public final class HomeActivity extends Activity {
         return btn;
     }
 
+    private View statusChip(int iconRes, String label, int tint, View.OnClickListener click) {
+        LinearLayout chip = new LinearLayout(this);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setPadding(dp(10), dp(6), dp(12), dp(6));
+        chip.addView(Kit.icon(this, iconRes, 14, tint));
+        TextView tv = Kit.label(this, label, 12f, tint, false);
+        tv.setSingleLine(true);
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tv.setMaxWidth(dp(120));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
+        tlp.leftMargin = dp(6);
+        chip.addView(tv, tlp);
+        Kit.press(chip, ThemePrefs.card(this), 99, ThemePrefs.line(this), click);
+        return chip;
+    }
+
     private void machine(LinearLayout list, String query) {
         list.removeAllViews();
         LinuxDesktop.Environment env = LinuxDesktop.environment(this);
@@ -687,7 +762,8 @@ public final class HomeActivity extends Activity {
         card.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
 
         Kit.text(left, machineName(), 18, ThemePrefs.textPrimary(this), 0);
-        Kit.text(left, "Arch \u00B7 " + env.label, 12.5f, ThemePrefs.textSecondary(this), 2);
+        String resStr = LinuxDesktop.resolution(this).width + "\u00D7" + LinuxDesktop.resolution(this).height;
+        Kit.text(left, "Arch \u00B7 " + env.label + " \u00B7 " + resStr, 12.5f, ThemePrefs.textSecondary(this), 2);
 
         LinearLayout startBtn = new LinearLayout(this);
         startBtn.setGravity(Gravity.CENTER);

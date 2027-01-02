@@ -81,6 +81,7 @@ static struct {
     struct IlfbHeader *hdr;
     uint8_t *pixels;                     /* mmap'd fb0.raw pixel area */
     uint32_t *top_pixels;                /* clean backing copy of fullscreen toplevel (no cursor/popups) */
+    bool top_stale;                      /* true when fb0.raw was written directly (no overlays) */
     uint32_t width, height;
     struct surface *shown;               /* whose content top_pixels holds */
     struct wl_list popups;               /* mapped/active xdg_popup surfaces (bottom -> top) */
@@ -144,11 +145,31 @@ static inline void convert_row(uint32_t *dst, const uint32_t *src, uint32_t n, b
     const uint8x16_t perm = vld1q_u8(perm_bytes);
     const uint8x16_t alpha = vreinterpretq_u8_u32(vdupq_n_u32(0xFF000000u));
     if (opaque) {
+        for (; i + 16u <= n; i += 16u) {
+            uint8x16_t v0 = vld1q_u8((const uint8_t *)(src + i));
+            uint8x16_t v1 = vld1q_u8((const uint8_t *)(src + i + 4u));
+            uint8x16_t v2 = vld1q_u8((const uint8_t *)(src + i + 8u));
+            uint8x16_t v3 = vld1q_u8((const uint8_t *)(src + i + 12u));
+            vst1q_u8((uint8_t *)(dst + i),       vorrq_u8(vqtbl1q_u8(v0, perm), alpha));
+            vst1q_u8((uint8_t *)(dst + i + 4u),  vorrq_u8(vqtbl1q_u8(v1, perm), alpha));
+            vst1q_u8((uint8_t *)(dst + i + 8u),  vorrq_u8(vqtbl1q_u8(v2, perm), alpha));
+            vst1q_u8((uint8_t *)(dst + i + 12u), vorrq_u8(vqtbl1q_u8(v3, perm), alpha));
+        }
         for (; i + 4u <= n; i += 4u) {
             uint8x16_t v = vld1q_u8((const uint8_t *)(src + i));
             vst1q_u8((uint8_t *)(dst + i), vorrq_u8(vqtbl1q_u8(v, perm), alpha));
         }
     } else {
+        for (; i + 16u <= n; i += 16u) {
+            uint8x16_t v0 = vld1q_u8((const uint8_t *)(src + i));
+            uint8x16_t v1 = vld1q_u8((const uint8_t *)(src + i + 4u));
+            uint8x16_t v2 = vld1q_u8((const uint8_t *)(src + i + 8u));
+            uint8x16_t v3 = vld1q_u8((const uint8_t *)(src + i + 12u));
+            vst1q_u8((uint8_t *)(dst + i),       vqtbl1q_u8(v0, perm));
+            vst1q_u8((uint8_t *)(dst + i + 4u),  vqtbl1q_u8(v1, perm));
+            vst1q_u8((uint8_t *)(dst + i + 8u),  vqtbl1q_u8(v2, perm));
+            vst1q_u8((uint8_t *)(dst + i + 12u), vqtbl1q_u8(v3, perm));
+        }
         for (; i + 4u <= n; i += 4u) {
             uint8x16_t v = vld1q_u8((const uint8_t *)(src + i));
             vst1q_u8((uint8_t *)(dst + i), vqtbl1q_u8(v, perm));
@@ -264,9 +285,15 @@ static void publish_rect(uint32_t y0, uint32_t y1) {
 
     uint32_t *fb_px = (uint32_t *)host.pixels;
     size_t row_bytes = (size_t)host.width * 4u;
-    memcpy(fb_px + (size_t)y0 * host.width,
-           host.top_pixels + (size_t)y0 * host.width,
-           (size_t)(y1 - y0) * row_bytes);
+    if (host.top_stale) {
+        /* Previous frames wrote directly to fb0.raw with no overlays; sync backing store once. */
+        memcpy(host.top_pixels, fb_px, (size_t)host.height * row_bytes);
+        host.top_stale = false;
+    } else {
+        memcpy(fb_px + (size_t)y0 * host.width,
+               host.top_pixels + (size_t)y0 * host.width,
+               (size_t)(y1 - y0) * row_bytes);
+    }
 
     struct surface *pop;
     wl_list_for_each(pop, &host.popups, popup_link) {
@@ -330,6 +357,46 @@ static void copy_toplevel_and_publish(struct wl_shm_buffer *shm, uint32_t y0, ui
     if (w > host.width) w = host.width;
     uint32_t h = (uint32_t)bh;
 
+    bool has_cursor = host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0;
+    bool has_popup = false;
+    struct surface *pop;
+    wl_list_for_each(pop, &host.popups, popup_link) {
+        if (pop->mapped && pop->rgba) { has_popup = true; break; }
+    }
+    if (!has_cursor && !has_popup && !host.cursor_drawn) {
+        /* Fast path: convert directly into fb0.raw inside the seqlock (zero double-copy). */
+        if (y0 >= host.height) return;
+        if (y1 > host.height) y1 = host.height;
+        if (y0 >= y1) return;
+        _Atomic uint32_t *seq = (_Atomic uint32_t *)&host.hdr->seq;
+        uint32_t odd = atomic_load_explicit(seq, memory_order_relaxed);
+        odd = (odd & 1u) ? odd : (odd + 1u);
+        atomic_store_explicit(seq, odd, memory_order_release);
+        atomic_thread_fence(memory_order_release);
+
+        wl_shm_buffer_begin_access(shm);
+        const uint8_t *src = wl_shm_buffer_get_data(shm);
+        uint32_t *fb_px = (uint32_t *)host.pixels;
+        for (uint32_t y = y0; y < y1; y++) {
+            uint32_t *dst = fb_px + (size_t)y * host.width;
+            uint32_t n = y < h ? w : 0;
+            if (n) convert_row(dst, (const uint32_t *)(src + (size_t)y * (size_t)stride), n, true);
+            for (uint32_t x = n; x < host.width; x++) dst[x] = 0xFF000000u;
+        }
+        wl_shm_buffer_end_access(shm);
+
+        host.top_stale = true;
+        host.hdr->dirty_y0 = y0;
+        host.hdr->dirty_y1 = y1;
+        atomic_store_explicit(seq, odd + 1u, memory_order_release);
+        syscall(SYS_futex, (int *)seq, FUTEX_WAKE, INT_MAX, NULL, NULL, 0);
+        return;
+    }
+
+    if (host.top_stale) {
+        memcpy(host.top_pixels, host.pixels, (size_t)host.width * (size_t)host.height * 4u);
+        host.top_stale = false;
+    }
     wl_shm_buffer_begin_access(shm);
     const uint8_t *src = wl_shm_buffer_get_data(shm);
     for (uint32_t y = y0; y < y1; y++) {

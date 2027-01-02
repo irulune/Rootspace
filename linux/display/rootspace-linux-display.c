@@ -530,7 +530,7 @@ static void dl_drain(struct DlState *st) {
                     if (st->in_flight[i] && st->sent_seq[i] == p.a) {
                         if ((p.b & kDisplayReleaseFence) && fence >= 0) {
                             struct pollfd pfd = { .fd = fence, .events = POLLIN };
-                            poll(&pfd, 1, 50);
+                            poll(&pfd, 1, 8);
                             close(fence);
                             fence = -1;
                         }
@@ -637,7 +637,7 @@ static int dl_present(struct DlState *st, struct IlfbHeader *hdr, uint32_t seq1,
     }
     if (slot < 0) {
         struct pollfd pfd = { .fd = st->fd, .events = POLLIN };
-        if (poll(&pfd, 1, 16) > 0) dl_drain(st);
+        if (poll(&pfd, 1, 4) > 0) dl_drain(st);
         if (st->fd < 0) return 0;
         for (int i = 0; i < DL_SLOTS; ++i) {
             if (!st->in_flight[i]) { slot = i; break; }

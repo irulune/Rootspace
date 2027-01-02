@@ -61,6 +61,8 @@ final class LinuxDesktop {
         HD("1280x720", 1280, 720, "1280×720 (HD, fast)"),
         HD_PLUS("1600x900", 1600, 900, "1600×900 (Balanced)"),
         FHD("1920x1080", 1920, 1080, "1920×1080 (Full HD)"),
+        WUXGA("1920x1200", 1920, 1200, "1920×1200 (Tablet 16:10)"),
+        WQXGA("2560x1600", 2560, 1600, "2560×1600 (Tablet QHD+)"),
         /** The screen's own size, filled in by resolution(). */
         NATIVE("native", 1280, 720, "Native (screen resolution, slower)");
 

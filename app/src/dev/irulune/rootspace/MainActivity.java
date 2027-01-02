@@ -751,6 +751,14 @@ public class MainActivity extends Activity {
                 return super.dispatchKeyEvent(e);
             }
         }
+        if (Device.current(this).linux()) {
+            int code = e.getKeyCode();
+            if (code == KeyEvent.KEYCODE_VOLUME_UP
+                    || code == KeyEvent.KEYCODE_VOLUME_DOWN
+                    || code == KeyEvent.KEYCODE_VOLUME_MUTE) {
+                return super.dispatchKeyEvent(e);
+            }
+        }
         if (tv && panel != null && panel.tvPhysicalKey(e)) return true;
         if (mac && e.getKeyCode() == KeyEvent.KEYCODE_BACK
                 && (e.isFromSource(InputDevice.SOURCE_MOUSE) || e.isFromSource(InputDevice.SOURCE_TOUCHPAD))) {
@@ -1425,7 +1433,11 @@ public class MainActivity extends Activity {
         syncPerformanceOverlay(isInPictureInPictureMode());
         registerLockReceiver();
         maybePinScreen();
-        if (Device.current(this).linux()) LinuxClipboard.start(this);
+        if (Device.current(this).linux()) {
+            LinuxClipboard.start(this);
+            LinuxVolume.start(this);
+            LinuxWifi.start(this);
+        }
         if (lockEntryPending) {
             lockEntryPending = false;
             if (lockScreen() && !isInPictureInPictureMode()) {
@@ -1902,6 +1914,7 @@ public class MainActivity extends Activity {
             inputFocus(false);
         }
         if (volume != null) volume.stop();
+        if (Device.current(this).linux()) { LinuxVolume.stop(); LinuxWifi.stop(); }
         if (sound != null && !(visible == self && BackgroundService.keepAudio(sound))) sound.stop();
         if (panel != null && panel.guestLockPending()) {
             // A lock asked for above is still settling (a quick wake-and-leave): the

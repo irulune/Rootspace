@@ -1569,6 +1569,24 @@ public final class SettingsActivity extends Activity {
                                 .setNegativeButton("Later", null)
                                 .show();
                     });
+            boolean sharedA = AndroidStorageMount.isUsingSharedStorage(this);
+            String bindA = AndroidStorageMount.currentBindPath(this);
+            row(g, "Android storage (A:)",
+                    sharedA ? bindA + " (shared)" : "App data only \u2014 tap to grant All files access",
+                    v -> {
+                        if (sharedA) {
+                            Dialogs.builder(this)
+                                    .setTitle("Android storage (A:)")
+                                    .setMessage("Mounted at /mnt/android and /a:\n" + bindA
+                                            + "\n\nNote: Android mounts shared storage noexec; run scripts via sh/bash/python.")
+                                    .setPositiveButton(android.R.string.ok, null)
+                                    .show();
+                        } else {
+                            try {
+                                startActivity(AndroidStorageMount.requestAccessIntent(this));
+                            } catch (android.content.ActivityNotFoundException ignored) { }
+                        }
+                    });
             ui.footer(g, "Boot animation is removed (boots straight to live logs/desktop). Desktop environment, resolution, FPS cap, Direct DisplayLink, and Zink/Vulkan apply on next boot.");
 
             LinearLayout live = group("Instant controls");

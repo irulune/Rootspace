@@ -42,6 +42,44 @@ final class LinuxServices {
         etcDir.mkdirs();
         LinuxInstaller.writeIfChanged(new File(etcDir, "asound.conf"),
                 "pcm.!default { type pulse }\nctl.!default { type pulse }\n");
+        writeScript(new File(localBin, "rootspace-volume"),
+                "#!/bin/sh\n"
+                + "# Reads or sets Android STREAM_MUSIC volume via the Rootspace bridge.\n"
+                + "if [ $# -eq 0 ]; then\n"
+                + "  if [ -r /run/rootspace/volume ]; then\n"
+                + "    read -r PCT MUTED < /run/rootspace/volume\n"
+                + "    [ \"$MUTED\" = \"1\" ] && echo \"${PCT}% (muted)\" || echo \"${PCT}%\"\n"
+                + "  else\n"
+                + "    echo \"Volume bridge not running.\"\n"
+                + "  fi\n"
+                + "  exit 0\n"
+                + "fi\n"
+                + "printf '%s\\n' \"$1\" > /run/rootspace/volume.set\n");
+        writeScript(new File(localBin, "rootspace-wifi"),
+                "#!/bin/sh\n"
+                + "# Displays live Android Wi-Fi state & nearby networks (read-only bridge).\n"
+                + "F=/run/rootspace/wifi.json\n"
+                + "if [ ! -r \"$F\" ]; then echo \"Wi-Fi bridge not available.\"; exit 1; fi\n"
+                + "if [ \"${1:-}\" = \"json\" ]; then cat \"$F\"; exit 0; fi\n"
+                + "python3 - <<'PY' 2>/dev/null || cat \"$F\"\n"
+                + "import json\n"
+                + "d = json.load(open('/run/rootspace/wifi.json'))\n"
+                + "if not d.get('enabled'):\n"
+                + "    print('Wi-Fi: Off (managed by Android)')\n"
+                + "elif d.get('connected'):\n"
+                + "    print(f\"Connected: {d.get('ssid','Android Wi-Fi')} ({d.get('security','')}, {d.get('band','')}, {d.get('link_speed_mbps',0)} Mbps, {d.get('rssi',0)} dBm)\")\n"
+                + "    if d.get('ip'): print(f\"IP: {d['ip']}\")\n"
+                + "else:\n"
+                + "    print('Wi-Fi: Enabled, not connected')\n"
+                + "nets = d.get('networks') or []\n"
+                + "if nets:\n"
+                + "    print('Nearby networks:')\n"
+                + "    for n in nets:\n"
+                + "        mark = '*' if n.get('connected') else ' '\n"
+                + "        print(f\"  {mark} {n.get('ssid','')}  [{n.get('bars',0)}/4] {n.get('rssi',0)} dBm  {n.get('band','')}  {n.get('security','')}\")\n"
+                + "elif not d.get('location_permission'):\n"
+                + "    print('Grant Location permission in Android to see SSID names and nearby scans.')\n"
+                + "PY\n");
     }
 
     private static void writeScript(File file, String content) throws IOException {
