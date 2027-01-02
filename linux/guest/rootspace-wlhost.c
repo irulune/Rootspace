@@ -16,6 +16,7 @@
  * Only wl_shm buffers are accepted (no /dev/dri required). See docs/wayland-host.md.
  */
 #define _GNU_SOURCE
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <linux/futex.h>
@@ -81,7 +82,7 @@ static struct {
     struct IlfbHeader *hdr;
     uint8_t *pixels;                     /* mmap'd fb0.raw pixel area */
     uint32_t *top_pixels;                /* clean backing copy of fullscreen toplevel (no cursor/popups) */
-    bool top_stale;                      /* true when fb0.raw was written directly (no overlays) */
+    uint8_t *row_stale;                  /* 1 = fb0.raw row is clean & top_pixels stale; 0 = top_pixels clean */
     uint32_t width, height;
     struct surface *shown;               /* whose content top_pixels holds */
     struct wl_list popups;               /* mapped/active xdg_popup surfaces (bottom -> top) */
@@ -91,6 +92,7 @@ static struct {
     struct wl_event_source *axis_stop_timer;
     uint32_t refresh_hz;
     uint64_t frame_ns;
+    uint64_t last_frame_ns;
     int frame_ms;
     bool scrolling_y, scrolling_x;
 
@@ -127,10 +129,14 @@ static void unlink_resource(struct wl_resource *r) {
     wl_list_remove(wl_resource_get_link(r));
 }
 
-static uint32_t now_ms(void) {
+static uint64_t now_monotonic_ns(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint32_t)((uint64_t)ts.tv_sec * 1000ull + (uint64_t)ts.tv_nsec / 1000000ull);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+static uint32_t now_ms(void) {
+    return (uint32_t)(now_monotonic_ns() / 1000000ull);
 }
 
 /* ---- pixel conversion & alpha blending ---- */
@@ -272,27 +278,72 @@ static void surface_abs_pos(const struct surface *s, int32_t *ox, int32_t *oy) {
 
 /* ---- atomic publishing to fb0.raw (seqlock + FUTEX_WAKE) ---- */
 
-static void publish_rect(uint32_t y0, uint32_t y1) {
-    if (y0 >= host.height) return;
-    if (y1 > host.height) y1 = host.height;
-    if (y0 >= y1) return;
+#define MAX_OVERLAY_SPANS 32
 
-    _Atomic uint32_t *seq = (_Atomic uint32_t *)&host.hdr->seq;
-    uint32_t odd = atomic_load_explicit(seq, memory_order_relaxed);
-    odd = (odd & 1u) ? odd : (odd + 1u);
-    atomic_store_explicit(seq, odd, memory_order_release);
-    atomic_thread_fence(memory_order_release);
+struct y_span {
+    uint32_t y0, y1;
+};
 
-    uint32_t *fb_px = (uint32_t *)host.pixels;
+static inline void add_clipped_span(struct y_span *spans, int *count, bool *overflow,
+                                    uint32_t clip_y0, uint32_t clip_y1,
+                                    int32_t ry0, int32_t ry1) {
+    if (ry0 < (int32_t)clip_y0) ry0 = (int32_t)clip_y0;
+    if (ry1 > (int32_t)clip_y1) ry1 = (int32_t)clip_y1;
+    if (ry0 >= ry1) return;
+    if (*count >= MAX_OVERLAY_SPANS) { *overflow = true; return; }
+    spans[(*count)++] = (struct y_span){ (uint32_t)ry0, (uint32_t)ry1 };
+}
+
+static int collect_overlay_spans(uint32_t clip_y0, uint32_t clip_y1,
+                                 struct y_span *spans, bool include_drawn_cursor,
+                                 bool *overflow) {
+    int count = 0;
+    *overflow = false;
+    struct surface *pop;
+    wl_list_for_each(pop, &host.popups, popup_link) {
+        if (!pop->mapped || !pop->rgba || pop->height <= 0) continue;
+        int32_t ox = 0, oy = 0;
+        surface_abs_pos(pop, &ox, &oy);
+        (void)ox;
+        add_clipped_span(spans, &count, overflow, clip_y0, clip_y1, oy, oy + pop->height);
+    }
+    if (host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
+        int32_t cy = (int32_t)host.py - host.cursor_hy;
+        add_clipped_span(spans, &count, overflow, clip_y0, clip_y1,
+                         cy, cy + host.cursor_surface->height);
+    }
+    if (include_drawn_cursor && host.cursor_drawn) {
+        add_clipped_span(spans, &count, overflow, clip_y0, clip_y1,
+                         host.drawn_cy0, host.drawn_cy1);
+    }
+    return count;
+}
+
+static inline bool row_in_spans(uint32_t y, const struct y_span *spans, int count) {
+    for (int i = 0; i < count; i++) {
+        if (y >= spans[i].y0 && y < spans[i].y1) return true;
+    }
+    return false;
+}
+
+static void sync_and_blend_band(uint32_t *fb_px, uint32_t y0, uint32_t y1) {
     size_t row_bytes = (size_t)host.width * 4u;
-    if (host.top_stale) {
-        /* Previous frames wrote directly to fb0.raw with no overlays; sync backing store once. */
-        memcpy(host.top_pixels, fb_px, (size_t)host.height * row_bytes);
-        host.top_stale = false;
-    } else {
-        memcpy(fb_px + (size_t)y0 * host.width,
-               host.top_pixels + (size_t)y0 * host.width,
-               (size_t)(y1 - y0) * row_bytes);
+    uint32_t y = y0;
+    while (y < y1) {
+        uint8_t stale = host.row_stale[y];
+        uint32_t run_end = y + 1u;
+        while (run_end < y1 && host.row_stale[run_end] == stale) run_end++;
+        size_t off = (size_t)y * host.width;
+        size_t len = (size_t)(run_end - y) * row_bytes;
+        if (stale) {
+            /* Row in fb0.raw is clean (no overlay); save it to top_pixels once. */
+            memcpy(host.top_pixels + off, fb_px + off, len);
+            memset(host.row_stale + y, 0, run_end - y);
+        } else {
+            /* Row in top_pixels is clean; restore it before re-blending overlays. */
+            memcpy(fb_px + off, host.top_pixels + off, len);
+        }
+        y = run_end;
     }
 
     struct surface *pop;
@@ -309,6 +360,13 @@ static void publish_rect(uint32_t y0, uint32_t y1) {
         blend_overlay_rows(fb_px, y0, y1, host.cursor_surface->rgba, cx, cy,
                            host.cursor_surface->width, host.cursor_surface->height,
                            host.cursor_surface->is_opaque);
+    }
+}
+
+static void update_cursor_drawn_state(void) {
+    if (host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
+        int32_t cx = (int32_t)host.px - host.cursor_hx;
+        int32_t cy = (int32_t)host.py - host.cursor_hy;
         host.drawn_cx0 = cx;
         host.drawn_cy0 = cy;
         host.drawn_cx1 = cx + host.cursor_surface->width;
@@ -317,29 +375,77 @@ static void publish_rect(uint32_t y0, uint32_t y1) {
     } else {
         host.cursor_drawn = false;
     }
+}
 
-    host.hdr->dirty_y0 = y0;
-    host.hdr->dirty_y1 = y1;
+static void publish_two_bands(uint32_t ay0, uint32_t ay1, uint32_t by0, uint32_t by1) {
+    if (ay0 >= host.height || ay0 >= ay1) { ay0 = 0; ay1 = 0; }
+    else if (ay1 > host.height) ay1 = host.height;
+    if (by0 >= host.height || by0 >= by1) { by0 = 0; by1 = 0; }
+    else if (by1 > host.height) by1 = host.height;
+    if (ay0 >= ay1 && by0 >= by1) return;
+
+    /* Merge overlapping/touching bands or normalize ordering. */
+    bool have_a = (ay0 < ay1);
+    bool have_b = (by0 < by1);
+    uint32_t dirty_y0, dirty_y1;
+    if (have_a && have_b) {
+        if (ay0 > by0) {
+            uint32_t ty0 = ay0, ty1 = ay1;
+            ay0 = by0; ay1 = by1;
+            by0 = ty0; by1 = ty1;
+        }
+        if (by0 <= ay1) {
+            if (by1 > ay1) ay1 = by1;
+            have_b = false;
+        }
+        dirty_y0 = ay0;
+        dirty_y1 = have_b ? by1 : ay1;
+    } else if (have_a) {
+        dirty_y0 = ay0;
+        dirty_y1 = ay1;
+    } else {
+        ay0 = by0; ay1 = by1;
+        have_b = false;
+        dirty_y0 = ay0;
+        dirty_y1 = ay1;
+    }
+
+    _Atomic uint32_t *seq = (_Atomic uint32_t *)&host.hdr->seq;
+    uint32_t odd = atomic_load_explicit(seq, memory_order_relaxed);
+    odd = (odd & 1u) ? odd : (odd + 1u);
+    atomic_store_explicit(seq, odd, memory_order_release);
+    atomic_thread_fence(memory_order_release);
+
+    uint32_t *fb_px = (uint32_t *)host.pixels;
+    sync_and_blend_band(fb_px, ay0, ay1);
+    if (have_b) sync_and_blend_band(fb_px, by0, by1);
+    update_cursor_drawn_state();
+
+    host.hdr->dirty_y0 = dirty_y0;
+    host.hdr->dirty_y1 = dirty_y1;
     atomic_store_explicit(seq, odd + 1u, memory_order_release);
     syscall(SYS_futex, (int *)seq, FUTEX_WAKE, INT_MAX, NULL, NULL, 0);
 }
 
+static void publish_rect(uint32_t y0, uint32_t y1) {
+    publish_two_bands(y0, y1, 0u, 0u);
+}
+
 static void redraw_cursor_band(int32_t old_y0, int32_t old_y1, bool had_old) {
-    int32_t y0 = (int32_t)host.height;
-    int32_t y1 = 0;
+    uint32_t ay0 = 0, ay1 = 0, by0 = 0, by1 = 0;
     if (had_old) {
-        if (old_y0 < y0) y0 = old_y0;
-        if (old_y1 > y1) y1 = old_y1;
+        if (old_y0 < 0) old_y0 = 0;
+        if (old_y1 > (int32_t)host.height) old_y1 = (int32_t)host.height;
+        if (old_y0 < old_y1) { ay0 = (uint32_t)old_y0; ay1 = (uint32_t)old_y1; }
     }
     if (host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
         int32_t ny0 = (int32_t)host.py - host.cursor_hy;
         int32_t ny1 = ny0 + host.cursor_surface->height;
-        if (ny0 < y0) y0 = ny0;
-        if (ny1 > y1) y1 = ny1;
+        if (ny0 < 0) ny0 = 0;
+        if (ny1 > (int32_t)host.height) ny1 = (int32_t)host.height;
+        if (ny0 < ny1) { by0 = (uint32_t)ny0; by1 = (uint32_t)ny1; }
     }
-    if (y0 < 0) y0 = 0;
-    if (y1 > (int32_t)host.height) y1 = (int32_t)host.height;
-    if (y0 < y1) publish_rect((uint32_t)y0, (uint32_t)y1);
+    publish_two_bands(ay0, ay1, by0, by1);
 }
 
 static void set_focus(struct surface *s);
@@ -351,62 +457,83 @@ static void copy_toplevel_and_publish(struct wl_shm_buffer *shm, uint32_t y0, ui
     uint32_t fmt = wl_shm_buffer_get_format(shm);
     if (bw <= 0 || bh <= 0 || stride < bw * 4) return;
     if (fmt != WL_SHM_FORMAT_ARGB8888 && fmt != WL_SHM_FORMAT_XRGB8888) return;
+    if (y0 >= host.height) return;
+    if (y1 > host.height) y1 = host.height;
+    if (y0 >= y1) return;
 
     uint32_t w = (uint32_t)bw;
     if (w > (uint32_t)stride / 4u) w = (uint32_t)stride / 4u;
     if (w > host.width) w = host.width;
     uint32_t h = (uint32_t)bh;
 
-    bool has_cursor = host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0;
-    bool has_popup = false;
-    struct surface *pop;
-    wl_list_for_each(pop, &host.popups, popup_link) {
-        if (pop->mapped && pop->rgba) { has_popup = true; break; }
-    }
-    if (!has_cursor && !has_popup && !host.cursor_drawn) {
-        /* Fast path: convert directly into fb0.raw inside the seqlock (zero double-copy). */
-        if (y0 >= host.height) return;
-        if (y1 > host.height) y1 = host.height;
-        if (y0 >= y1) return;
-        _Atomic uint32_t *seq = (_Atomic uint32_t *)&host.hdr->seq;
-        uint32_t odd = atomic_load_explicit(seq, memory_order_relaxed);
-        odd = (odd & 1u) ? odd : (odd + 1u);
-        atomic_store_explicit(seq, odd, memory_order_release);
-        atomic_thread_fence(memory_order_release);
+    struct y_span spans[MAX_OVERLAY_SPANS];
+    bool overflow = false;
+    int nspans = collect_overlay_spans(y0, y1, spans, true, &overflow);
 
-        wl_shm_buffer_begin_access(shm);
-        const uint8_t *src = wl_shm_buffer_get_data(shm);
-        uint32_t *fb_px = (uint32_t *)host.pixels;
+    _Atomic uint32_t *seq = (_Atomic uint32_t *)&host.hdr->seq;
+    uint32_t odd = atomic_load_explicit(seq, memory_order_relaxed);
+    odd = (odd & 1u) ? odd : (odd + 1u);
+    atomic_store_explicit(seq, odd, memory_order_release);
+    atomic_thread_fence(memory_order_release);
+
+    wl_shm_buffer_begin_access(shm);
+    const uint8_t *src = wl_shm_buffer_get_data(shm);
+    uint32_t *fb_px = (uint32_t *)host.pixels;
+    size_t row_bytes = (size_t)host.width * 4u;
+
+    if (nspans == 0 && !overflow) {
+        /* Fast path: no overlay intersects [y0, y1); convert directly into fb0.raw. */
         for (uint32_t y = y0; y < y1; y++) {
             uint32_t *dst = fb_px + (size_t)y * host.width;
             uint32_t n = y < h ? w : 0;
             if (n) convert_row(dst, (const uint32_t *)(src + (size_t)y * (size_t)stride), n, true);
             for (uint32_t x = n; x < host.width; x++) dst[x] = 0xFF000000u;
         }
+        memset(host.row_stale + y0, 1, y1 - y0);
+        wl_shm_buffer_end_access(shm);
+    } else {
+        /* Hybrid path: direct single-copy conversion for clean rows, backing copy only on overlay rows. */
+        for (uint32_t y = y0; y < y1; y++) {
+            size_t off = (size_t)y * host.width;
+            uint32_t n = y < h ? w : 0;
+            bool hit = overflow || row_in_spans(y, spans, nspans);
+            if (!hit) {
+                uint32_t *dst = fb_px + off;
+                if (n) convert_row(dst, (const uint32_t *)(src + (size_t)y * (size_t)stride), n, true);
+                for (uint32_t x = n; x < host.width; x++) dst[x] = 0xFF000000u;
+                host.row_stale[y] = 1;
+            } else {
+                uint32_t *tdst = host.top_pixels + off;
+                if (n) convert_row(tdst, (const uint32_t *)(src + (size_t)y * (size_t)stride), n, true);
+                for (uint32_t x = n; x < host.width; x++) tdst[x] = 0xFF000000u;
+                memcpy(fb_px + off, tdst, row_bytes);
+                host.row_stale[y] = 0;
+            }
+        }
         wl_shm_buffer_end_access(shm);
 
-        host.top_stale = true;
-        host.hdr->dirty_y0 = y0;
-        host.hdr->dirty_y1 = y1;
-        atomic_store_explicit(seq, odd + 1u, memory_order_release);
-        syscall(SYS_futex, (int *)seq, FUTEX_WAKE, INT_MAX, NULL, NULL, 0);
-        return;
+        struct surface *pop;
+        wl_list_for_each(pop, &host.popups, popup_link) {
+            if (!pop->mapped || !pop->rgba) continue;
+            int32_t ox = 0, oy = 0;
+            surface_abs_pos(pop, &ox, &oy);
+            blend_overlay_rows(fb_px, y0, y1, pop->rgba, ox, oy,
+                               pop->width, pop->height, pop->is_opaque);
+        }
+        if (host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
+            int32_t cx = (int32_t)host.px - host.cursor_hx;
+            int32_t cy = (int32_t)host.py - host.cursor_hy;
+            blend_overlay_rows(fb_px, y0, y1, host.cursor_surface->rgba, cx, cy,
+                               host.cursor_surface->width, host.cursor_surface->height,
+                               host.cursor_surface->is_opaque);
+        }
+        update_cursor_drawn_state();
     }
 
-    if (host.top_stale) {
-        memcpy(host.top_pixels, host.pixels, (size_t)host.width * (size_t)host.height * 4u);
-        host.top_stale = false;
-    }
-    wl_shm_buffer_begin_access(shm);
-    const uint8_t *src = wl_shm_buffer_get_data(shm);
-    for (uint32_t y = y0; y < y1; y++) {
-        uint32_t *dst = host.top_pixels + (size_t)y * host.width;
-        uint32_t n = y < h ? w : 0;
-        if (n) convert_row(dst, (const uint32_t *)(src + (size_t)y * (size_t)stride), n, true);
-        for (uint32_t x = n; x < host.width; x++) dst[x] = 0xFF000000u;
-    }
-    wl_shm_buffer_end_access(shm);
-    publish_rect(y0, y1);
+    host.hdr->dirty_y0 = y0;
+    host.hdr->dirty_y1 = y1;
+    atomic_store_explicit(seq, odd + 1u, memory_order_release);
+    syscall(SYS_futex, (int *)seq, FUTEX_WAKE, INT_MAX, NULL, NULL, 0);
 }
 
 /* ---- wl_surface ---- */
@@ -528,7 +655,16 @@ static void surface_commit(struct wl_client *c, struct wl_resource *r) {
     s->damage_y0 = s->damage_y1 = 0;
 
     if (!wl_list_empty(&s->frames)) {
-        if (wl_list_empty(&host.frames)) wl_event_source_timer_update(host.timer, host.frame_ms);
+        if (wl_list_empty(&host.frames)) {
+            uint64_t now_ns = now_monotonic_ns();
+            uint64_t next_ns = host.last_frame_ns + host.frame_ns;
+            int delay_ms = (next_ns > now_ns)
+                    ? (int)((next_ns - now_ns + 999999ull) / 1000000ull)
+                    : 1;
+            if (delay_ms < 1) delay_ms = 1;
+            if (delay_ms > host.frame_ms) delay_ms = host.frame_ms;
+            wl_event_source_timer_update(host.timer, delay_ms);
+        }
         wl_list_insert_list(host.frames.prev, &s->frames);
         wl_list_init(&s->frames);
     }
@@ -940,7 +1076,7 @@ static void set_focus(struct surface *s) {
     FOR_FOCUSED(r, &host.keyboards) enter_keyboard(r);
 }
 
-static void move_to(double x, double y) {
+static bool move_to(double x, double y, bool defer_redraw) {
     struct wl_resource *r;
     double nx = x < 0 ? 0 : x > host.width - 1 ? host.width - 1 : x;
     double ny = y < 0 ? 0 : y > host.height - 1 ? host.height - 1 : y;
@@ -949,14 +1085,18 @@ static void move_to(double x, double y) {
     bool had_old = host.cursor_drawn;
     host.px = nx;
     host.py = ny;
-    FOR_FOCUSED(r, &host.pointers) {
-        wl_pointer_send_motion(r, now_ms(), wl_fixed_from_double(host.px),
-                               wl_fixed_from_double(host.py));
-        send_pointer_frame(r);
+    if (moved) {
+        FOR_FOCUSED(r, &host.pointers) {
+            wl_pointer_send_motion(r, now_ms(), wl_fixed_from_double(host.px),
+                                   wl_fixed_from_double(host.py));
+            send_pointer_frame(r);
+        }
+        if (!defer_redraw && host.cursor_surface && host.cursor_surface->rgba
+                && host.cursor_surface->width > 0) {
+            redraw_cursor_band(old_y0, old_y1, had_old);
+        }
     }
-    if (moved && host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
-        redraw_cursor_band(old_y0, old_y1, had_old);
-    }
+    return moved;
 }
 
 /* ILIN bits: 0 left, 1 right, 2 middle. */
@@ -1069,8 +1209,9 @@ static void send_unicode(uint32_t cp, int down) {
     if (down) fprintf(stderr, "rootspace-wlhost: cannot type U+%04X yet\n", cp);
 }
 
-static void handle_input(const struct IlInputEvent *ev) {
-    if (ev->magic != ILIN_MAGIC) return;
+static bool handle_input(const struct IlInputEvent *ev, bool defer_redraw) {
+    if (ev->magic != ILIN_MAGIC) return false;
+    bool moved = false;
     if (ev->type == ILIN_TOUCH) {
         int32_t id = (int32_t)ev->a;
         double tx = (double)ev->x * host.width;
@@ -1097,7 +1238,7 @@ static void handle_input(const struct IlInputEvent *ev) {
         }
         /* Keep pointer fallback for clients that only listen to wl_pointer (e.g. Xwayland). */
         if (!sent_touch && ev->a == 0) {
-            move_to(tx, ty);
+            moved = move_to(tx, ty, defer_redraw);
             if (ev->b == 0 && !host.touching) {
                 host.touching = 1;
                 set_buttons(host.buttons | 1u);
@@ -1107,11 +1248,12 @@ static void handle_input(const struct IlInputEvent *ev) {
             }
         }
     } else if (ev->type == ILIN_POINTER) {
-        if (ev->b & 1u) move_to(ev->x * host.width, ev->y * host.height);
-        else move_to(host.px + ev->x, host.py + ev->y);
+        if (ev->b & 1u) moved = move_to(ev->x * host.width, ev->y * host.height, defer_redraw);
+        else moved = move_to(host.px + ev->x, host.py + ev->y, defer_redraw);
         set_buttons(ev->a);
     } else if (ev->type == ILIN_MOUSE) {
-        if (ev->x != 0.0f || ev->y != 0.0f) move_to(host.px + ev->x, host.py + ev->y);
+        if (ev->x != 0.0f || ev->y != 0.0f)
+            moved = move_to(host.px + ev->x, host.py + ev->y, defer_redraw);
         set_buttons(ev->a);
         scroll(ev->wx, ev->wy);
     } else if (ev->type == ILIN_WHEEL) {
@@ -1124,6 +1266,7 @@ static void handle_input(const struct IlInputEvent *ev) {
             if (code) send_key(code, ev->c != 0);
         }
     }
+    return moved;
 }
 
 static void drop_input(void) {
@@ -1138,16 +1281,58 @@ static void drop_input(void) {
 static int on_input(int fd, uint32_t mask, void *data) {
     (void)data;
     if (mask & WL_EVENT_READABLE) {
-        ssize_t n = recv(fd, host.input_buf + host.input_got,
-                         sizeof(host.input_buf) - host.input_got, MSG_DONTWAIT);
-        if (n <= 0) { drop_input(); return 0; }
-        host.input_got += (size_t)n;
-        if (host.input_got == sizeof(host.input_buf)) {
-            struct IlInputEvent ev;
-            memcpy(&ev, host.input_buf, sizeof(ev));
-            host.input_got = 0;
-            handle_input(&ev);
+        uint8_t chunk[sizeof(struct IlInputEvent) * 64];
+        bool cursor_moved = false;
+        int32_t old_cy0 = host.drawn_cy0, old_cy1 = host.drawn_cy1;
+        bool had_old = host.cursor_drawn;
+        float pending_wx = 0.0f, pending_wy = 0.0f;
+        bool drop = false;
+
+        for (;;) {
+            size_t avail = sizeof(chunk) - host.input_got;
+            if (host.input_got) memcpy(chunk, host.input_buf, host.input_got);
+            ssize_t n = recv(fd, chunk + host.input_got, avail, MSG_DONTWAIT);
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+                drop = true;
+                break;
+            }
+            if (n == 0) {
+                drop = true;
+                break;
+            }
+            size_t total = host.input_got + (size_t)n;
+            size_t off = 0;
+            while (off + sizeof(struct IlInputEvent) <= total) {
+                struct IlInputEvent ev;
+                memcpy(&ev, chunk + off, sizeof(ev));
+                off += sizeof(ev);
+                if (ev.magic == ILIN_MAGIC && ev.type == ILIN_WHEEL) {
+                    pending_wx += ev.wx;
+                    pending_wy += ev.wy;
+                    continue;
+                }
+                if (pending_wx != 0.0f || pending_wy != 0.0f) {
+                    scroll(pending_wx, pending_wy);
+                    pending_wx = 0.0f;
+                    pending_wy = 0.0f;
+                }
+                if (handle_input(&ev, true)) cursor_moved = true;
+            }
+            host.input_got = total - off;
+            if (host.input_got) memcpy(host.input_buf, chunk + off, host.input_got);
+            if ((size_t)n < avail) break;
         }
+
+        if (pending_wx != 0.0f || pending_wy != 0.0f) {
+            scroll(pending_wx, pending_wy);
+        }
+        if (cursor_moved && host.cursor_surface && host.cursor_surface->rgba
+                && host.cursor_surface->width > 0) {
+            redraw_cursor_band(old_cy0, old_cy1, had_old);
+        }
+        if (drop) drop_input();
     } else if (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) {
         drop_input();
     }
@@ -1306,7 +1491,9 @@ static void bind_output(struct wl_client *c, void *d, uint32_t version, uint32_t
 static int on_frame_timer(void *data) {
     (void)data;
     struct wl_resource *cb, *tmp;
-    uint32_t ms = now_ms();
+    uint64_t now_ns = now_monotonic_ns();
+    host.last_frame_ns = now_ns;
+    uint32_t ms = (uint32_t)(now_ns / 1000000ull);
     wl_resource_for_each_safe(cb, tmp, &host.frames) {
         wl_callback_send_done(cb, ms);
         wl_resource_destroy(cb);
@@ -1336,7 +1523,12 @@ static int map_fb(const char *path) {
     host.width = hdr->width;
     host.height = hdr->height;
     host.top_pixels = calloc((size_t)host.width * (size_t)host.height, 4u);
-    if (!host.top_pixels) {
+    host.row_stale = calloc((size_t)host.height, 1u);
+    if (!host.top_pixels || !host.row_stale) {
+        free(host.top_pixels);
+        free(host.row_stale);
+        host.top_pixels = NULL;
+        host.row_stale = NULL;
         fprintf(stderr, "rootspace-wlhost: out of memory allocating backing buffer\n");
         return -1;
     }
@@ -1365,7 +1557,8 @@ int main(int argc, char **argv) {
     host.refresh_hz = (uint32_t)(fps >= 10 && fps <= 240 ? fps : 60);
     host.frame_ns = 1000000000ull / host.refresh_hz;
     host.frame_ms = (int)(host.frame_ns / 1000000ull);
-    if (host.frame_ms < 4) host.frame_ms = 4;
+    if (host.frame_ms < 1) host.frame_ms = 1;
+    host.last_frame_ns = now_monotonic_ns();
     host.px = 0;
     host.py = 0;
 
@@ -1381,12 +1574,14 @@ int main(int argc, char **argv) {
     if (init_keymap() != 0) {
         fprintf(stderr, "rootspace-wlhost: cannot build the keymap (is xkeyboard-config installed?)\n");
         free(host.top_pixels);
+        free(host.row_stale);
         return 1;
     }
     host.display = wl_display_create();
     if (!host.display || wl_display_add_socket(host.display, name) != 0) {
         fprintf(stderr, "rootspace-wlhost: cannot listen on %s (is XDG_RUNTIME_DIR set?)\n", name);
         free(host.top_pixels);
+        free(host.row_stale);
         return 1;
     }
     /* Allow non-root desktop user account to connect to the socket. */
@@ -1414,11 +1609,12 @@ int main(int argc, char **argv) {
     wl_global_create(host.display, &xdg_wm_base_interface, 2, NULL, bind_wm);
 
     host.hdr->flags = 2u;
-    fprintf(stderr, "rootspace-wlhost: %ux%u@%uHz on %s (NEON+cursor+popups+touch+smooth-scroll)\n",
+    fprintf(stderr, "rootspace-wlhost: %ux%u@%uHz on %s (NEON+hybrid-zero-copy+cursor+popups+touch+smooth-scroll)\n",
             host.width, host.height, host.refresh_hz, name);
     wl_display_run(host.display);
     wl_display_destroy_clients(host.display);
     wl_display_destroy(host.display);
     free(host.top_pixels);
+    free(host.row_stale);
     return 0;
 }

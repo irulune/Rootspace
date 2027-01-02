@@ -48,10 +48,17 @@
 
 static volatile sig_atomic_t g_stop = 0;
 static atomic_bool g_input_dirty = false;
+static _Atomic uint32_t g_wake_seq = 0;
+
+static inline void wake_capture_loop(void) {
+    atomic_fetch_add_explicit(&g_wake_seq, 1u, memory_order_release);
+    syscall(SYS_futex, (int *)&g_wake_seq, FUTEX_WAKE, 1, NULL, NULL, 0);
+}
 
 static void on_sig(int s) {
     (void)s;
     g_stop = 1;
+    wake_capture_loop();
 }
 
 static uint64_t monotonic_ns(void) {
@@ -695,6 +702,7 @@ static void *input_thread(void *arg) {
                 }
             }
             atomic_store_explicit(&g_input_dirty, true, memory_order_release);
+            wake_capture_loop();
         }
         close(fd);
     }
@@ -876,13 +884,19 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
     bool painted = false; /* the root window is black until the desktop draws over it */
     uint64_t last_active_ns = monotonic_ns();
     const char *cap_env = getenv("ROOTSPACE_FPS");
+    const char *hz_env = getenv("ROOTSPACE_DISPLAY_HZ");
     const int cap = cap_env ? atoi(cap_env) : 0;
-    const uint64_t active_interval_us = (cap >= 10 && cap < 60) ? 1000000ull / (unsigned)cap : 16666ull;
-    const uint64_t idle_interval_us = 40000ull;   /* 25 Hz idle probe for snappier wake */
+    const int disp_hz = hz_env ? atoi(hz_env) : 60;
+    int target_hz = (disp_hz >= 30 && disp_hz <= 240) ? disp_hz : 60;
+    if (cap >= 10 && cap < target_hz) target_hz = cap;
+    const uint64_t active_interval_us = 1000000ull / (unsigned)target_hz;
+    const uint64_t idle_interval_us = 16666ull;   /* 60 Hz idle probe; futex wakes immediately on input */
+    const bool use_grab = (getenv("ROOTSPACE_XVFB_GRAB") != NULL);
 
     while (!g_stop) {
         uint64_t t0_ns = monotonic_ns();
-        if (!snap_dpy && snap_open && snap_grab && snap_ungrab && snap_sync && snap_flush
+        uint32_t wake_seen = atomic_load_explicit(&g_wake_seq, memory_order_acquire);
+        if (use_grab && !snap_dpy && snap_open && snap_grab && snap_ungrab && snap_sync && snap_flush
                 && t0_ns >= next_snap_try_ns) {
             snap_dpy = snap_open(display_name);
             next_snap_try_ns = t0_ns + 500000000ull;
@@ -892,8 +906,12 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         uint32_t dy0 = copy_h;
         uint32_t dy1 = 0;
 
+        /* Avoid blocking Xvfb with XGrabServer/XSync on every poll cycle (that round-trip through
+         * PRoot ptrace/seccomp was cutting effective FPS down to ~20 FPS and spiking latency).
+         * Seqlock + FUTEX_WAKE already guarantees coherent reader copies; users who still want
+         * Xvfb's server-side grab can opt in via ROOTSPACE_XVFB_GRAB=1. */
         bool grabbed = false;
-        if (snap_dpy) {
+        if (use_grab && snap_dpy) {
             snap_grab(snap_dpy);
             snap_sync(snap_dpy, 0);
             grabbed = true;
@@ -943,8 +961,13 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         uint64_t target_us = ((t0_ns - last_active_ns) < 500000000ull)
                 ? active_interval_us
                 : idle_interval_us;
-        if (elapsed_us < target_us) {
-            usleep((useconds_t)(target_us - elapsed_us));
+        if (elapsed_us < target_us && !g_stop) {
+            uint64_t wait_us = target_us - elapsed_us;
+            struct timespec ts = {
+                .tv_sec = (time_t)(wait_us / 1000000ull),
+                .tv_nsec = (long)((wait_us % 1000000ull) * 1000ull),
+            };
+            syscall(SYS_futex, (int *)&g_wake_seq, FUTEX_WAIT, (int)wake_seen, &ts, NULL, 0);
         }
     }
 

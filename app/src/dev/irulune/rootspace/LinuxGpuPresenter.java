@@ -463,9 +463,7 @@ final class LinuxGpuPresenter {
 
     private boolean ensureCurrentLocked() {
         Thread me = Thread.currentThread();
-        if (currentOwner == me
-                && eglContext.equals(EGL14.eglGetCurrentContext())
-                && eglSurface.equals(EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW))) {
+        if (currentOwner == me) {
             return true;
         }
         boolean ok = makeCurrentLocked();

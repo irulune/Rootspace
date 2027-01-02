@@ -450,6 +450,10 @@ final class PanelLink {
     }
 
     private void readLoop() {
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY);
+        } catch (SecurityException | IllegalArgumentException ignored) {
+        }
         ByteBuffer cursorPixels = null;
         byte[] header = new byte[16];
         int attempt = 0;

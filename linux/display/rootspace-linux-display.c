@@ -637,7 +637,7 @@ static int dl_present(struct DlState *st, struct IlfbHeader *hdr, uint32_t seq1,
     }
     if (slot < 0) {
         struct pollfd pfd = { .fd = st->fd, .events = POLLIN };
-        if (poll(&pfd, 1, 4) > 0) dl_drain(st);
+        if (poll(&pfd, 1, 2) > 0) dl_drain(st);
         if (st->fd < 0) return 0;
         for (int i = 0; i < DL_SLOTS; ++i) {
             if (!st->in_flight[i]) { slot = i; break; }
@@ -690,6 +690,7 @@ static int dl_present(struct DlState *st, struct IlfbHeader *hdr, uint32_t seq1,
     AHardwareBuffer_unlock(st->buf[slot], NULL);
     if (seq2 != seq1) {
         st->valid[slot] = false;
+        usleep(200);
         return 2;
     }
 
@@ -801,11 +802,12 @@ static void serve_panel_client(int fd) {
                     odd_since_ns = 0;
                     continue;
                 }
+                usleep(200);
                 continue;
             }
         }
         bool active = (now_ns - last_frame_ns) < 500000000ull;
-        long wait_ms = seq_odd ? 4 : (active ? 16 : 200);
+        long wait_ms = seq_odd ? 1 : (active ? 8 : 100);
         futex_wait_seq((_Atomic uint32_t *)&hdr->seq, seq1, wait_ms);
     }
 
