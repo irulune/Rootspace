@@ -90,6 +90,9 @@ static uint32_t g_width = 1280;
 static uint32_t g_height = 720;
 static uint32_t g_refresh_hz = 60;
 static bool g_use_display_link = false;
+static _Atomic uint64_t g_pending_input_ns = 0;
+
+static uint64_t monotonic_ns(void);
 
 static void on_signal(int sig) {
     (void)sig;
@@ -217,6 +220,13 @@ static int listen_unix(const char *path) {
 }
 
 static void forward_input(const struct IlInputEvent *ev) {
+    if (ev->type == ILIN_TOUCH || ev->type == ILIN_POINTER
+            || ev->type == ILIN_MOUSE || ev->type == ILIN_WHEEL) {
+        uint64_t expected = 0;
+        atomic_compare_exchange_strong_explicit(
+                &g_pending_input_ns, &expected, monotonic_ns(),
+                memory_order_release, memory_order_relaxed);
+    }
     pthread_mutex_lock(&g_input_mu);
     if (g_input_client >= 0) {
         ssize_t n = send(g_input_client, ev, sizeof(*ev), MSG_NOSIGNAL | MSG_DONTWAIT);
@@ -622,7 +632,8 @@ static void dl_record_dirty(struct DlState *st, uint32_t seq, uint32_t y0, uint3
 /* Returns: 0 = not handled (use PanelLink), 1 = presented via DisplayLink, 2 = retry later. */
 static int dl_present(struct DlState *st, struct IlfbHeader *hdr, uint32_t seq1,
                       uint32_t last_seq, uint32_t dy0, uint32_t dy1, bool stuck_odd,
-                      uint64_t now_ns) {
+                      uint64_t now_ns, bool *out_full) {
+    if (out_full) *out_full = false;
     if (!dl_connect_if_needed(st, now_ns)) return 0;
     dl_drain(st);
     if (st->fd < 0) return 0;
@@ -665,6 +676,7 @@ static int dl_present(struct DlState *st, struct IlfbHeader *hdr, uint32_t seq1,
             uy1 = g_height;
         }
     }
+    if (out_full) *out_full = (uy0 == 0u && uy1 == g_height);
 
     void *mapped = NULL;
     if (AHardwareBuffer_lock(st->buf[slot], AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL, &mapped) != 0
@@ -732,6 +744,11 @@ static void serve_panel_client(int fd) {
     uint64_t last_frame_ns = monotonic_ns();
     uint64_t odd_since_ns = 0;
 
+    uint64_t stat_win_start_ns = last_frame_ns;
+    uint64_t stat_frames = 0, stat_partial = 0, stat_full = 0, stat_retries = 0;
+    uint64_t stat_frame_ns_sum = 0, stat_frame_ns_max = 0;
+    uint64_t stat_in_samples = 0, stat_in_ns_sum = 0, stat_in_ns_max = 0;
+
     struct IlfbHeader *hdr = (struct IlfbHeader *)g_fb_map;
     uint8_t *px_copy = (uint8_t *)malloc((size_t)g_width * (size_t)g_height * 4u);
     bool sent = false; /* a new client needs a whole frame first */
@@ -764,46 +781,86 @@ static void serve_panel_client(int fd) {
             if (w == g_width && h == g_height) {
                 uint32_t dy0 = hdr->dirty_y0;
                 uint32_t dy1 = hdr->dirty_y1;
+                bool did_present = false;
+                bool was_full = false;
+                bool via_dl = false;
 #if defined(__ANDROID__)
-                int dlr = dl_present(&dl, hdr, seq1, last_seq, dy0, dy1, stuck_odd, now_ns);
+                int dlr = dl_present(&dl, hdr, seq1, last_seq, dy0, dy1, stuck_odd, now_ns, &was_full);
                 if (dlr == 1) {
-                    sent = true;
-                    last_seq = seq1;
-                    last_frame_ns = now_ns;
-                    odd_since_ns = 0;
-                    continue;
+                    did_present = true;
+                    via_dl = true;
                 } else if (dlr == 2) {
+                    stat_retries++;
                     continue;
                 }
 #endif
-                /* Use producer's dirty row span when no frame was skipped; otherwise send full frame. */
-                bool partial = sent && !stuck_odd && (seq1 == last_seq + 2u)
-                        && (dy1 > dy0) && (dy1 <= h);
-                uint32_t y0 = partial ? dy0 : 0u;
-                uint32_t y1 = partial ? dy1 : h;
-                size_t row = (size_t)w * 4u;
-                size_t bytes = (size_t)(y1 - y0) * row;
-                memcpy(px_copy, g_fb_map + ILFB_HEADER_SIZE + (size_t)y0 * row, bytes);
-                atomic_thread_fence(memory_order_acquire);
-                uint32_t seq2 = atomic_load_explicit((_Atomic uint32_t *)&hdr->seq, memory_order_acquire);
-                if (seq2 == seq1) {
-                    uint32_t fh[4] = {
-                        (y1 - y0 < h) ? ID_ROWS : ID_FRAME,
-                        w,
-                        h,
-                        (y1 - y0 < h) ? (y0 | ((y1 - y0) << 16)) : seq1
-                    };
-                    if (!write_frame_iov(fd, fh, sizeof(fh), px_copy, bytes)) {
-                        break;
+                if (!did_present) {
+                    /* Use producer's dirty row span when no frame was skipped; otherwise send full frame. */
+                    bool partial = sent && !stuck_odd && (seq1 == last_seq + 2u)
+                            && (dy1 > dy0) && (dy1 <= h);
+                    uint32_t y0 = partial ? dy0 : 0u;
+                    uint32_t y1 = partial ? dy1 : h;
+                    was_full = (y1 - y0 == h);
+                    size_t row = (size_t)w * 4u;
+                    size_t bytes = (size_t)(y1 - y0) * row;
+                    memcpy(px_copy, g_fb_map + ILFB_HEADER_SIZE + (size_t)y0 * row, bytes);
+                    atomic_thread_fence(memory_order_acquire);
+                    uint32_t seq2 = atomic_load_explicit((_Atomic uint32_t *)&hdr->seq, memory_order_acquire);
+                    if (seq2 == seq1) {
+                        uint32_t fh[4] = {
+                            (y1 - y0 < h) ? ID_ROWS : ID_FRAME,
+                            w,
+                            h,
+                            (y1 - y0 < h) ? (y0 | ((y1 - y0) << 16)) : seq1
+                        };
+                        if (!write_frame_iov(fd, fh, sizeof(fh), px_copy, bytes)) {
+                            break;
+                        }
+                        did_present = true;
+                    } else {
+                        stat_retries++;
+                        usleep(200);
+                        continue;
+                    }
+                }
+                if (did_present) {
+                    uint64_t end_ns = monotonic_ns();
+                    uint64_t dur_ns = end_ns - now_ns;
+                    stat_frames++;
+                    if (was_full) stat_full++;
+                    else stat_partial++;
+                    stat_frame_ns_sum += dur_ns;
+                    if (dur_ns > stat_frame_ns_max) stat_frame_ns_max = dur_ns;
+                    uint64_t in_ns = atomic_exchange_explicit(&g_pending_input_ns, 0, memory_order_acq_rel);
+                    if (in_ns != 0 && end_ns >= in_ns) {
+                        uint64_t lag = end_ns - in_ns;
+                        stat_in_samples++;
+                        stat_in_ns_sum += lag;
+                        if (lag > stat_in_ns_max) stat_in_ns_max = lag;
+                    }
+                    if ((end_ns - stat_win_start_ns) >= 1000000000ull) {
+                        double win_s = (double)(end_ns - stat_win_start_ns) / 1e9;
+                        double fps = (double)stat_frames / win_s;
+                        double avg_ms = stat_frames ? (double)stat_frame_ns_sum / (double)stat_frames / 1e6 : 0.0;
+                        double max_ms = (double)stat_frame_ns_max / 1e6;
+                        double in_avg = stat_in_samples ? (double)stat_in_ns_sum / (double)stat_in_samples / 1e6 : -1.0;
+                        double in_max = stat_in_samples ? (double)stat_in_ns_max / 1e6 : -1.0;
+                        fprintf(stderr,
+                                "TIMING[%s]: fps=%.1f frame_ms=%.2f/%.2f full=%llu partial=%llu retries=%llu in_ms=%.1f/%.1f\n",
+                                via_dl ? "DL" : "PL", fps, avg_ms, max_ms,
+                                (unsigned long long)stat_full, (unsigned long long)stat_partial,
+                                (unsigned long long)stat_retries, in_avg, in_max);
+                        stat_win_start_ns = end_ns;
+                        stat_frames = stat_partial = stat_full = stat_retries = 0;
+                        stat_frame_ns_sum = stat_frame_ns_max = 0;
+                        stat_in_samples = stat_in_ns_sum = stat_in_ns_max = 0;
                     }
                     sent = true;
                     last_seq = seq1;
-                    last_frame_ns = now_ns;
+                    last_frame_ns = end_ns;
                     odd_since_ns = 0;
                     continue;
                 }
-                usleep(200);
-                continue;
             }
         }
         bool active = (now_ns - last_frame_ns) < 500000000ull;
