@@ -59,6 +59,7 @@ final class LinuxDesktop {
 
     enum Resolution {
         HD("1280x720", 1280, 720, "1280×720 (HD, fast)"),
+        WXGA("1280x800", 1280, 800, "1280×800 (Tablet 16:10, fast)"),
         HD_PLUS("1600x900", 1600, 900, "1600×900 (Balanced)"),
         FHD("1920x1080", 1920, 1080, "1920×1080 (Full HD)"),
         WUXGA("1920x1200", 1920, 1200, "1920×1200 (Tablet 16:10)"),
