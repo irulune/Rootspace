@@ -11,8 +11,10 @@ import android.content.SharedPreferences;
  */
 final class LinuxDesktop {
     private static final String PREFS = "linux";
-    private static final String KEY_DE = "desktop_env";
-    private static final String KEY_RES = "resolution";
+    static final String KEY_DE = "desktop_env";
+    static final String KEY_RES = "resolution";
+    static final String KEY_FPS_CAP = "fps_cap";
+    static final String KEY_WAYLAND_HOST = "wayland_host";
     private static final String KEY_GPU = "vulkan_zink";
     private static final String KEY_NATIVE_BOOT = "native_boot_screen";
 

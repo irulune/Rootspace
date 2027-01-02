@@ -149,9 +149,9 @@ final class LinuxMachines {
                 "default",
                 name,
                 LinuxDesktop.environment(c).id,
-                lp.getString("resolution", LinuxDesktop.Resolution.HD.id),
+                lp.getString(LinuxDesktop.KEY_RES, LinuxDesktop.Resolution.HD.id),
                 LinuxScale.get(c).id,
-                lp.getInt("fps_cap", 0),
+                lp.getInt(LinuxDesktop.KEY_FPS_CAP, 0),
                 LinuxDesktop.waylandHost(c));
     }
 
@@ -195,11 +195,12 @@ final class LinuxMachines {
         SharedPreferences lp = linuxPrefs(c);
         lp.edit()
                 .putString("machine", m.name)
-                .putString("de", m.envId)
-                .putString("resolution", m.resId)
+                .putString(LinuxDesktop.KEY_DE, m.envId)
+                .remove("de")
+                .putString(LinuxDesktop.KEY_RES, m.resId)
                 .putString("display_scale", m.scaleId)
-                .putInt("fps_cap", m.fpsCap)
-                .putBoolean("wayland_host", m.waylandHost)
+                .putInt(LinuxDesktop.KEY_FPS_CAP, m.fpsCap)
+                .putBoolean(LinuxDesktop.KEY_WAYLAND_HOST, m.waylandHost)
                 .apply();
         store(c).edit().putString(KEY_ACTIVE, m.id).apply();
     }
@@ -213,11 +214,17 @@ final class LinuxMachines {
             if (!m.id.equals(active)) continue;
             String nm = lp.getString("machine", "").trim();
             if (!nm.isEmpty()) m.name = nm;
-            m.envId = lp.getString("de", m.envId);
-            m.resId = lp.getString("resolution", m.resId);
+            if (lp.contains("de")) {
+                String legacyDe = lp.getString("de", "");
+                if (!legacyDe.isEmpty()) m.envId = legacyDe;
+                lp.edit().putString(LinuxDesktop.KEY_DE, m.envId).remove("de").apply();
+            } else {
+                m.envId = lp.getString(LinuxDesktop.KEY_DE, m.envId);
+            }
+            m.resId = lp.getString(LinuxDesktop.KEY_RES, m.resId);
             m.scaleId = lp.getString("display_scale", m.scaleId);
-            m.fpsCap = lp.getInt("fps_cap", m.fpsCap);
-            m.waylandHost = lp.getBoolean("wayland_host", m.waylandHost);
+            m.fpsCap = lp.getInt(LinuxDesktop.KEY_FPS_CAP, m.fpsCap);
+            m.waylandHost = lp.getBoolean(LinuxDesktop.KEY_WAYLAND_HOST, m.waylandHost);
             save(c, all, active);
             return;
         }

@@ -27,6 +27,7 @@ final class LinuxRuntime {
     private static Process displayProc;
     private static Process guestProc;
     private static Process virglProc;
+    private static String runningSignature;
 
     private LinuxRuntime() { }
 
@@ -35,9 +36,24 @@ final class LinuxRuntime {
                 || (displayProc != null && displayProc.isAlive());
     }
 
+    private static String bootSignature(Context c, LinuxDesktop.Environment env,
+                                        LinuxDesktop.Resolution res) {
+        return LinuxMachines.activeId(c) + "|" + env.id + "|" + res.width + "x" + res.height
+                + "|" + LinuxDesktop.waylandHost(c) + "|" + LinuxDesktop.directDisplayLink(c)
+                + "|" + LinuxDesktop.sysvipc(c) + "|" + LinuxGpuConfig.virglEnabled(c)
+                + "|" + LinuxDesktop.useVulkanZink(c) + "|" + LinuxDesktop.fpsCap(c);
+    }
+
     static synchronized Kernel.State boot(Context c) {
         if (!LinuxInstaller.isInstalled(c)) return Kernel.State.NO_FIRMWARE;
-        if (isRunning()) return Kernel.State.RUNNING;
+        LinuxDesktop.Environment desktopEnv = LinuxDesktop.environment(c);
+        LinuxDesktop.Resolution res = LinuxDesktop.resolution(c);
+        String sig = bootSignature(c, desktopEnv, res);
+        if (isRunning()) {
+            if (sig.equals(runningSignature)) return Kernel.State.RUNNING;
+            Log.i(TAG, "Machine/config changed (" + runningSignature + " -> " + sig + "); restarting runtime");
+            stopAndWait();
+        }
         long startedMs = System.currentTimeMillis();  // the zero of the guest's TIMING: lines
 
         File home = Device.LINUX_ARCH.home(c);
@@ -56,8 +72,6 @@ final class LinuxRuntime {
             return Kernel.State.FAILED;
         }
 
-        LinuxDesktop.Environment desktopEnv = LinuxDesktop.environment(c);
-        LinuxDesktop.Resolution res = LinuxDesktop.resolution(c);
         File panelSock = PanelLink.socketPath(c);
         File fbFile = new File(runDir, "fb0.raw");
         File inputSock = new File(runDir, "input.sock");
@@ -194,8 +208,9 @@ final class LinuxRuntime {
 
         try {
             guestProc = pb.start();
+            runningSignature = sig;
             watchPower(c.getApplicationContext(), guestProc, pb, power);
-            Log.i(TAG, "Started Arch Linux ARM (" + LinuxDesktop.environment(c).label
+            Log.i(TAG, "Started Arch Linux ARM (" + desktopEnv.label
                     + ", sysvipc=" + sysvipc + ")");
             return Kernel.State.RUNNING;
         } catch (IOException e) {
@@ -351,8 +366,31 @@ final class LinuxRuntime {
         return out;
     }
 
+    private static synchronized void stopAndWait() {
+        Process g = guestProc;
+        Process d = displayProc;
+        Process v = virglProc;
+        stop();
+        awaitExit(g, 1500);
+        awaitExit(d, 500);
+        awaitExit(v, 500);
+    }
+
+    private static void awaitExit(Process p, long timeoutMs) {
+        if (p == null) return;
+        try {
+            if (!p.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                p.destroyForcibly();
+                p.waitFor(300, java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     static synchronized void stop() {
         suspended = false;
+        runningSignature = null;
         if (guestProc != null) {
             guestProc.destroy();
             guestProc = null;
