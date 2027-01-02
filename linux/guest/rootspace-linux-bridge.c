@@ -640,6 +640,30 @@ static void *input_thread(void *arg) {
                 }
                 x11.XFlush(x11.dpy);
             } else if (ev.type == ILIN_POINTER) {
+                /* Coalesce any already-queued pointer moves with the same button mask and mode
+                 * to avoid a synchronous XFlush/PRoot round-trip for every digitizer sample. */
+                struct IlInputEvent queued;
+                bool have_queued = false;
+                for (int batch = 0; batch < 32; ++batch) {
+                    struct IlInputEvent peek;
+                    ssize_t pn = recv(fd, &peek, sizeof(peek), MSG_PEEK | MSG_DONTWAIT);
+                    if (pn != (ssize_t)sizeof(peek) || peek.magic != ILIN_MAGIC
+                            || peek.type != ILIN_POINTER || peek.a != ev.a
+                            || (peek.b & 1u) != (ev.b & 1u)) {
+                        break;
+                    }
+                    ssize_t rn = recv(fd, &queued, sizeof(queued), MSG_DONTWAIT);
+                    if (rn != (ssize_t)sizeof(queued)) break;
+                    have_queued = true;
+                    if (ev.b & 1u) {
+                        ev.x = queued.x;
+                        ev.y = queued.y;
+                    } else {
+                        ev.x += queued.x;
+                        ev.y += queued.y;
+                    }
+                }
+                (void)have_queued;
                 if (ev.b & 1u) {
                     int x = (int)(ev.x * (float)ctx->width);
                     int y = (int)(ev.y * (float)ctx->height);

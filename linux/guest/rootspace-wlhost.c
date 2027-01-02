@@ -1368,6 +1368,8 @@ static int on_input(int fd, uint32_t mask, void *data) {
         int32_t old_cy0 = host.drawn_cy0, old_cy1 = host.drawn_cy1;
         bool had_old = host.cursor_drawn;
         float pending_wx = 0.0f, pending_wy = 0.0f;
+        bool have_ptr = false;
+        struct IlInputEvent pending_ptr;
         bool drop = false;
 
         for (;;) {
@@ -1391,9 +1393,40 @@ static int on_input(int fd, uint32_t mask, void *data) {
                 memcpy(&ev, chunk + off, sizeof(ev));
                 off += sizeof(ev);
                 if (ev.magic == ILIN_MAGIC && ev.type == ILIN_WHEEL) {
+                    if (have_ptr) {
+                        if (handle_input(&pending_ptr, true)) cursor_moved = true;
+                        have_ptr = false;
+                    }
                     pending_wx += ev.wx;
                     pending_wy += ev.wy;
                     continue;
+                }
+                if (ev.magic == ILIN_MAGIC && ev.type == ILIN_POINTER) {
+                    if (pending_wx != 0.0f || pending_wy != 0.0f) {
+                        scroll(pending_wx, pending_wy);
+                        pending_wx = 0.0f;
+                        pending_wy = 0.0f;
+                    }
+                    if (have_ptr && pending_ptr.a == ev.a && (pending_ptr.b & 1u) == (ev.b & 1u)) {
+                        if (ev.b & 1u) {
+                            pending_ptr.x = ev.x;
+                            pending_ptr.y = ev.y;
+                        } else {
+                            pending_ptr.x += ev.x;
+                            pending_ptr.y += ev.y;
+                        }
+                        continue;
+                    }
+                    if (have_ptr) {
+                        if (handle_input(&pending_ptr, true)) cursor_moved = true;
+                    }
+                    pending_ptr = ev;
+                    have_ptr = true;
+                    continue;
+                }
+                if (have_ptr) {
+                    if (handle_input(&pending_ptr, true)) cursor_moved = true;
+                    have_ptr = false;
                 }
                 if (pending_wx != 0.0f || pending_wy != 0.0f) {
                     scroll(pending_wx, pending_wy);
@@ -1407,6 +1440,9 @@ static int on_input(int fd, uint32_t mask, void *data) {
             if ((size_t)n < avail) break;
         }
 
+        if (have_ptr) {
+            if (handle_input(&pending_ptr, true)) cursor_moved = true;
+        }
         if (pending_wx != 0.0f || pending_wy != 0.0f) {
             scroll(pending_wx, pending_wy);
         }
