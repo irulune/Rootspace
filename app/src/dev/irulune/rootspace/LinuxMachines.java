@@ -9,16 +9,18 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Lightweight machine profile store sharing the installed Arch Linux ARM rootfs.
+ * Machine profile store for Arch Linux ARM guests.
  *
- * <p>Creating a new machine is instant (no extra rootfs download): each profile stores its own
- * display name, desktop environment, resolution, scale, FPS cap, and Wayland host flag. Activating
- * a profile writes those values into the {@code "linux"} SharedPreferences consumed by
+ * <p>Each machine owns its own isolated {@code root/}, {@code run/}, {@code tmp/}, and
+ * {@code .installed} marker under {@code files/linux/arch/machines/<id>/} (the legacy
+ * {@code "default"} machine stays at {@code files/linux/arch/} for seamless upgrades).
+ * Activating a profile writes its settings into {@code "linux"} SharedPreferences consumed by
  * {@link LinuxDesktop}, {@link LinuxScale}, {@link LinuxInstaller}, and {@link LinuxRuntime}.
  */
 final class LinuxMachines {
@@ -253,6 +255,28 @@ final class LinuxMachines {
         return m;
     }
 
+    static File home(Context c, Machine m) {
+        return home(c, m == null ? "default" : m.id);
+    }
+
+    /** Isolated rootfs/run/tmp directory for a machine; "default" keeps legacy files/linux/arch/. */
+    static File home(Context c, String id) {
+        File base = Device.LINUX_ARCH.home(c);
+        if (id == null || id.isEmpty() || "default".equals(id)) return base;
+        return new File(new File(base, "machines"), id);
+    }
+
+    static File activeHome(Context c) {
+        return home(c, activeId(c));
+    }
+
+    static boolean hasAnyInstalled(Context c) {
+        for (Machine m : list(c)) {
+            if (LinuxInstaller.isInstalled(c, m)) return true;
+        }
+        return false;
+    }
+
     static boolean delete(Context c, String id) {
         List<Machine> all = list(c);
         if (all.size() <= 1) return false;
@@ -268,6 +292,10 @@ final class LinuxMachines {
             activate(c, all.get(0));
         }
         save(c, all, nextActive);
+        if (!"default".equals(id)) {
+            final File dir = home(c, id);
+            new Thread(() -> LinuxInstaller.deleteRecursive(dir), "linux-delete-machine").start();
+        }
         return true;
     }
 

@@ -1628,7 +1628,30 @@ public final class SettingsActivity extends Activity {
                         LinuxDesktop.setNaturalScroll(this, checked);
                         button.post(this::render);
                     });
-            ui.footer(live, "These controls apply immediately without restarting Linux.");
+            String[] capsIds = {"normal", "super", "ctrl", "alt", "esc"};
+            String[] capsLabels = {"Normal (Caps Lock)", "Super / Meta (best for Sway)", "Ctrl", "Alt", "Escape"};
+            String capsCur = LinuxDesktop.capsLockMode(this);
+            String capsLabel = capsLabels[0];
+            for (int i = 0; i < capsIds.length; i++) {
+                if (capsIds[i].equals(capsCur)) { capsLabel = capsLabels[i]; break; }
+            }
+            row(live, "Hardware Caps Lock key", capsLabel, v ->
+                Dialogs.builder(this)
+                        .setTitle("Hardware Caps Lock key")
+                        .setItems(capsLabels, (d, which) -> {
+                            LinuxDesktop.setCapsLockMode(this, capsIds[which]);
+                            render();
+                        })
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show());
+            row(live, "Android physical keyboard settings",
+                    "Remap modifier keys at the OS level (Ctrl, Alt, Meta, Caps Lock)",
+                    v -> {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_HARD_KEYBOARD_SETTINGS));
+                        } catch (ActivityNotFoundException ignored) { }
+                    });
+            ui.footer(live, "Applies immediately. Note: unrooted Android apps cannot see hardware Fn keys because firmware/Android intercepts Fn; remap Caps Lock above or use Android's Physical keyboard settings.");
         }
         if (current == Device.PHONE && current.installed(this))
             row(g, getString(R.string.safe_start), getString(R.string.safe_detail), v -> safeStart());

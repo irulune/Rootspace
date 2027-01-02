@@ -59,6 +59,7 @@ public final class HomeActivity extends Activity {
     private LinuxScale.Scale draftScale = LinuxScale.Scale.S100;
     private int draftFpsCap;
     private boolean draftWayland;
+    private boolean launchAfterInstall;
 
     @Override
     protected void attachBaseContext(android.content.Context base) {
@@ -98,11 +99,15 @@ public final class HomeActivity extends Activity {
             recreate();
             return;
         }
-        boolean done = LinuxInstaller.isInstalled(this) && getSharedPreferences("setup", MODE_PRIVATE)
-                .getBoolean("done", false);
-        if (done) {
+        boolean setupDone = getSharedPreferences("setup", MODE_PRIVATE).getBoolean("done", false);
+        boolean anyInstalled = LinuxMachines.hasAnyInstalled(this);
+        if (anyInstalled && setupDone) {
             LinuxMachines.syncActiveFromPrefs(this);
-            if (screen != Screen.SEARCH && screen != Screen.NEW_MACHINE && !editing) screen = Screen.HOME;
+            if (LinuxInstaller.isRunning()) {
+                screen = Screen.PICK;
+            } else if (screen != Screen.SEARCH && screen != Screen.NEW_MACHINE && !editing) {
+                screen = Screen.HOME;
+            }
         } else if (!LinuxInstaller.isInstalled(this)) {
             screen = Screen.PICK;
         } else if (screen != Screen.CONFIG) {
@@ -120,7 +125,9 @@ public final class HomeActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (editing || screen == Screen.SEARCH || screen == Screen.NEW_MACHINE) {
+        if (editing || screen == Screen.SEARCH || screen == Screen.NEW_MACHINE
+                || (screen == Screen.PICK && getSharedPreferences("setup", MODE_PRIVATE).getBoolean("done", false)
+                    && LinuxMachines.hasAnyInstalled(this))) {
             editing = false;
             show(Screen.HOME, false);
         } else {
@@ -349,7 +356,19 @@ public final class HomeActivity extends Activity {
                     main.postDelayed(this, 500);
                 } else {
                     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                    show(LinuxInstaller.isInstalled(HomeActivity.this) ? Screen.USER : Screen.PICK);
+                    boolean installed = LinuxInstaller.isInstalled(HomeActivity.this);
+                    boolean launch = launchAfterInstall;
+                    launchAfterInstall = false;
+                    boolean setupDone = getSharedPreferences("setup", MODE_PRIVATE).getBoolean("done", false);
+                    if (installed && launch) {
+                        Distro.ARCH.remember(HomeActivity.this);
+                        startActivity(new Intent(HomeActivity.this, MainActivity.class));
+                        show(Screen.HOME, false);
+                    } else if (installed) {
+                        show(setupDone ? Screen.HOME : Screen.USER, true);
+                    } else {
+                        show(Screen.PICK);
+                    }
                 }
             }
         }, 500);
@@ -665,7 +684,7 @@ public final class HomeActivity extends Activity {
         int line = ThemePrefs.line(this);
 
         Kit.text(body, "New Machine", 28, text, 6);
-        Kit.text(body, "Pick a preset — shares your Arch install, ready instantly.", 13.5f, soft, 2);
+        Kit.text(body, "Each machine installs its own separate Arch Linux ARM system.", 13.5f, soft, 2);
 
         for (int i = 0; i < LinuxMachines.PRESETS.length; i++) {
             final int idx = i;
@@ -774,7 +793,7 @@ public final class HomeActivity extends Activity {
         });
         bar.addView(createBtn);
 
-        TextView launchBtn = Kit.label(this, "Create & Start", 14, ThemePrefs.onAccent(this), true);
+        TextView launchBtn = Kit.label(this, "Install & Start", 14, ThemePrefs.onAccent(this), true);
         launchBtn.setGravity(Gravity.CENTER);
         launchBtn.setMinHeight(dp(46));
         launchBtn.setPadding(dp(18), dp(8), dp(18), dp(8));
@@ -782,8 +801,11 @@ public final class HomeActivity extends Activity {
         llp.leftMargin = dp(8);
         Kit.press(launchBtn, accent, 14, v -> {
             LinuxMachines.create(this, draftName, draftEnv, draftRes, draftScale, draftFpsCap, draftWayland);
-            Distro.ARCH.remember(this);
-            startActivity(new Intent(this, MainActivity.class));
+            launchAfterInstall = true;
+            expanded = true;
+            LinuxInstaller.startDownloadAndInstall(this);
+            show(Screen.PICK, true);
+            poll();
         });
         bar.addView(launchBtn, llp);
 
@@ -959,7 +981,6 @@ public final class HomeActivity extends Activity {
         java.util.List<LinuxMachines.Machine> all = LinuxMachines.list(this);
         String active = LinuxMachines.activeId(this);
         String q = query.toLowerCase(java.util.Locale.ROOT);
-        Bitmap frame = lastFrame();
         int shown = 0;
 
         for (LinuxMachines.Machine m : all) {
@@ -972,6 +993,9 @@ public final class HomeActivity extends Activity {
             shown++;
 
             boolean isActive = m.id.equals(active);
+            boolean installed = LinuxInstaller.isInstalled(this, m);
+            boolean installing = LinuxInstaller.isInstalling(m.id);
+            Bitmap frame = installed ? lastFrame(m) : null;
             LinearLayout card = new LinearLayout(this);
             card.setPadding(dp(14), dp(14), dp(14), dp(14));
             card.setBackground(Kit.shape(this, ThemePrefs.card(this), 22,
@@ -984,7 +1008,8 @@ public final class HomeActivity extends Activity {
             card.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
 
             Kit.text(left, m.name, 18, ThemePrefs.textPrimary(this), 0);
-            String meta = "Arch \u00B7 " + env.label + " \u00B7 " + resStr
+            String meta = (installed ? "" : (installing ? "Installing\u2026 \u00B7 " : "Not installed \u00B7 "))
+                    + "Arch \u00B7 " + env.label + " \u00B7 " + resStr
                     + (m.waylandHost ? " \u00B7 Wayland" : "");
             Kit.text(left, meta, 12f, ThemePrefs.textSecondary(this), 2);
 
@@ -992,15 +1017,26 @@ public final class HomeActivity extends Activity {
             startBtn.setGravity(Gravity.CENTER);
             startBtn.setMinimumHeight(dp(40));
             startBtn.setPadding(dp(14), dp(6), dp(14), dp(6));
-            startBtn.addView(Kit.icon(this, R.drawable.ic_ui_nav_play, 13, ThemePrefs.onAccent(this)));
-            TextView sText = Kit.label(this, "Start", 14, ThemePrefs.onAccent(this), true);
+            startBtn.addView(Kit.icon(this,
+                    installed ? R.drawable.ic_ui_nav_play : R.drawable.ic_ui_download,
+                    13, ThemePrefs.onAccent(this)));
+            String startLabel = installing ? "Installing\u2026" : (installed ? "Start" : "Install & Start");
+            TextView sText = Kit.label(this, startLabel, 14, ThemePrefs.onAccent(this), true);
             LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(-2, -2);
             stlp.leftMargin = dp(6);
             startBtn.addView(sText, stlp);
             Kit.press(startBtn, ThemePrefs.accent(this), 14, v -> {
                 LinuxMachines.activate(this, m);
-                Distro.ARCH.remember(this);
-                startActivity(new Intent(this, MainActivity.class));
+                if (LinuxInstaller.isInstalled(this, m)) {
+                    Distro.ARCH.remember(this);
+                    startActivity(new Intent(this, MainActivity.class));
+                } else {
+                    launchAfterInstall = true;
+                    expanded = true;
+                    if (!LinuxInstaller.isRunning()) LinuxInstaller.startDownloadAndInstall(this);
+                    show(Screen.PICK, true);
+                    poll();
+                }
             });
             Kit.add(left, startBtn, 12);
 
@@ -1036,7 +1072,7 @@ public final class HomeActivity extends Activity {
             p.leftMargin = dp(12);
             card.addView(preview, p);
 
-            if (isActive && frame != null) {
+            if (frame != null) {
                 ImageView image = new ImageView(this);
                 image.setImageBitmap(frame);
                 image.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1054,9 +1090,9 @@ public final class HomeActivity extends Activity {
         }
     }
 
-    /** A quarter-size copy of the last framebuffer (rootspace_linux_proto.h v1/v2), or null. */
-    private Bitmap lastFrame() {
-        File fb = new File(Device.LINUX_ARCH.home(this), "run/fb0.raw");
+    /** A quarter-size copy of the machine's last framebuffer (rootspace_linux_proto.h v1/v2), or null. */
+    private Bitmap lastFrame(LinuxMachines.Machine machine) {
+        File fb = new File(LinuxMachines.home(this, machine), "run/fb0.raw");
         try (FileInputStream in = new FileInputStream(fb)) {
             ByteBuffer m = in.getChannel().map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0, fb.length())
                     .order(ByteOrder.LITTLE_ENDIAN);

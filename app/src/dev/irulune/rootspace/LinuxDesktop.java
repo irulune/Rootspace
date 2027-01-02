@@ -170,6 +170,17 @@ final class LinuxDesktop {
         prefs(c).edit().putBoolean(KEY_SYSVIPC, enabled).apply();
     }
 
+    static final String KEY_CAPS_LOCK_MODE = "caps_lock_mode";
+
+    /** Remaps physical Caps Lock for tablet keyboards without a Super/Meta key. */
+    static String capsLockMode(Context c) {
+        return prefs(c).getString(KEY_CAPS_LOCK_MODE, "normal");
+    }
+
+    static void setCapsLockMode(Context c, String mode) {
+        prefs(c).edit().putString(KEY_CAPS_LOCK_MODE, mode).apply();
+    }
+
     static boolean useVulkanZink(Context c) {
         // On for new setups; an install from before keeps software drawing.
         return prefs(c).getBoolean(KEY_GPU, !c.getSharedPreferences("setup", Context.MODE_PRIVATE).getBoolean("done", false));

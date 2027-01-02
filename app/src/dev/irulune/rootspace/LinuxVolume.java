@@ -149,7 +149,7 @@ final class LinuxVolume {
     };
 
     private static void checkGuestCommand(Context c) {
-        File runDir = new File(Device.LINUX_ARCH.home(c), "run");
+        File runDir = new File(LinuxMachines.activeHome(c), "run");
         File cmdFile = new File(runDir, "volume.set");
         if (!cmdFile.isFile()) return;
         try {
@@ -175,7 +175,7 @@ final class LinuxVolume {
     }
 
     static void publishState(Context c) {
-        File runDir = new File(Device.LINUX_ARCH.home(c), "run");
+        File runDir = new File(LinuxMachines.activeHome(c), "run");
         if (!runDir.isDirectory() && !runDir.mkdirs()) return;
         File out = new File(runDir, "volume");
         File tmp = new File(runDir, "volume.tmp");

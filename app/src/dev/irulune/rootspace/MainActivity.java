@@ -411,6 +411,7 @@ public class MainActivity extends Activity {
             return;
         }
         visible = self;
+        Keyboard.setAllowInternal(Device.current(this).linux());
         if (!Device.current(this).wifiBridge()) WifiLink.stop();
         if (Setup.needed(this)) {  // a device not set up yet: the guide first
             WifiLink.stop();
@@ -732,6 +733,16 @@ public class MainActivity extends Activity {
     }
 
     private boolean linuxFnDown, linuxFnSuperHeld, linuxFnAltHeld;
+    private int linuxCapsMappedUsage;
+
+    private int capsLockTargetUsage() {
+        String mode = LinuxDesktop.capsLockMode(this);
+        if ("super".equals(mode)) return 0xE3;
+        if ("ctrl".equals(mode)) return 0xE0;
+        if ("alt".equals(mode)) return 0xE2;
+        if ("esc".equals(mode)) return 0x29;
+        return 0;
+    }
 
     private boolean handleLinuxFnKey(KeyEvent e) {
         if (!Device.current(this).linux() || link == null) return false;
@@ -741,6 +752,24 @@ public class MainActivity extends Activity {
         if (!down && !up) return false;
         int code = e.getKeyCode();
         int scan = e.getScanCode();
+        if (code == KeyEvent.KEYCODE_CAPS_LOCK || scan == 58) {
+            if (down) {
+                int target = linuxCapsMappedUsage != 0 ? linuxCapsMappedUsage : capsLockTargetUsage();
+                if (target == 0) return false;
+                if (linuxCapsMappedUsage == 0 && e.getRepeatCount() == 0) {
+                    linuxCapsMappedUsage = target;
+                    link.hidKey(PanelLink.PAGE_KEYBOARD, target, true);
+                }
+                return true;
+            }
+            if (linuxCapsMappedUsage != 0) {
+                int target = linuxCapsMappedUsage;
+                linuxCapsMappedUsage = 0;
+                link.hidKey(PanelLink.PAGE_KEYBOARD, target, false);
+                return true;
+            }
+            return false;
+        }
         if (code == KeyEvent.KEYCODE_FUNCTION || scan == 464) {
             linuxFnDown = down;
             return true;
@@ -778,6 +807,11 @@ public class MainActivity extends Activity {
 
     private void releaseLinuxFnKeys() {
         linuxFnDown = false;
+        if (linuxCapsMappedUsage != 0) {
+            int target = linuxCapsMappedUsage;
+            linuxCapsMappedUsage = 0;
+            if (link != null) link.hidKey(PanelLink.PAGE_KEYBOARD, target, false);
+        }
         if (linuxFnSuperHeld) {
             linuxFnSuperHeld = false;
             if (link != null) link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE3, false);

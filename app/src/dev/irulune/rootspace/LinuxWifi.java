@@ -263,7 +263,7 @@ final class LinuxWifi {
     }
 
     static void publish(Context c) {
-        File runDir = new File(Device.LINUX_ARCH.home(c), "run");
+        File runDir = new File(LinuxMachines.activeHome(c), "run");
         if (!runDir.isDirectory() && !runDir.mkdirs()) return;
         Snapshot s = snapshot(c);
         String json = toJson(s);

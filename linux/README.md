@@ -42,6 +42,20 @@ syscalls in userspace (using `memfd_create` on Android 10+ with `/dev/ashmem` fa
 socket under `PROOT_TMP_DIR`), which desktop apps and tools such as `fakeroot` rely on. You can
 disable it per next boot in **Settings → Linux → System V IPC (--sysvipc)**.
 
+## Separate machine environments
+
+Each machine created in **New Machine** owns an isolated `root/`, `run/`, `tmp/`, and `.installed`
+marker under `files/linux/arch/machines/<id>/` (the original `default` machine remains at
+`files/linux/arch/`). Deleting a non-default machine removes its directory in the background.
+
+## Hardware keyboards
+
+Android intercepts hardware `Fn` keys in firmware/OS before apps receive them, so unrooted apps
+cannot reliably detect `Fn` combos. Instead, Rootspace enables attached/pogo alphabetic keyboards in
+Linux mode (`Keyboard.setAllowInternal(true)`), provides an instant **Hardware Caps Lock key** remap
+(`Normal`, `Super / Meta`, `Ctrl`, `Alt`, `Escape`), and links directly to Android's **Physical
+keyboard** modifier settings in **Settings → Linux → Instant controls**.
+
 ## Android storage mount
 
 `app/src/dev/irulune/rootspace/AndroidStorageMount.java` bind-mounts Android storage into the

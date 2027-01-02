@@ -57,14 +57,21 @@ final class LinuxInstaller {
 
     private LinuxInstaller() { }
 
+    private static volatile String installingMachineId;
+
     static boolean isRunning() {
         return running;
+    }
+
+    static boolean isInstalling(String machineId) {
+        return running && machineId != null && machineId.equals(installingMachineId);
     }
 
     static void stop() {
         stopRequested = true;
     }
 
+    /** Shared tarball download folder so machines reuse the same download cache path. */
     static File archiveFile(Context c) {
         File dir = new File(Device.LINUX_ARCH.home(c), "downloads");
         dir.mkdirs();
@@ -72,12 +79,20 @@ final class LinuxInstaller {
     }
 
     static File rootDir(Context c) {
-        return new File(Device.LINUX_ARCH.home(c), "root");
+        return new File(LinuxMachines.activeHome(c), "root");
     }
 
     static boolean isInstalled(Context c) {
-        File home = Device.LINUX_ARCH.home(c);
-        return new File(home, MARKER).exists() && new File(home, "root/usr/bin/pacman").exists();
+        return isInstalled(LinuxMachines.activeHome(c));
+    }
+
+    static boolean isInstalled(Context c, LinuxMachines.Machine m) {
+        return isInstalled(LinuxMachines.home(c, m));
+    }
+
+    static boolean isInstalled(File home) {
+        return home != null && new File(home, MARKER).exists()
+                && new File(home, "root/usr/bin/pacman").exists();
     }
 
     static void startDownloadAndInstall(Context c) {
@@ -90,7 +105,11 @@ final class LinuxInstaller {
 
     private static synchronized void startInternal(Context app, Uri localUri) {
         if (running) return;
+        final String targetId = LinuxMachines.activeId(app);
+        final File targetHome = LinuxMachines.home(app, targetId);
+        final LinuxDesktop.Environment targetEnv = LinuxDesktop.environment(app);
         running = true;
+        installingMachineId = targetId;
         stopRequested = false;
         status.phase = localUri == null ? Phase.DOWNLOADING : Phase.EXTRACTING;
         status.done = 0;
@@ -100,6 +119,7 @@ final class LinuxInstaller {
 
         new Thread(() -> {
             try {
+                targetHome.mkdirs();
                 File archive = archiveFile(app);
                 if (localUri == null) {
                     download(archive);
@@ -108,7 +128,7 @@ final class LinuxInstaller {
                     status.phase = Phase.IDLE;
                     return;
                 }
-                File root = rootDir(app);
+                File root = new File(targetHome, "root");
                 status.phase = Phase.EXTRACTING;
                 status.done = 0;
                 status.detail = "Preparing root filesystem";
@@ -139,9 +159,9 @@ final class LinuxInstaller {
 
                 status.phase = Phase.CONFIGURING;
                 status.detail = "Configuring Arch Linux ARM";
-                configureRootfs(app, root, LinuxDesktop.environment(app));
+                configureRootfs(app, root, targetEnv);
 
-                Files.write(new File(Device.LINUX_ARCH.home(app), MARKER).toPath(),
+                Files.write(new File(targetHome, MARKER).toPath(),
                         "ok\n".getBytes(StandardCharsets.UTF_8));
                 // Clean up tarball after successful extraction to reclaim storage.
                 if (localUri == null && archive.exists()) archive.delete();
@@ -154,6 +174,7 @@ final class LinuxInstaller {
                 status.phase = Phase.FAILED;
             } finally {
                 running = false;
+                installingMachineId = null;
             }
         }, "linux-installer").start();
     }

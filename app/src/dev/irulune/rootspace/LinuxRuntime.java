@@ -56,7 +56,7 @@ final class LinuxRuntime {
         }
         long startedMs = System.currentTimeMillis();  // the zero of the guest's TIMING: lines
 
-        File home = Device.LINUX_ARCH.home(c);
+        File home = LinuxMachines.activeHome(c);
         File root = new File(home, "root");
         File runDir = new File(home, "run");
         File tmpDir = new File(home, "tmp");
@@ -265,7 +265,7 @@ final class LinuxRuntime {
     }
 
     static boolean isHibernated(Context c) {
-        return c != null && new File(Device.LINUX_ARCH.home(c), "run/hibernate.flag").isFile();
+        return c != null && new File(LinuxMachines.activeHome(c), "run/hibernate.flag").isFile();
     }
 
     /** Freezes (or thaws) every guest process in RAM (Suspend): the nearest thing to S3 without root. */
@@ -312,7 +312,7 @@ final class LinuxRuntime {
      */
     static synchronized int hibernate(Context c) {
         if (c == null) return 0;
-        File runDir = new File(Device.LINUX_ARCH.home(c), "run");
+        File runDir = new File(LinuxMachines.activeHome(c), "run");
         runDir.mkdirs();
         java.util.LinkedHashSet<String> apps = collectUserApps();
         try {
