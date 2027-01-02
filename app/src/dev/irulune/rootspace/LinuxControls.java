@@ -215,7 +215,7 @@ final class LinuxControls extends FrameLayout {
             pct.setText(m ? "Mute" : p + "%");
         });
 
-        android.app.AlertDialog dialog = Dialogs.builder(c)
+        android.app.Dialog dialog = Dialogs.builder(c)
                 .setTitle("Volume")
                 .setView(box)
                 .setNeutralButton(curMuted ? "Unmute" : "Mute", (d, w) -> LinuxVolume.toggleMute(c))
