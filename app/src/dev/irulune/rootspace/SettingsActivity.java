@@ -1569,6 +1569,13 @@ public final class SettingsActivity extends Activity {
                                 .setNegativeButton("Later", null)
                                 .show();
                     });
+            ui.switchRow(g, "VirGL 3D (experimental)",
+                    "Unrooted Mali/GLES 3D via Mesa virpipe and /run/rootspace/virgl.sock (falls back to software GL if absent)",
+                    LinuxGpuConfig.virglEnabled(this),
+                    (button, checked) -> {
+                        LinuxGpuConfig.setVirglEnabled(this, checked);
+                        button.post(this::render);
+                    });
             boolean sharedA = AndroidStorageMount.isUsingSharedStorage(this);
             String bindA = AndroidStorageMount.currentBindPath(this);
             row(g, "Android storage (A:)",

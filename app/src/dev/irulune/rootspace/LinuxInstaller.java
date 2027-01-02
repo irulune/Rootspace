@@ -524,7 +524,7 @@ final class LinuxInstaller {
 
         writeSessionScript(new File(localBin, "rootspace-linux-session"), env,
                 res, LinuxDesktop.useVulkanZink(c), LinuxDesktop.fpsCap(c), dpi,
-                true, LinuxDesktop.waylandHost(c));
+                true, LinuxDesktop.waylandHost(c), LinuxGpuConfig.virglEnabled(c));
     }
 
     private static void writeDesktopSeeds(File root, LinuxDesktop.Environment env) throws IOException {
@@ -798,9 +798,16 @@ final class LinuxInstaller {
     static void writeSessionScript(File script, LinuxDesktop.Environment env,
                                    LinuxDesktop.Resolution res, boolean vulkanZink, int fps,
                                    int dpi, boolean nativeBoot, boolean waylandHost) throws IOException {
+        writeSessionScript(script, env, res, vulkanZink, fps, dpi, nativeBoot, waylandHost, false);
+    }
+
+    static void writeSessionScript(File script, LinuxDesktop.Environment env,
+                                   LinuxDesktop.Resolution res, boolean vulkanZink, int fps,
+                                   int dpi, boolean nativeBoot, boolean waylandHost,
+                                   boolean virgl3d) throws IOException {
         // Only enable Zink when a real hardware Vulkan ICD is present (never lavapipe/swrast,
         // which would stack OpenGL -> Zink -> lavapipe -> CPU double emulation).
-        String gpuEnv = LinuxGpuConfig.sessionEnvSnippet(vulkanZink);
+        String gpuEnv = LinuxGpuConfig.sessionEnvSnippet(vulkanZink, virgl3d);
 
         String extraEnsure = env == LinuxDesktop.Environment.HYPRLAND
                 ? "if ! command -v cage >/dev/null 2>&1; then\n"

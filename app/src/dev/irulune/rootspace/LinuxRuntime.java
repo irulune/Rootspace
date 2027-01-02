@@ -22,9 +22,11 @@ final class LinuxRuntime {
     static final String PROOT_BIN = "libproot.so";
     static final String PROOT_LOADER = "libprootloader.so";
     static final String BRIDGE_BIN = "liblinuxbridge.so";
+    static final String VIRGL_BIN = "libvirglserver.so";
 
     private static Process displayProc;
     private static Process guestProc;
+    private static Process virglProc;
 
     private LinuxRuntime() { }
 
@@ -104,6 +106,28 @@ final class LinuxRuntime {
         } catch (IOException e) {
             Log.e(TAG, "Cannot start liblinuxdisplay.so", e);
             return Kernel.State.FAILED;
+        }
+
+        // Optional host-side VirGL vtest server for unrooted Mali GLES 3D (off by default).
+        if (LinuxGpuConfig.virglEnabled(c)) {
+            File virglExe = new File(libDir, VIRGL_BIN);
+            if (virglExe.exists()) {
+                File virglSock = new File(runDir, "virgl.sock");
+                virglSock.delete();
+                try {
+                    virglProc = new ProcessBuilder(virglExe.getPath(),
+                            "--socket-path", virglSock.getPath(), "--use-gles")
+                            .directory(home)
+                            .redirectErrorStream(true)
+                            .redirectOutput(new File(home, "linux-virgl.log"))
+                            .start();
+                    Log.i(TAG, "Started VirGL server on " + virglSock.getPath());
+                } catch (IOException e) {
+                    Log.w(TAG, "Cannot start " + VIRGL_BIN + "; guest will fall back to software GL", e);
+                }
+            } else {
+                Log.i(TAG, "VirGL enabled but " + virglExe + " is not bundled; guest will fall back to software GL");
+            }
         }
 
         // Refresh session script with currently selected DE / resolution / GPU setting.
@@ -334,6 +358,10 @@ final class LinuxRuntime {
             displayProc.destroy();
             displayProc = null;
         }
+        if (virglProc != null) {
+            virglProc.destroy();
+            virglProc = null;
+        }
     }
 
     /** Sends a single HID key tap into the guest session (used by LinuxControls toolbar). */
@@ -347,6 +375,7 @@ final class LinuxRuntime {
         return exe.endsWith("/" + DISPLAY_BIN)
                 || exe.endsWith("/" + PROOT_BIN)
                 || exe.endsWith("/" + PROOT_LOADER)
-                || exe.endsWith("/" + BRIDGE_BIN);
+                || exe.endsWith("/" + BRIDGE_BIN)
+                || exe.endsWith("/" + VIRGL_BIN);
     }
 }
