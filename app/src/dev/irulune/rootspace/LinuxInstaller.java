@@ -796,10 +796,13 @@ final class LinuxInstaller {
                 : "    unset DISPLAY\n"
                 + "    WAYLAND_DISPLAY=wayland-rootspace WLR_BACKENDS=wayland WLR_RENDERER=pixman "
                 + "XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway dbus-run-session sway\n";
+        String startClipboard = "    [ -x /usr/local/bin/rootspace-clipboard ] && { /usr/local/bin/rootspace-clipboard & CLIP_PID=$!; }\n";
         String preDesktop = xfce
                 ? "    (command -v xrdb >/dev/null 2>&1 && [ -f /root/.Xresources ] && xrdb -merge /root/.Xresources) &\n"
-                + "    [ -x /usr/local/bin/rootspace-clipboard ] && { /usr/local/bin/rootspace-clipboard & CLIP_PID=$!; }\n"
-                : "";
+                + startClipboard
+                // Sockets left by an earlier session would be picked up instead of Sway's new one.
+                : "    rm -f /tmp/runtime-user/wayland-[0-9]* /tmp/runtime-0/wayland-[0-9]*\n"
+                + startClipboard;
         String fpsArg = fps > 0 ? " --fps " + fps : " --fps \"${ROOTSPACE_DISPLAY_HZ:-60}\"";
         return "if [ -x /usr/local/bin/rootspace-wlhost ]; then\n"
                 + "  if ! " + checkCmd + "; then\n"
