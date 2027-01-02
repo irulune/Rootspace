@@ -907,9 +907,12 @@ static void serve_panel_client(int fd) {
                     uint64_t in_ns = atomic_exchange_explicit(&g_pending_input_ns, 0, memory_order_acq_rel);
                     if (in_ns != 0 && end_ns >= in_ns) {
                         uint64_t lag = end_ns - in_ns;
-                        stat_in_samples++;
-                        stat_in_ns_sum += lag;
-                        if (lag > stat_in_ns_max) stat_in_ns_max = lag;
+                        /* Ignore stale timestamps that sat idle until an unrelated frame (e.g. 1 Hz clock tick). */
+                        if (lag <= 200000000ull) {
+                            stat_in_samples++;
+                            stat_in_ns_sum += lag;
+                            if (lag > stat_in_ns_max) stat_in_ns_max = lag;
+                        }
                     }
                     if ((end_ns - stat_win_start_ns) >= 1000000000ull) {
                         double win_s = (double)(end_ns - stat_win_start_ns) / 1e9;

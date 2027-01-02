@@ -64,6 +64,12 @@ final class LinuxControls extends FrameLayout {
         addKey(keys, "PgUp", "Page up", 0x4B);
         addKey(keys, "PgDn", "Page down", 0x4E);
         addKey(keys, "Del", "Delete", 0x4C);
+        if (LinuxDesktop.environment(c) == LinuxDesktop.Environment.SWAY) {
+            key(keys, "Term", "Open terminal (Super+Return)")
+                    .setOnClickListener(v -> tapCombo(MODIFIERS[2], 0x28));
+            key(keys, "Apps", "Open launcher (Super+D)")
+                    .setOnClickListener(v -> tapCombo(MODIFIERS[2], 0x07));
+        }
         key(keys, "Settings", "Settings").setOnClickListener(v -> c.startActivity(
                 new Intent(c, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
 
@@ -462,6 +468,15 @@ final class LinuxControls extends FrameLayout {
         link.keyPair(page, usage, true, usage, false);
         if (shift) link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE1, false);
         for (int i = 0; i < 3; i++) setModifier(i, false);
+    }
+
+    private void tapCombo(int modUsage, int keyUsage) {
+        PanelLink link = linkProvider.get();
+        if (link == null) return;
+        for (int i = 0; i < 3; i++) setModifier(i, false);
+        link.hidKey(PanelLink.PAGE_KEYBOARD, modUsage, true);
+        link.keyPair(PanelLink.PAGE_KEYBOARD, keyUsage, true, keyUsage, false);
+        link.hidKey(PanelLink.PAGE_KEYBOARD, modUsage, false);
     }
 
     private int dp(float v) {

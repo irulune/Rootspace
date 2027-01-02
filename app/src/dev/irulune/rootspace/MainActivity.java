@@ -731,11 +731,68 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean linuxFnDown, linuxFnSuperHeld, linuxFnAltHeld;
+
+    private boolean handleLinuxFnKey(KeyEvent e) {
+        if (!Device.current(this).linux() || link == null) return false;
+        int action = e.getAction();
+        boolean down = action == KeyEvent.ACTION_DOWN;
+        boolean up = action == KeyEvent.ACTION_UP;
+        if (!down && !up) return false;
+        int code = e.getKeyCode();
+        int scan = e.getScanCode();
+        if (code == KeyEvent.KEYCODE_FUNCTION || scan == 464) {
+            linuxFnDown = down;
+            return true;
+        }
+        boolean fnActive = linuxFnDown || e.isFunctionPressed();
+        if (code == KeyEvent.KEYCODE_X) {
+            if (down && (fnActive || linuxFnSuperHeld)) {
+                if (!linuxFnSuperHeld && e.getRepeatCount() == 0) {
+                    linuxFnSuperHeld = true;
+                    link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE3, true);
+                }
+                return true;
+            }
+            if (up && linuxFnSuperHeld) {
+                linuxFnSuperHeld = false;
+                link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE3, false);
+                return true;
+            }
+        } else if (code == KeyEvent.KEYCODE_COMMA) {
+            if (down && (fnActive || linuxFnAltHeld)) {
+                if (!linuxFnAltHeld && e.getRepeatCount() == 0) {
+                    linuxFnAltHeld = true;
+                    link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE2, true);
+                }
+                return true;
+            }
+            if (up && linuxFnAltHeld) {
+                linuxFnAltHeld = false;
+                link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE2, false);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void releaseLinuxFnKeys() {
+        linuxFnDown = false;
+        if (linuxFnSuperHeld) {
+            linuxFnSuperHeld = false;
+            if (link != null) link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE3, false);
+        }
+        if (linuxFnAltHeld) {
+            linuxFnAltHeld = false;
+            if (link != null) link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE2, false);
+        }
+    }
+
     @Override
     public boolean dispatchKeyShortcutEvent(KeyEvent e) {
         // Android can offer a chord here instead of dispatchKeyEvent. System-reserved
         // shortcuts that never reach this window remain Android's.
-        if (!watch && !mac && link != null && (gamepad.key(e) || panel.mouseKey(e) || link.keyboard.key(e))) return true;
+        if (!watch && !mac && link != null && (handleLinuxFnKey(e) || gamepad.key(e) || panel.mouseKey(e) || link.keyboard.key(e))) return true;
         return super.dispatchKeyShortcutEvent(e);
     }
 
@@ -766,7 +823,7 @@ public class MainActivity extends Activity {
         }
         // A physical keyboard's Back and volume keys belong to that keyboard, not
         // the host navigation bar or the phone's volume rocker.
-        if (!watch && !mac && link != null && (gamepad.key(e) || panel.mouseKey(e) || link.keyboard.key(e))) return true;
+        if (!watch && !mac && link != null && (handleLinuxFnKey(e) || gamepad.key(e) || panel.mouseKey(e) || link.keyboard.key(e))) return true;
         // Before Android 13 back is a key (from 13 on, onCreate's callback has it), with nothing
         // of the gesture before its end.
         if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
@@ -861,6 +918,7 @@ public class MainActivity extends Activity {
 
     private void inputFocus(boolean focused) {
         syncKeyCapture();
+        if (!focused) releaseLinuxFnKeys();
         if (watch || mac || link == null) return;
         if (tv && panel != null) panel.tvInputFocus(focused);
         link.keyboard.focus(focused);

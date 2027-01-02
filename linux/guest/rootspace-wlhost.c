@@ -195,6 +195,45 @@ static inline void convert_row(uint32_t *dst, const uint32_t *src, uint32_t n, b
     }
 }
 
+/* Converts BGRA/BGRX row to opaque RGBA in-place and returns true if any pixel changed. */
+static inline bool convert_row_opaque_diff(uint32_t *dst, const uint32_t *src,
+                                           uint32_t n, uint32_t width) {
+    uint32_t i = 0;
+    bool changed = false;
+#if defined(__aarch64__)
+    static const uint8_t perm_bytes[16] = {
+        2, 1, 0, 3,  6, 5, 4, 7,  10, 9, 8, 11,  14, 13, 12, 15
+    };
+    const uint8x16_t perm = vld1q_u8(perm_bytes);
+    const uint8x16_t alpha = vreinterpretq_u8_u32(vdupq_n_u32(0xFF000000u));
+    for (; i + 4u <= n; i += 4u) {
+        uint8x16_t v = vld1q_u8((const uint8_t *)(src + i));
+        uint8x16_t out = vorrq_u8(vqtbl1q_u8(v, perm), alpha);
+        uint8x16_t old = vld1q_u8((const uint8_t *)(dst + i));
+        uint8x16_t diff = veorq_u8(out, old);
+        if (vmaxvq_u32(vreinterpretq_u32_u8(diff)) != 0u) {
+            vst1q_u8((uint8_t *)(dst + i), out);
+            changed = true;
+        }
+    }
+#endif
+    for (; i < n; i++) {
+        uint32_t p = src[i];
+        uint32_t out = 0xFF000000u | (p & 0x0000FF00u) | ((p >> 16) & 0xFFu) | ((p & 0xFFu) << 16);
+        if (dst[i] != out) {
+            dst[i] = out;
+            changed = true;
+        }
+    }
+    for (; i < width; i++) {
+        if (dst[i] != 0xFF000000u) {
+            dst[i] = 0xFF000000u;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 /* Exact round((x) / 255) for 0 <= x <= 255*255 with no division instruction. */
 static inline uint32_t fast_div255(uint32_t x) {
     uint32_t t = x + 128u;
@@ -496,7 +535,8 @@ static void redraw_cursor_band(int32_t old_y0, int32_t old_y1, bool had_old) {
 
 static void set_focus(struct surface *s);
 
-static void copy_toplevel_and_publish(struct wl_shm_buffer *shm, uint32_t y0, uint32_t y1) {
+static void copy_toplevel_and_publish(struct wl_shm_buffer *shm, uint32_t y0, uint32_t y1,
+                                      bool force_full) {
     int32_t stride = wl_shm_buffer_get_stride(shm);
     int32_t bw = wl_shm_buffer_get_width(shm);
     int32_t bh = wl_shm_buffer_get_height(shm);
@@ -517,8 +557,8 @@ static void copy_toplevel_and_publish(struct wl_shm_buffer *shm, uint32_t y0, ui
     int nspans = collect_overlay_spans(y0, y1, spans, true, &overflow);
 
     _Atomic uint32_t *seq = (_Atomic uint32_t *)&host.hdr->seq;
-    uint32_t odd = atomic_load_explicit(seq, memory_order_relaxed);
-    odd = (odd & 1u) ? odd : (odd + 1u);
+    uint32_t prev_seq = atomic_load_explicit(seq, memory_order_relaxed);
+    uint32_t odd = (prev_seq & 1u) ? prev_seq : (prev_seq + 1u);
     atomic_store_explicit(seq, odd, memory_order_release);
     atomic_thread_fence(memory_order_release);
 
@@ -526,17 +566,77 @@ static void copy_toplevel_and_publish(struct wl_shm_buffer *shm, uint32_t y0, ui
     const uint8_t *src = wl_shm_buffer_get_data(shm);
     uint32_t *fb_px = (uint32_t *)host.pixels;
     size_t row_bytes = (size_t)host.width * 4u;
+    uint32_t actual_y0 = host.height;
+    uint32_t actual_y1 = 0u;
+    bool diff_check = !force_full && (y1 - y0 >= host.height / 2u);
 
     if (nspans == 0 && !overflow) {
         /* Fast path: no overlay intersects [y0, y1); convert directly into fb0.raw. */
-        for (uint32_t y = y0; y < y1; y++) {
-            uint32_t *dst = fb_px + (size_t)y * host.width;
-            uint32_t n = y < h ? w : 0;
-            if (n) convert_row(dst, (const uint32_t *)(src + (size_t)y * (size_t)stride), n, true);
-            for (uint32_t x = n; x < host.width; x++) dst[x] = 0xFF000000u;
+        if (diff_check) {
+            for (uint32_t y = y0; y < y1; y++) {
+                uint32_t *dst = fb_px + (size_t)y * host.width;
+                uint32_t n = y < h ? w : 0;
+                if (convert_row_opaque_diff(dst, (const uint32_t *)(src + (size_t)y * (size_t)stride), n, host.width)) {
+                    if (y < actual_y0) actual_y0 = y;
+                    actual_y1 = y + 1u;
+                    host.row_stale[y] = 1;
+                }
+            }
+        } else {
+            for (uint32_t y = y0; y < y1; y++) {
+                uint32_t *dst = fb_px + (size_t)y * host.width;
+                uint32_t n = y < h ? w : 0;
+                if (n) convert_row(dst, (const uint32_t *)(src + (size_t)y * (size_t)stride), n, true);
+                for (uint32_t x = n; x < host.width; x++) dst[x] = 0xFF000000u;
+            }
+            memset(host.row_stale + y0, 1, y1 - y0);
+            actual_y0 = y0;
+            actual_y1 = y1;
         }
-        memset(host.row_stale + y0, 1, y1 - y0);
         wl_shm_buffer_end_access(shm);
+    } else if (diff_check) {
+        /* Hybrid diff path: skip unchanged clean and overlay rows; re-blend only dirty overlay rows. */
+        bool overlay_dirty = false;
+        for (uint32_t y = y0; y < y1; y++) {
+            size_t off = (size_t)y * host.width;
+            uint32_t n = y < h ? w : 0;
+            const uint32_t *srow = (const uint32_t *)(src + (size_t)y * (size_t)stride);
+            bool hit = overflow || row_in_spans(y, spans, nspans);
+            if (!hit) {
+                if (convert_row_opaque_diff(fb_px + off, srow, n, host.width)) {
+                    if (y < actual_y0) actual_y0 = y;
+                    actual_y1 = y + 1u;
+                    host.row_stale[y] = 1;
+                }
+            } else {
+                uint32_t *tdst = host.top_pixels + off;
+                bool changed = convert_row_opaque_diff(tdst, srow, n, host.width);
+                if (changed || host.row_stale[y]) {
+                    memcpy(fb_px + off, tdst, row_bytes);
+                    host.row_stale[y] = 0;
+                    struct surface *pop;
+                    wl_list_for_each(pop, &host.popups, popup_link) {
+                        if (!pop->mapped || !pop->rgba) continue;
+                        int32_t ox = 0, oy = 0;
+                        surface_abs_pos(pop, &ox, &oy);
+                        blend_overlay_rows(fb_px, y, y + 1u, pop->rgba, ox, oy,
+                                           pop->width, pop->height, pop->is_opaque);
+                    }
+                    if (host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
+                        int32_t cx = (int32_t)host.px - host.cursor_hx;
+                        int32_t cy = (int32_t)host.py - host.cursor_hy;
+                        blend_overlay_rows(fb_px, y, y + 1u, host.cursor_surface->rgba, cx, cy,
+                                           host.cursor_surface->width, host.cursor_surface->height,
+                                           host.cursor_surface->is_opaque);
+                    }
+                    if (y < actual_y0) actual_y0 = y;
+                    actual_y1 = y + 1u;
+                    overlay_dirty = true;
+                }
+            }
+        }
+        wl_shm_buffer_end_access(shm);
+        if (overlay_dirty) update_cursor_drawn_state();
     } else {
         /* Hybrid path: direct single-copy conversion for clean rows, backing copy only on overlay rows. */
         for (uint32_t y = y0; y < y1; y++) {
@@ -574,9 +674,16 @@ static void copy_toplevel_and_publish(struct wl_shm_buffer *shm, uint32_t y0, ui
                                host.cursor_surface->is_opaque);
         }
         update_cursor_drawn_state();
+        actual_y0 = y0;
+        actual_y1 = y1;
     }
 
-    ilfb_record_damage(host.hdr, odd + 1u, y0, y1);
+    if (actual_y0 >= actual_y1) {
+        /* No pixel actually changed; restore previous even sequence and skip publish/wakeup. */
+        atomic_store_explicit(seq, prev_seq, memory_order_release);
+        return;
+    }
+    ilfb_record_damage(host.hdr, odd + 1u, actual_y0, actual_y1);
     atomic_store_explicit(seq, odd + 1u, memory_order_release);
     syscall(SYS_futex, (int *)seq, FUTEX_WAKE, INT_MAX, NULL, NULL, 0);
 }
@@ -677,11 +784,12 @@ static void surface_commit(struct wl_client *c, struct wl_resource *r) {
                     if (ry0 < ry1) publish_rect((uint32_t)ry0, (uint32_t)ry1);
                 }
             } else if (s->toplevel) {
+                bool force_full = (host.shown != s);
                 int64_t y0 = s->damage_y0, y1 = s->damage_y1;
-                if (host.shown != s || y0 >= y1) { y0 = 0; y1 = (int64_t)host.height; }
+                if (force_full || y0 >= y1) { y0 = 0; y1 = (int64_t)host.height; }
                 if (y0 < 0) y0 = 0;
                 if (y1 > (int64_t)host.height) y1 = (int64_t)host.height;
-                if (y0 < y1) copy_toplevel_and_publish(shm, (uint32_t)y0, (uint32_t)y1);
+                if (y0 < y1) copy_toplevel_and_publish(shm, (uint32_t)y0, (uint32_t)y1, force_full);
                 host.shown = s;
                 s->mapped = true;
                 set_focus(s);

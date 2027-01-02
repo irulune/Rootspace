@@ -554,6 +554,58 @@ final class LinuxInstaller {
                     writeIfChanged(stub, "[Desktop Entry]\nHidden=true\n");
                 }
             }
+        } else if (env == LinuxDesktop.Environment.SWAY) {
+            File swayDir = new File(root, "root/.config/sway");
+            File swayConf = new File(swayDir, "config");
+            if (!swayConf.exists()) {
+                swayDir.mkdirs();
+                writeIfChanged(swayConf,
+                        "set $mod Mod4\n"
+                        + "set $term foot\n"
+                        + "set $menu wofi --show drun\n"
+                        + "output * bg #1e2430 solid_color\n"
+                        + "default_border pixel 2\n"
+                        + "gaps inner 4\n"
+                        + "floating_modifier $mod normal\n"
+                        + "bindsym $mod+Return exec $term\n"
+                        + "bindsym $mod+q exec $term\n"
+                        + "bindsym $mod+d exec $menu\n"
+                        + "bindsym $mod+r exec $menu\n"
+                        + "bindsym $mod+Shift+q kill\n"
+                        + "bindsym $mod+c kill\n"
+                        + "bindsym $mod+Shift+c reload\n"
+                        + "bindsym $mod+Shift+e exit\n"
+                        + "bindsym $mod+f fullscreen\n"
+                        + "bindsym $mod+Shift+space floating toggle\n"
+                        + "bindsym $mod+Left focus left\n"
+                        + "bindsym $mod+Down focus down\n"
+                        + "bindsym $mod+Up focus up\n"
+                        + "bindsym $mod+Right focus right\n"
+                        + "bindsym $mod+Shift+Left move left\n"
+                        + "bindsym $mod+Shift+Down move down\n"
+                        + "bindsym $mod+Shift+Up move up\n"
+                        + "bindsym $mod+Shift+Right move right\n"
+                        + "bindsym $mod+1 workspace number 1\n"
+                        + "bindsym $mod+2 workspace number 2\n"
+                        + "bindsym $mod+3 workspace number 3\n"
+                        + "bindsym $mod+4 workspace number 4\n"
+                        + "bindsym $mod+5 workspace number 5\n"
+                        + "bindsym $mod+Shift+1 move container to workspace number 1\n"
+                        + "bindsym $mod+Shift+2 move container to workspace number 2\n"
+                        + "bindsym $mod+Shift+3 move container to workspace number 3\n"
+                        + "bindsym $mod+Shift+4 move container to workspace number 4\n"
+                        + "bindsym $mod+Shift+5 move container to workspace number 5\n"
+                        + "bar {\n"
+                        + "  position top\n"
+                        + "  status_command while date +'%Y-%m-%d %H:%M:%S'; do sleep 1; done\n"
+                        + "  colors {\n"
+                        + "    statusline #e6edf3\n"
+                        + "    background #161b22\n"
+                        + "    inactive_workspace #161b22 #161b22 #8b949e\n"
+                        + "    focused_workspace #388bfd #1f6feb #ffffff\n"
+                        + "  }\n"
+                        + "}\n");
+            }
         } else if (env == LinuxDesktop.Environment.HYPRLAND) {
             File hyprDir = new File(root, "root/.config/hypr");
             File hyprConf = new File(hyprDir, "hyprland.conf");
@@ -767,6 +819,10 @@ final class LinuxInstaller {
                 + "        chown -R \"$_U\" \"$_H/.config\" /tmp/runtime-user 2>/dev/null || true\n"
                 + "        touch \"$_H/.rootspace_seeded\"\n"
                 + "      fi\n"
+                + (xfce ? "" : "      if [ -f /root/.config/sway/config ] && [ ! -f \"$_H/.config/sway/config\" ]; then\n"
+                + "        mkdir -p \"$_H/.config/sway\" && cp /root/.config/sway/config \"$_H/.config/sway/config\"\n"
+                + "        chown -R \"$_U\" \"$_H/.config/sway\" 2>/dev/null || true\n"
+                + "      fi\n")
                 + "      mkdir -p \"$_H/.config/gtk-3.0\" && (grep -q \"file:///mnt/android\" \"$_H/.config/gtk-3.0/bookmarks\" 2>/dev/null || echo \"file:///mnt/android Android%20(A:)\" >> \"$_H/.config/gtk-3.0/bookmarks\")\n"
                 + "      mkdir -p \"$_H/.config/pulse\"\n"
                 + "      printf 'default-server = unix:/tmp/pulse-native\\nautospawn = no\\n' > \"$_H/.config/pulse/client.conf\"\n"
@@ -815,7 +871,13 @@ final class LinuxInstaller {
                 + "  rm -f /var/lib/pacman/db.lck\n"
                 + "  pacman -S --noconfirm --needed cage || true\n"
                 + "fi\n"
-                : "";
+                : (env == LinuxDesktop.Environment.SWAY
+                ? "if ! command -v swaybg >/dev/null 2>&1; then\n"
+                + "  echo \"[2/3] Installing swaybg (wallpaper daemon for Sway)...\"\n"
+                + "  rm -f /var/lib/pacman/db.lck\n"
+                + "  pacman -S --noconfirm --needed swaybg || true\n"
+                + "fi\n"
+                : "");
 
         String content = "#!/bin/bash\n"
                 + "# SPDX-License-Identifier: GPL-3.0-or-later\n"

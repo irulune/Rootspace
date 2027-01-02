@@ -26,7 +26,7 @@ final class LinuxDesktop {
                 "xorg-server-xvfb xorg-xauth plasma-desktop konsole dolphin dbus mesa libxtst ttf-dejavu sudo",
                 "dbus-run-session startplasma-x11", false),
         SWAY("sway", "Sway", "Not tested",
-                "xorg-server-xvfb xorg-xauth sway foot wofi polkit dbus mesa libxtst ttf-dejavu sudo",
+                "xorg-server-xvfb xorg-xauth sway swaybg foot wofi polkit dbus mesa libxtst ttf-dejavu sudo",
                 "export WLR_BACKENDS=x11\nexport WLR_NO_HARDWARE_CURSORS=1\nexport WLR_RENDERER_ALLOW_SOFTWARE=1\nexport WLR_RENDERER=pixman\nexport XDG_SESSION_TYPE=wayland\nexport XDG_CURRENT_DESKTOP=sway\ndbus-run-session sway", true),
         HYPRLAND("hyprland", "Hyprland", "Does not work on Android: needs a graphics device apps cannot use",
                 "xorg-server-xvfb xorg-xauth hyprland cage foot wofi polkit dbus mesa libxtst ttf-dejavu sudo",
