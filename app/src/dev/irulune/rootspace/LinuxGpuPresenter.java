@@ -188,6 +188,8 @@ final class LinuxGpuPresenter {
                 consecutiveFailures++;
                 if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) disabled = true;
                 return false;
+            } finally {
+                if (currentOwner == Thread.currentThread()) unbindCurrentLocked();
             }
             return ok;
         }
@@ -220,6 +222,8 @@ final class LinuxGpuPresenter {
                 Log.w(TAG, "GPU redraw exception; releasing", t);
                 releaseLocked();
                 return false;
+            } finally {
+                if (currentOwner == Thread.currentThread()) unbindCurrentLocked();
             }
         }
     }
