@@ -34,7 +34,13 @@ static int send_all(int fd, const void *p, size_t n) {
 }
 
 static int silent(const unsigned char *p, size_t n) {
-    while (n--) if (*p++) return 0;
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t w;
+        memcpy(&w, p + i, 8);
+        if (w) return 0;
+    }
+    for (; i < n; i++) if (p[i]) return 0;
     return 1;
 }
 
@@ -55,6 +61,14 @@ static void *relay(void *arg) {
     size_t have = 0;
     int fifo = -1, client = -1;
     for (;;) {
+        struct stat now, held;
+        /* The guest recreates the FIFO at each start, which can be after we opened the old one. */
+        if (fifo >= 0 && (stat(fifo_path, &now) || fstat(fifo, &held)
+                || now.st_ino != held.st_ino || now.st_dev != held.st_dev)) {
+            close(fifo);
+            fifo = -1;
+            have = 0;
+        }
         if (fifo < 0) { /* PulseAudio makes the FIFO when it starts */
             struct stat st;
             if (!stat(fifo_path, &st) && S_ISFIFO(st.st_mode))
