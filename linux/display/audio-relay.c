@@ -61,6 +61,14 @@ static void *relay(void *arg) {
     size_t have = 0;
     int fifo = -1, client = -1;
     for (;;) {
+        struct stat now, held;
+        /* The guest recreates the FIFO at each start, which can be after we opened the old one. */
+        if (fifo >= 0 && (stat(fifo_path, &now) || fstat(fifo, &held)
+                || now.st_ino != held.st_ino || now.st_dev != held.st_dev)) {
+            close(fifo);
+            fifo = -1;
+            have = 0;
+        }
         if (fifo < 0) { /* PulseAudio makes the FIFO when it starts */
             struct stat st;
             if (!stat(fifo_path, &st) && S_ISFIFO(st.st_mode))
