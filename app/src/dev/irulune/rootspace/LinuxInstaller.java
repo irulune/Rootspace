@@ -540,7 +540,7 @@ final class LinuxInstaller {
         LinuxDesktop.Resolution res = LinuxDesktop.resolution(c);
         int dpi = LinuxScale.dpi(c, res);
         LinuxScale.writeHostConfigs(root, dpi);
-        writeDesktopSeeds(root, env);
+        writeDesktopSeeds(root, env, res);
         AndroidStorageMount.writeGuestBookmarks(root);
 
         writeSessionScript(new File(localBin, "rootspace-linux-session"), env,
@@ -548,7 +548,8 @@ final class LinuxInstaller {
                 true, LinuxDesktop.waylandHost(c), LinuxGpuConfig.virglEnabled(c));
     }
 
-    private static void writeDesktopSeeds(File root, LinuxDesktop.Environment env) throws IOException {
+    private static void writeDesktopSeeds(File root, LinuxDesktop.Environment env,
+                                          LinuxDesktop.Resolution res) throws IOException {
         File localBin = new File(root, "usr/local/bin");
         localBin.mkdirs();
         File desktopScript = new File(localBin, "rootspace-desktop");
@@ -584,6 +585,7 @@ final class LinuxInstaller {
                         "set $mod Mod4\n"
                         + "set $term foot\n"
                         + "set $menu wofi --show drun\n"
+                        + "output * resolution " + res.width + "x" + res.height + "\n"
                         + "output * bg #1e2430 solid_color\n"
                         + "default_border pixel 2\n"
                         + "gaps inner 4\n"
@@ -843,6 +845,14 @@ final class LinuxInstaller {
                 + (xfce ? "" : "      if [ -f /root/.config/sway/config ] && [ ! -f \"$_H/.config/sway/config\" ]; then\n"
                 + "        mkdir -p \"$_H/.config/sway\" && cp /root/.config/sway/config \"$_H/.config/sway/config\"\n"
                 + "        chown -R \"$_U\" \"$_H/.config/sway\" 2>/dev/null || true\n"
+                + "      fi\n"
+                + "      if [ -f \"$_H/.config/sway/config\" ]; then\n"
+                + "        if grep -q '^output \\* resolution ' \"$_H/.config/sway/config\"; then\n"
+                + "          sed -i 's/^output \\* resolution .*/output * resolution " + res.width + "x" + res.height + "/' \"$_H/.config/sway/config\"\n"
+                + "        else\n"
+                + "          printf '\\noutput * resolution " + res.width + "x" + res.height + "\\n' >> \"$_H/.config/sway/config\"\n"
+                + "        fi\n"
+                + "        chown \"$_U\" \"$_H/.config/sway/config\" 2>/dev/null || true\n"
                 + "      fi\n")
                 + "      mkdir -p \"$_H/.config/gtk-3.0\" && (grep -q \"file:///mnt/android\" \"$_H/.config/gtk-3.0/bookmarks\" 2>/dev/null || echo \"file:///mnt/android Android%20(A:)\" >> \"$_H/.config/gtk-3.0/bookmarks\")\n"
                 + "      mkdir -p \"$_H/.config/pulse\"\n"

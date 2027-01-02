@@ -1644,14 +1644,15 @@ public final class SettingsActivity extends Activity {
                         })
                         .setNegativeButton(android.R.string.cancel, null)
                         .show());
-            row(live, "Android physical keyboard settings",
-                    "Remap modifier keys at the OS level (Ctrl, Alt, Meta, Caps Lock)",
-                    v -> {
-                        try {
-                            startActivity(new Intent(Settings.ACTION_HARD_KEYBOARD_SETTINGS));
-                        } catch (ActivityNotFoundException ignored) { }
-                    });
-            ui.footer(live, "Applies immediately. Note: unrooted Android apps cannot see hardware Fn keys because firmware/Android intercepts Fn; remap Caps Lock above or use Android's Physical keyboard settings.");
+            int curSuper = LinuxDesktop.customSuperKey(this);
+            row(live, "Custom Super / Meta key",
+                    curSuper == 0 ? "Tap to bind any physical key" : LinuxDesktop.describeEncodedKey(curSuper),
+                    v -> captureHardwareKeyDialog("Bind Super / Meta key", true));
+            int curAlt = LinuxDesktop.customAltKey(this);
+            row(live, "Custom Alt key",
+                    curAlt == 0 ? "Tap to bind any physical key" : LinuxDesktop.describeEncodedKey(curAlt),
+                    v -> captureHardwareKeyDialog("Bind Alt key", false));
+            ui.footer(live, "Applies immediately. Bind any physical key Android delivers to Rootspace (no Android Settings page needed). Hardware Fn keys are intercepted by firmware before apps see them.");
         }
         if (current == Device.PHONE && current.installed(this))
             row(g, getString(R.string.safe_start), getString(R.string.safe_detail), v -> safeStart());
@@ -3499,6 +3500,37 @@ public final class SettingsActivity extends Activity {
     }
 
     private boolean startingSafe;
+
+    private void captureHardwareKeyDialog(String title, boolean isSuper) {
+        Dialogs.Modal[] holder = new Dialogs.Modal[1];
+        Dialogs.Modal dialog = Dialogs.builder(this)
+                .setTitle(title)
+                .setMessage("Press any key on your hardware keyboard now.\n\n"
+                        + "Note: firmware intercepts Fn before Android sees it. "
+                        + "Try Caps Lock, Search, Globe, Menu, Right Ctrl, or Right Alt.")
+                .setNeutralButton("Clear", (d, w) -> {
+                    if (isSuper) LinuxDesktop.setCustomSuperKey(this, 0);
+                    else LinuxDesktop.setCustomAltKey(this, 0);
+                    render();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        holder[0] = dialog;
+        dialog.setOnKeyListener((d, keyCode, event) -> {
+            if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.getScanCode() == 0) return false;
+            if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP
+                    || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) return false;
+            int encoded = LinuxDesktop.encodeHardwareKey(keyCode, event.getScanCode());
+            if (encoded == 0) return false;
+            if (isSuper) LinuxDesktop.setCustomSuperKey(this, encoded);
+            else LinuxDesktop.setCustomAltKey(this, encoded);
+            if (holder[0] != null) holder[0].dismiss();
+            render();
+            return true;
+        });
+        dialog.show();
+    }
 
     private void safeStart() {
         if (startingSafe || deleting) return;

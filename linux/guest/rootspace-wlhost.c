@@ -110,12 +110,14 @@ static struct {
     uint32_t buttons;                    /* ILIN button mask held now */
     int touching;
 
+    bool client_set_cursor;
     struct surface *cursor_surface;      /* active cursor surface (NULL = hidden) */
     int32_t cursor_hx, cursor_hy;        /* hotspot in cursor pixels */
     int32_t drawn_cx0, drawn_cy0;        /* last drawn cursor rect (inclusive) */
     int32_t drawn_cx1, drawn_cy1;        /* last drawn cursor rect (exclusive) */
     bool cursor_drawn;
 
+    uint32_t reconfig_tries;
     const char *input_path;
     int input_fd;
     struct wl_event_source *input_source, *retry;
@@ -140,6 +142,64 @@ static uint64_t now_monotonic_ns(void) {
 
 static uint32_t now_ms(void) {
     return (uint32_t)(now_monotonic_ns() / 1000000ull);
+}
+
+#define FALLBACK_CURSOR_W 12
+#define FALLBACK_CURSOR_H 18
+
+/* Crisp 12x18 arrow cursor (0=transparent, 1=black outline, 2=white fill). */
+static const uint8_t fallback_cursor_mask[FALLBACK_CURSOR_H][FALLBACK_CURSOR_W] = {
+    {1,0,0,0,0,0,0,0,0,0,0,0},
+    {1,1,0,0,0,0,0,0,0,0,0,0},
+    {1,2,1,0,0,0,0,0,0,0,0,0},
+    {1,2,2,1,0,0,0,0,0,0,0,0},
+    {1,2,2,2,1,0,0,0,0,0,0,0},
+    {1,2,2,2,2,1,0,0,0,0,0,0},
+    {1,2,2,2,2,2,1,0,0,0,0,0},
+    {1,2,2,2,2,2,2,1,0,0,0,0},
+    {1,2,2,2,2,2,2,2,1,0,0,0},
+    {1,2,2,2,2,2,2,2,2,1,0,0},
+    {1,2,2,2,2,2,1,1,1,1,1,0},
+    {1,2,2,1,2,2,1,0,0,0,0,0},
+    {1,2,1,0,1,2,2,1,0,0,0,0},
+    {1,1,0,0,1,2,2,1,0,0,0,0},
+    {0,0,0,0,0,1,2,2,1,0,0,0},
+    {0,0,0,0,0,1,2,2,1,0,0,0},
+    {0,0,0,0,0,0,1,1,0,0,0,0},
+    {0,0,0,0,0,0,0,0,0,0,0,0},
+};
+static uint32_t fallback_cursor_rgba[FALLBACK_CURSOR_W * FALLBACK_CURSOR_H];
+
+static void init_fallback_cursor(void) {
+    for (int y = 0; y < FALLBACK_CURSOR_H; y++) {
+        for (int x = 0; x < FALLBACK_CURSOR_W; x++) {
+            uint8_t m = fallback_cursor_mask[y][x];
+            uint32_t px = (m == 1) ? 0xFF000000u : (m == 2) ? 0xFFFFFFFFu : 0x00000000u;
+            fallback_cursor_rgba[y * FALLBACK_CURSOR_W + x] = px;
+        }
+    }
+}
+
+static inline const uint32_t *active_cursor_rgba(int32_t *w, int32_t *h,
+                                                 int32_t *hx, int32_t *hy, bool *opaque) {
+    if (host.cursor_surface && host.cursor_surface->rgba
+            && host.cursor_surface->width > 0 && host.cursor_surface->height > 0) {
+        *w = host.cursor_surface->width;
+        *h = host.cursor_surface->height;
+        *hx = host.cursor_hx;
+        *hy = host.cursor_hy;
+        *opaque = host.cursor_surface->is_opaque;
+        return host.cursor_surface->rgba;
+    }
+    if (!host.client_set_cursor) {
+        *w = FALLBACK_CURSOR_W;
+        *h = FALLBACK_CURSOR_H;
+        *hx = 0;
+        *hy = 0;
+        *opaque = false;
+        return fallback_cursor_rgba;
+    }
+    return NULL;
 }
 
 /* ---- pixel conversion & alpha blending ---- */
@@ -393,10 +453,11 @@ static int collect_overlay_spans(uint32_t clip_y0, uint32_t clip_y1,
         (void)ox;
         add_clipped_span(spans, &count, overflow, clip_y0, clip_y1, oy, oy + pop->height);
     }
-    if (host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
-        int32_t cy = (int32_t)host.py - host.cursor_hy;
-        add_clipped_span(spans, &count, overflow, clip_y0, clip_y1,
-                         cy, cy + host.cursor_surface->height);
+    int32_t cur_w = 0, cur_h = 0, cur_hx = 0, cur_hy = 0;
+    bool cur_opaque = false;
+    if (active_cursor_rgba(&cur_w, &cur_h, &cur_hx, &cur_hy, &cur_opaque)) {
+        int32_t cy = (int32_t)host.py - cur_hy;
+        add_clipped_span(spans, &count, overflow, clip_y0, clip_y1, cy, cy + cur_h);
     }
     if (include_drawn_cursor && host.cursor_drawn) {
         add_clipped_span(spans, &count, overflow, clip_y0, clip_y1,
@@ -440,23 +501,26 @@ static void sync_and_blend_band(uint32_t *fb_px, uint32_t y0, uint32_t y1) {
         blend_overlay_rows(fb_px, y0, y1, pop->rgba, ox, oy, pop->width, pop->height, pop->is_opaque);
     }
 
-    if (host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
-        int32_t cx = (int32_t)host.px - host.cursor_hx;
-        int32_t cy = (int32_t)host.py - host.cursor_hy;
-        blend_overlay_rows(fb_px, y0, y1, host.cursor_surface->rgba, cx, cy,
-                           host.cursor_surface->width, host.cursor_surface->height,
-                           host.cursor_surface->is_opaque);
+    int32_t cur_w = 0, cur_h = 0, cur_hx = 0, cur_hy = 0;
+    bool cur_opaque = false;
+    const uint32_t *cur_rgba = active_cursor_rgba(&cur_w, &cur_h, &cur_hx, &cur_hy, &cur_opaque);
+    if (cur_rgba) {
+        int32_t cx = (int32_t)host.px - cur_hx;
+        int32_t cy = (int32_t)host.py - cur_hy;
+        blend_overlay_rows(fb_px, y0, y1, cur_rgba, cx, cy, cur_w, cur_h, cur_opaque);
     }
 }
 
 static void update_cursor_drawn_state(void) {
-    if (host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
-        int32_t cx = (int32_t)host.px - host.cursor_hx;
-        int32_t cy = (int32_t)host.py - host.cursor_hy;
+    int32_t cur_w = 0, cur_h = 0, cur_hx = 0, cur_hy = 0;
+    bool cur_opaque = false;
+    if (active_cursor_rgba(&cur_w, &cur_h, &cur_hx, &cur_hy, &cur_opaque)) {
+        int32_t cx = (int32_t)host.px - cur_hx;
+        int32_t cy = (int32_t)host.py - cur_hy;
         host.drawn_cx0 = cx;
         host.drawn_cy0 = cy;
-        host.drawn_cx1 = cx + host.cursor_surface->width;
-        host.drawn_cy1 = cy + host.cursor_surface->height;
+        host.drawn_cx1 = cx + cur_w;
+        host.drawn_cy1 = cy + cur_h;
         host.cursor_drawn = true;
     } else {
         host.cursor_drawn = false;
@@ -523,9 +587,11 @@ static void redraw_cursor_band(int32_t old_y0, int32_t old_y1, bool had_old) {
         if (old_y1 > (int32_t)host.height) old_y1 = (int32_t)host.height;
         if (old_y0 < old_y1) { ay0 = (uint32_t)old_y0; ay1 = (uint32_t)old_y1; }
     }
-    if (host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
-        int32_t ny0 = (int32_t)host.py - host.cursor_hy;
-        int32_t ny1 = ny0 + host.cursor_surface->height;
+    int32_t cur_w = 0, cur_h = 0, cur_hx = 0, cur_hy = 0;
+    bool cur_opaque = false;
+    if (active_cursor_rgba(&cur_w, &cur_h, &cur_hx, &cur_hy, &cur_opaque)) {
+        int32_t ny0 = (int32_t)host.py - cur_hy;
+        int32_t ny1 = ny0 + cur_h;
         if (ny0 < 0) ny0 = 0;
         if (ny1 > (int32_t)host.height) ny1 = (int32_t)host.height;
         if (ny0 < ny1) { by0 = (uint32_t)ny0; by1 = (uint32_t)ny1; }
@@ -622,12 +688,14 @@ static void copy_toplevel_and_publish(struct wl_shm_buffer *shm, uint32_t y0, ui
                         blend_overlay_rows(fb_px, y, y + 1u, pop->rgba, ox, oy,
                                            pop->width, pop->height, pop->is_opaque);
                     }
-                    if (host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
-                        int32_t cx = (int32_t)host.px - host.cursor_hx;
-                        int32_t cy = (int32_t)host.py - host.cursor_hy;
-                        blend_overlay_rows(fb_px, y, y + 1u, host.cursor_surface->rgba, cx, cy,
-                                           host.cursor_surface->width, host.cursor_surface->height,
-                                           host.cursor_surface->is_opaque);
+                    int32_t cur_w = 0, cur_h = 0, cur_hx = 0, cur_hy = 0;
+                    bool cur_opaque = false;
+                    const uint32_t *cur_rgba = active_cursor_rgba(&cur_w, &cur_h, &cur_hx, &cur_hy, &cur_opaque);
+                    if (cur_rgba) {
+                        int32_t cx = (int32_t)host.px - cur_hx;
+                        int32_t cy = (int32_t)host.py - cur_hy;
+                        blend_overlay_rows(fb_px, y, y + 1u, cur_rgba, cx, cy,
+                                           cur_w, cur_h, cur_opaque);
                     }
                     if (y < actual_y0) actual_y0 = y;
                     actual_y1 = y + 1u;
@@ -666,12 +734,13 @@ static void copy_toplevel_and_publish(struct wl_shm_buffer *shm, uint32_t y0, ui
             blend_overlay_rows(fb_px, y0, y1, pop->rgba, ox, oy,
                                pop->width, pop->height, pop->is_opaque);
         }
-        if (host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
-            int32_t cx = (int32_t)host.px - host.cursor_hx;
-            int32_t cy = (int32_t)host.py - host.cursor_hy;
-            blend_overlay_rows(fb_px, y0, y1, host.cursor_surface->rgba, cx, cy,
-                               host.cursor_surface->width, host.cursor_surface->height,
-                               host.cursor_surface->is_opaque);
+        int32_t cur_w = 0, cur_h = 0, cur_hx = 0, cur_hy = 0;
+        bool cur_opaque = false;
+        const uint32_t *cur_rgba = active_cursor_rgba(&cur_w, &cur_h, &cur_hx, &cur_hy, &cur_opaque);
+        if (cur_rgba) {
+            int32_t cx = (int32_t)host.px - cur_hx;
+            int32_t cy = (int32_t)host.py - cur_hy;
+            blend_overlay_rows(fb_px, y0, y1, cur_rgba, cx, cy, cur_w, cur_h, cur_opaque);
         }
         update_cursor_drawn_state();
         actual_y0 = y0;
@@ -737,22 +806,27 @@ static void surface_frame(struct wl_client *c, struct wl_resource *r, uint32_t i
     wl_list_insert(s->frames.prev, wl_resource_get_link(cb));
 }
 
+static void send_toplevel_configure(struct surface *s) {
+    struct wl_array states;
+    wl_array_init(&states);
+    uint32_t *st = wl_array_add(&states, 3 * sizeof(uint32_t));
+    if (st) {
+        st[0] = XDG_TOPLEVEL_STATE_FULLSCREEN;
+        st[1] = XDG_TOPLEVEL_STATE_MAXIMIZED;
+        st[2] = XDG_TOPLEVEL_STATE_ACTIVATED;
+    }
+    xdg_toplevel_send_configure(s->toplevel, (int32_t)host.width, (int32_t)host.height, &states);
+    xdg_surface_send_configure(s->xdg_surface, wl_display_next_serial(host.display));
+    wl_array_release(&states);
+    s->configured = 1;
+}
+
 static void surface_commit(struct wl_client *c, struct wl_resource *r) {
     (void)c;
     struct surface *s = wl_resource_get_user_data(r);
 
     if (s->toplevel && !s->configured) {
-        struct wl_array states;
-        wl_array_init(&states);
-        uint32_t *st = wl_array_add(&states, 2 * sizeof(uint32_t));
-        if (st) {
-            st[0] = XDG_TOPLEVEL_STATE_FULLSCREEN;
-            st[1] = XDG_TOPLEVEL_STATE_ACTIVATED;
-        }
-        xdg_toplevel_send_configure(s->toplevel, (int32_t)host.width, (int32_t)host.height, &states);
-        xdg_surface_send_configure(s->xdg_surface, wl_display_next_serial(host.display));
-        wl_array_release(&states);
-        s->configured = 1;
+        send_toplevel_configure(s);
     }
 
     if (s->buffer) {
@@ -763,6 +837,7 @@ static void surface_commit(struct wl_client *c, struct wl_resource *r) {
                 bool had_old = host.cursor_drawn;
                 if (retain_surface_rgba(s, shm)) {
                     s->mapped = true;
+                    host.client_set_cursor = true;
                     if (host.cursor_surface == s) {
                         redraw_cursor_band(old_y0, old_y1, had_old);
                     }
@@ -784,6 +859,15 @@ static void surface_commit(struct wl_client *c, struct wl_resource *r) {
                     if (ry0 < ry1) publish_rect((uint32_t)ry0, (uint32_t)ry1);
                 }
             } else if (s->toplevel) {
+                int32_t bw = wl_shm_buffer_get_width(shm);
+                int32_t bh = wl_shm_buffer_get_height(shm);
+                if (bw == (int32_t)host.width && bh == (int32_t)host.height) {
+                    host.reconfig_tries = 0;
+                } else if (host.reconfig_tries < 8u) {
+                    /* Re-request full framebuffer size (e.g. wlroots defaults to 1280x720 on 1280x800). */
+                    host.reconfig_tries++;
+                    send_toplevel_configure(s);
+                }
                 bool force_full = (host.shown != s);
                 int64_t y0 = s->damage_y0, y1 = s->damage_y1;
                 if (force_full || y0 >= y1) { y0 = 0; y1 = (int64_t)host.height; }
@@ -1252,8 +1336,9 @@ static bool move_to(double x, double y, bool defer_redraw) {
                                    wl_fixed_from_double(host.py));
             send_pointer_frame(r);
         }
-        if (!defer_redraw && host.cursor_surface && host.cursor_surface->rgba
-                && host.cursor_surface->width > 0) {
+        int32_t cur_w = 0, cur_h = 0, cur_hx = 0, cur_hy = 0;
+        bool cur_opaque = false;
+        if (!defer_redraw && active_cursor_rgba(&cur_w, &cur_h, &cur_hx, &cur_hy, &cur_opaque)) {
             redraw_cursor_band(old_y0, old_y1, had_old);
         }
     }
@@ -1554,8 +1639,9 @@ static int on_input(int fd, uint32_t mask, void *data) {
         if (pending_wx != 0.0f || pending_wy != 0.0f) {
             scroll(pending_wx, pending_wy);
         }
-        if (cursor_moved && host.cursor_surface && host.cursor_surface->rgba
-                && host.cursor_surface->width > 0) {
+        int32_t cur_w = 0, cur_h = 0, cur_hx = 0, cur_hy = 0;
+        bool cur_opaque = false;
+        if (cursor_moved && active_cursor_rgba(&cur_w, &cur_h, &cur_hx, &cur_hy, &cur_opaque)) {
             redraw_cursor_band(old_cy0, old_cy1, had_old);
         }
         if (drop) drop_input();
@@ -1783,6 +1869,7 @@ int main(int argc, char **argv) {
     host.py = 0;
 
     if (map_fb(fb) != 0) return 1;
+    init_fallback_cursor();
     host.px = (double)host.width * 0.5;
     host.py = (double)host.height * 0.5;
 

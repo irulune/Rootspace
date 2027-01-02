@@ -171,6 +171,8 @@ final class LinuxDesktop {
     }
 
     static final String KEY_CAPS_LOCK_MODE = "caps_lock_mode";
+    static final String KEY_CUSTOM_SUPER_KEY = "custom_super_key";
+    static final String KEY_CUSTOM_ALT_KEY = "custom_alt_key";
 
     /** Remaps physical Caps Lock for tablet keyboards without a Super/Meta key. */
     static String capsLockMode(Context c) {
@@ -179,6 +181,39 @@ final class LinuxDesktop {
 
     static void setCapsLockMode(Context c, String mode) {
         prefs(c).edit().putString(KEY_CAPS_LOCK_MODE, mode).apply();
+    }
+
+    /** Encoded custom key binding: scanCode (>0) or -keyCode (<0), 0 = disabled. */
+    static int customSuperKey(Context c) {
+        return prefs(c).getInt(KEY_CUSTOM_SUPER_KEY, 0);
+    }
+
+    static void setCustomSuperKey(Context c, int encoded) {
+        prefs(c).edit().putInt(KEY_CUSTOM_SUPER_KEY, encoded).apply();
+    }
+
+    static int customAltKey(Context c) {
+        return prefs(c).getInt(KEY_CUSTOM_ALT_KEY, 0);
+    }
+
+    static void setCustomAltKey(Context c, int encoded) {
+        prefs(c).edit().putInt(KEY_CUSTOM_ALT_KEY, encoded).apply();
+    }
+
+    static int encodeHardwareKey(int keyCode, int scanCode) {
+        if (scanCode > 0) return scanCode;
+        return keyCode > 0 ? -keyCode : 0;
+    }
+
+    static boolean matchesEncodedKey(int encoded, int keyCode, int scanCode) {
+        if (encoded == 0) return false;
+        return encoded > 0 ? scanCode == encoded : keyCode == -encoded;
+    }
+
+    static String describeEncodedKey(int encoded) {
+        if (encoded == 0) return "None";
+        if (encoded > 0) return "Scan code " + encoded;
+        return android.view.KeyEvent.keyCodeToString(-encoded);
     }
 
     static boolean useVulkanZink(Context c) {

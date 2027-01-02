@@ -733,6 +733,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean linuxFnDown, linuxFnSuperHeld, linuxFnAltHeld;
+    private boolean linuxCustomSuperHeld, linuxCustomAltHeld;
     private int linuxCapsMappedUsage;
 
     private int capsLockTargetUsage() {
@@ -752,6 +753,32 @@ public class MainActivity extends Activity {
         if (!down && !up) return false;
         int code = e.getKeyCode();
         int scan = e.getScanCode();
+        int customSuper = LinuxDesktop.customSuperKey(this);
+        if (LinuxDesktop.matchesEncodedKey(customSuper, code, scan)) {
+            if (down) {
+                if (!linuxCustomSuperHeld && e.getRepeatCount() == 0) {
+                    linuxCustomSuperHeld = true;
+                    link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE3, true);
+                }
+            } else if (linuxCustomSuperHeld) {
+                linuxCustomSuperHeld = false;
+                link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE3, false);
+            }
+            return true;
+        }
+        int customAlt = LinuxDesktop.customAltKey(this);
+        if (LinuxDesktop.matchesEncodedKey(customAlt, code, scan)) {
+            if (down) {
+                if (!linuxCustomAltHeld && e.getRepeatCount() == 0) {
+                    linuxCustomAltHeld = true;
+                    link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE2, true);
+                }
+            } else if (linuxCustomAltHeld) {
+                linuxCustomAltHeld = false;
+                link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE2, false);
+            }
+            return true;
+        }
         if (code == KeyEvent.KEYCODE_CAPS_LOCK || scan == 58) {
             if (down) {
                 int target = linuxCapsMappedUsage != 0 ? linuxCapsMappedUsage : capsLockTargetUsage();
@@ -807,6 +834,14 @@ public class MainActivity extends Activity {
 
     private void releaseLinuxFnKeys() {
         linuxFnDown = false;
+        if (linuxCustomSuperHeld) {
+            linuxCustomSuperHeld = false;
+            if (link != null) link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE3, false);
+        }
+        if (linuxCustomAltHeld) {
+            linuxCustomAltHeld = false;
+            if (link != null) link.hidKey(PanelLink.PAGE_KEYBOARD, 0xE2, false);
+        }
         if (linuxCapsMappedUsage != 0) {
             int target = linuxCapsMappedUsage;
             linuxCapsMappedUsage = 0;
