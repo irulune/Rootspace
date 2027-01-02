@@ -159,6 +159,7 @@ final class LinuxRuntime {
         env.put("TERM", "xterm-256color");
         env.put("ROOTSPACE_T0", Long.toString(startedMs));
         env.put("ROOTSPACE_NATIVE_BOOT", "1");
+        env.put("ROOTSPACE_DISPLAY_HZ", Integer.toString(refreshHz));
         // Android's TMPDIR is the app's cache directory, which the rootfs does not have.
         env.put("TMPDIR", "/tmp");
 

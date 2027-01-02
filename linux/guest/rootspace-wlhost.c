@@ -1,10 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
- * A minimal Wayland compositor that publishes to Rootspace's fb0.raw, in place of Xvfb.
+ * rootspace-wlhost: a lightweight Wayland host compositor publishing atomically to
+ * Rootspace's shared fb0.raw (consumed by PanelLink or zero-copy Direct DisplayLink
+ * AHardwareBuffer), replacing Xvfb -fbdir to eliminate single-buffer tearing.
  *
- * It is meant to host one fullscreen window: a nested compositor (Sway) or rootful Xwayland.
- * Android's input arrives on input.sock. Cursor images are not drawn yet.
- * Only wl_shm buffers are accepted, so it needs no /dev/dri. See docs/wayland-host.md.
+ * Features:
+ *   - Atomic wl_surface.commit() with ARM64 NEON BGRX/BGRA -> RGBA8888 conversion.
+ *   - Fullscreen toplevel + stacked xdg_popup menus/dropdowns with alpha blending.
+ *   - Real wl_pointer.set_cursor compositing with hotspot & minimal dirty-row updates.
+ *   - Continuous high-resolution scrolling (WL_POINTER_AXIS_SOURCE_CONTINUOUS + axis_stop).
+ *   - wl_keyboard (real xkbcommon US keymap), wl_pointer, and wl_touch.
+ *   - Minimal wl_subcompositor support for toolkits that bind it.
+ *   - Real display refresh rate timing (--fps) via CLOCK_MONOTONIC.
+ *
+ * Only wl_shm buffers are accepted (no /dev/dri required). See docs/wayland-host.md.
  */
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -13,12 +22,14 @@
 #include <linux/input-event-codes.h>
 #include <signal.h>
 #include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/stat.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/un.h>
 #include <time.h>
@@ -26,11 +37,38 @@
 #include <wayland-server.h>
 #include <xkbcommon/xkbcommon.h>
 
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
+
 #include "../rootspace_linux_proto.h"
 #include "xdg-shell-server-protocol.h"
 
+struct positioner_data {
+    int32_t width, height;
+    int32_t anchor_x, anchor_y, anchor_w, anchor_h;
+    uint32_t anchor, gravity, constraint;
+    int32_t offset_x, offset_y;
+};
+
 struct surface {
-    struct wl_resource *resource, *xdg_surface, *toplevel;
+    struct wl_resource *resource;
+    struct wl_resource *xdg_surface;
+    struct wl_resource *toplevel;
+    struct wl_resource *popup;
+    struct wl_resource *subsurface;
+    struct surface *parent;              /* for popups/subsurfaces */
+    struct wl_list popup_link;           /* in host.popups */
+    bool in_popup_list;
+    bool mapped;
+
+    int32_t x, y;                        /* relative/global placement for popup/subsurface */
+    int32_t width, height;               /* last committed buffer size */
+    uint32_t *rgba;                      /* retained RGBA8888 copy for popups/cursors */
+    size_t rgba_cap;                     /* capacity in pixels */
+    bool is_cursor;
+    bool is_opaque;
+
     struct wl_resource *buffer;          /* attached, not yet committed */
     struct wl_listener buffer_destroy;
     struct wl_list frames;               /* callbacks requested since the last commit */
@@ -41,22 +79,37 @@ struct surface {
 static struct {
     struct wl_display *display;
     struct IlfbHeader *hdr;
-    uint8_t *pixels;
+    uint8_t *pixels;                     /* mmap'd fb0.raw pixel area */
+    uint32_t *top_pixels;                /* clean backing copy of fullscreen toplevel (no cursor/popups) */
     uint32_t width, height;
-    struct surface *shown;               /* whose content fb0.raw holds */
-    struct wl_list frames;               /* committed callbacks, fired by the timer */
-    struct wl_event_source *timer;
-    int frame_ms;
+    struct surface *shown;               /* whose content top_pixels holds */
+    struct wl_list popups;               /* mapped/active xdg_popup surfaces (bottom -> top) */
 
-    struct surface *focus;               /* gets pointer and keyboard events */
-    struct wl_list pointers, keyboards;
+    struct wl_list frames;               /* committed callbacks, fired by the vsync timer */
+    struct wl_event_source *timer;
+    struct wl_event_source *axis_stop_timer;
+    uint32_t refresh_hz;
+    uint64_t frame_ns;
+    int frame_ms;
+    bool scrolling_y, scrolling_x;
+
+    struct surface *focus;               /* gets pointer, keyboard, and touch events */
+    struct wl_list pointers, keyboards, touches;
     struct xkb_keymap *keymap;
     struct xkb_state *xkb;
     int keymap_fd;
     uint32_t keymap_size;
+
     double px, py;                       /* pointer position in pixels */
     uint32_t buttons;                    /* ILIN button mask held now */
     int touching;
+
+    struct surface *cursor_surface;      /* active cursor surface (NULL = hidden) */
+    int32_t cursor_hx, cursor_hy;        /* hotspot in cursor pixels */
+    int32_t drawn_cx0, drawn_cy0;        /* last drawn cursor rect (inclusive) */
+    int32_t drawn_cx1, drawn_cy1;        /* last drawn cursor rect (exclusive) */
+    bool cursor_drawn;
+
     const char *input_path;
     int input_fd;
     struct wl_event_source *input_source, *retry;
@@ -73,43 +126,220 @@ static void unlink_resource(struct wl_resource *r) {
     wl_list_remove(wl_resource_get_link(r));
 }
 
-/* ---- publishing ---- */
+static uint32_t now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint32_t)((uint64_t)ts.tv_sec * 1000ull + (uint64_t)ts.tv_nsec / 1000000ull);
+}
 
-/* wl_shm ARGB/XRGB8888 is B,G,R,A in memory; fb0.raw is R,G,B,A. */
-static void convert_row(uint32_t *dst, const uint32_t *src, uint32_t n) {
-    for (uint32_t i = 0; i < n; i++) {
+/* ---- pixel conversion & alpha blending ---- */
+
+/* wl_shm ARGB8888/XRGB8888 is [B,G,R,A] in memory; fb0.raw is [R,G,B,A] (LE 0xAABBGGRR). */
+static inline void convert_row(uint32_t *dst, const uint32_t *src, uint32_t n, bool opaque) {
+    uint32_t i = 0;
+#if defined(__aarch64__)
+    static const uint8_t perm_bytes[16] = {
+        2, 1, 0, 3,  6, 5, 4, 7,  10, 9, 8, 11,  14, 13, 12, 15
+    };
+    const uint8x16_t perm = vld1q_u8(perm_bytes);
+    const uint8x16_t alpha = vreinterpretq_u8_u32(vdupq_n_u32(0xFF000000u));
+    if (opaque) {
+        for (; i + 4u <= n; i += 4u) {
+            uint8x16_t v = vld1q_u8((const uint8_t *)(src + i));
+            vst1q_u8((uint8_t *)(dst + i), vorrq_u8(vqtbl1q_u8(v, perm), alpha));
+        }
+    } else {
+        for (; i + 4u <= n; i += 4u) {
+            uint8x16_t v = vld1q_u8((const uint8_t *)(src + i));
+            vst1q_u8((uint8_t *)(dst + i), vqtbl1q_u8(v, perm));
+        }
+    }
+#endif
+    const uint32_t mask_a = opaque ? 0xFF000000u : 0x00000000u;
+    for (; i < n; i++) {
         uint32_t p = src[i];
-        dst[i] = 0xff000000u | (p & 0x0000ff00u) | ((p >> 16) & 0xffu) | ((p & 0xffu) << 16);
+        uint32_t a = opaque ? mask_a : (p & 0xFF000000u);
+        dst[i] = a | (p & 0x0000FF00u) | ((p >> 16) & 0xFFu) | ((p & 0xFFu) << 16);
     }
 }
 
-static void set_focus(struct surface *s);
+/* Blend premultiplied RGBA8888 src pixel over opaque RGBA8888 dst pixel. */
+static inline uint32_t blend_premul_rgba(uint32_t dst, uint32_t src) {
+    uint32_t a = src >> 24;
+    if (a == 255u) return src;
+    if (a == 0u) return dst;
+    uint32_t inv = 255u - a;
+    uint32_t sr = src & 0xFFu;
+    uint32_t sg = (src >> 8) & 0xFFu;
+    uint32_t sb = (src >> 16) & 0xFFu;
+    uint32_t dr = dst & 0xFFu;
+    uint32_t dg = (dst >> 8) & 0xFFu;
+    uint32_t db = (dst >> 16) & 0xFFu;
+    uint32_t r = sr + ((dr * inv + 127u) / 255u);
+    uint32_t g = sg + ((dg * inv + 127u) / 255u);
+    uint32_t b = sb + ((db * inv + 127u) / 255u);
+    if (r > 255u) r = 255u;
+    if (g > 255u) g = 255u;
+    if (b > 255u) b = 255u;
+    return 0xFF000000u | (b << 16) | (g << 8) | r;
+}
 
-static void publish(struct wl_shm_buffer *shm, uint32_t y0, uint32_t y1) {
-    _Atomic uint32_t *seq = (_Atomic uint32_t *)&host.hdr->seq;
-    uint32_t odd = atomic_load_explicit(seq, memory_order_relaxed) | 1u;
+static void blend_overlay_rows(uint32_t *fb_px, uint32_t band_y0, uint32_t band_y1,
+                               const uint32_t *ov_rgba, int32_t ov_x, int32_t ov_y,
+                               int32_t ov_w, int32_t ov_h, bool opaque) {
+    if (!ov_rgba || ov_w <= 0 || ov_h <= 0) return;
+    int32_t sy0 = (int32_t)band_y0 > ov_y ? (int32_t)band_y0 : ov_y;
+    int32_t sy1 = (int32_t)band_y1 < (ov_y + ov_h) ? (int32_t)band_y1 : (ov_y + ov_h);
+    if (sy0 < 0) sy0 = 0;
+    if (sy1 > (int32_t)host.height) sy1 = (int32_t)host.height;
+    int32_t sx0 = ov_x > 0 ? ov_x : 0;
+    int32_t sx1 = (ov_x + ov_w) < (int32_t)host.width ? (ov_x + ov_w) : (int32_t)host.width;
+    if (sy0 >= sy1 || sx0 >= sx1) return;
+
+    for (int32_t y = sy0; y < sy1; y++) {
+        uint32_t *dst = fb_px + (size_t)y * host.width;
+        const uint32_t *src = ov_rgba + (size_t)(y - ov_y) * (size_t)ov_w;
+        if (opaque) {
+            memcpy(dst + sx0, src + (sx0 - ov_x), (size_t)(sx1 - sx0) * 4u);
+        } else {
+            for (int32_t x = sx0; x < sx1; x++) {
+                dst[x] = blend_premul_rgba(dst[x], src[x - ov_x]);
+            }
+        }
+    }
+}
+
+static bool retain_surface_rgba(struct surface *s, struct wl_shm_buffer *shm) {
+    int32_t w = wl_shm_buffer_get_width(shm);
+    int32_t h = wl_shm_buffer_get_height(shm);
     int32_t stride = wl_shm_buffer_get_stride(shm);
-    uint32_t w = (uint32_t)wl_shm_buffer_get_width(shm);
-    uint32_t h = (uint32_t)wl_shm_buffer_get_height(shm);
-
-    if (w > (uint32_t)stride / 4) w = (uint32_t)stride / 4;
-    if (w > host.width) w = host.width;
-
-    atomic_store_explicit(seq, odd, memory_order_release);
-    atomic_thread_fence(memory_order_release);
+    uint32_t fmt = wl_shm_buffer_get_format(shm);
+    if (w <= 0 || h <= 0 || stride < w * 4 || w > 4096 || h > 4096) return false;
+    if (fmt != WL_SHM_FORMAT_ARGB8888 && fmt != WL_SHM_FORMAT_XRGB8888) return false;
+    bool opaque = (fmt == WL_SHM_FORMAT_XRGB8888);
+    size_t need = (size_t)w * (size_t)h;
+    if (need > s->rgba_cap) {
+        uint32_t *nr = (uint32_t *)realloc(s->rgba, need * 4u);
+        if (!nr) return false;
+        s->rgba = nr;
+        s->rgba_cap = need;
+    }
     wl_shm_buffer_begin_access(shm);
     const uint8_t *src = wl_shm_buffer_get_data(shm);
-    for (uint32_t y = y0; y < y1; y++) {
-        uint32_t *dst = (uint32_t *)(host.pixels + (size_t)y * host.width * 4);
-        uint32_t n = y < h ? w : 0;
-        if (n) convert_row(dst, (const uint32_t *)(src + (size_t)y * stride), n);
-        for (uint32_t x = n; x < host.width; x++) dst[x] = 0xff000000u;
+    for (int32_t y = 0; y < h; y++) {
+        convert_row(s->rgba + (size_t)y * (size_t)w,
+                    (const uint32_t *)(src + (size_t)y * (size_t)stride),
+                    (uint32_t)w, opaque);
     }
     wl_shm_buffer_end_access(shm);
+    s->width = w;
+    s->height = h;
+    s->is_opaque = opaque;
+    return true;
+}
+
+static void surface_abs_pos(const struct surface *s, int32_t *ox, int32_t *oy) {
+    int32_t x = 0, y = 0;
+    int depth = 0;
+    for (const struct surface *cur = s; cur && depth < 8; cur = cur->parent, depth++) {
+        x += cur->x;
+        y += cur->y;
+    }
+    *ox = x;
+    *oy = y;
+}
+
+/* ---- atomic publishing to fb0.raw (seqlock + FUTEX_WAKE) ---- */
+
+static void publish_rect(uint32_t y0, uint32_t y1) {
+    if (y0 >= host.height) return;
+    if (y1 > host.height) y1 = host.height;
+    if (y0 >= y1) return;
+
+    _Atomic uint32_t *seq = (_Atomic uint32_t *)&host.hdr->seq;
+    uint32_t odd = atomic_load_explicit(seq, memory_order_relaxed);
+    odd = (odd & 1u) ? odd : (odd + 1u);
+    atomic_store_explicit(seq, odd, memory_order_release);
+    atomic_thread_fence(memory_order_release);
+
+    uint32_t *fb_px = (uint32_t *)host.pixels;
+    size_t row_bytes = (size_t)host.width * 4u;
+    memcpy(fb_px + (size_t)y0 * host.width,
+           host.top_pixels + (size_t)y0 * host.width,
+           (size_t)(y1 - y0) * row_bytes);
+
+    struct surface *pop;
+    wl_list_for_each(pop, &host.popups, popup_link) {
+        if (!pop->mapped || !pop->rgba) continue;
+        int32_t ox = 0, oy = 0;
+        surface_abs_pos(pop, &ox, &oy);
+        blend_overlay_rows(fb_px, y0, y1, pop->rgba, ox, oy, pop->width, pop->height, pop->is_opaque);
+    }
+
+    if (host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
+        int32_t cx = (int32_t)host.px - host.cursor_hx;
+        int32_t cy = (int32_t)host.py - host.cursor_hy;
+        blend_overlay_rows(fb_px, y0, y1, host.cursor_surface->rgba, cx, cy,
+                           host.cursor_surface->width, host.cursor_surface->height,
+                           host.cursor_surface->is_opaque);
+        host.drawn_cx0 = cx;
+        host.drawn_cy0 = cy;
+        host.drawn_cx1 = cx + host.cursor_surface->width;
+        host.drawn_cy1 = cy + host.cursor_surface->height;
+        host.cursor_drawn = true;
+    } else {
+        host.cursor_drawn = false;
+    }
+
     host.hdr->dirty_y0 = y0;
     host.hdr->dirty_y1 = y1;
     atomic_store_explicit(seq, odd + 1u, memory_order_release);
     syscall(SYS_futex, (int *)seq, FUTEX_WAKE, INT_MAX, NULL, NULL, 0);
+}
+
+static void redraw_cursor_band(int32_t old_y0, int32_t old_y1, bool had_old) {
+    int32_t y0 = (int32_t)host.height;
+    int32_t y1 = 0;
+    if (had_old) {
+        if (old_y0 < y0) y0 = old_y0;
+        if (old_y1 > y1) y1 = old_y1;
+    }
+    if (host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
+        int32_t ny0 = (int32_t)host.py - host.cursor_hy;
+        int32_t ny1 = ny0 + host.cursor_surface->height;
+        if (ny0 < y0) y0 = ny0;
+        if (ny1 > y1) y1 = ny1;
+    }
+    if (y0 < 0) y0 = 0;
+    if (y1 > (int32_t)host.height) y1 = (int32_t)host.height;
+    if (y0 < y1) publish_rect((uint32_t)y0, (uint32_t)y1);
+}
+
+static void set_focus(struct surface *s);
+
+static void copy_toplevel_and_publish(struct wl_shm_buffer *shm, uint32_t y0, uint32_t y1) {
+    int32_t stride = wl_shm_buffer_get_stride(shm);
+    int32_t bw = wl_shm_buffer_get_width(shm);
+    int32_t bh = wl_shm_buffer_get_height(shm);
+    uint32_t fmt = wl_shm_buffer_get_format(shm);
+    if (bw <= 0 || bh <= 0 || stride < bw * 4) return;
+    if (fmt != WL_SHM_FORMAT_ARGB8888 && fmt != WL_SHM_FORMAT_XRGB8888) return;
+
+    uint32_t w = (uint32_t)bw;
+    if (w > (uint32_t)stride / 4u) w = (uint32_t)stride / 4u;
+    if (w > host.width) w = host.width;
+    uint32_t h = (uint32_t)bh;
+
+    wl_shm_buffer_begin_access(shm);
+    const uint8_t *src = wl_shm_buffer_get_data(shm);
+    for (uint32_t y = y0; y < y1; y++) {
+        uint32_t *dst = host.top_pixels + (size_t)y * host.width;
+        uint32_t n = y < h ? w : 0;
+        if (n) convert_row(dst, (const uint32_t *)(src + (size_t)y * (size_t)stride), n, true);
+        for (uint32_t x = n; x < host.width; x++) dst[x] = 0xFF000000u;
+    }
+    wl_shm_buffer_end_access(shm);
+    publish_rect(y0, y1);
 }
 
 /* ---- wl_surface ---- */
@@ -128,8 +358,13 @@ static void on_buffer_destroy(struct wl_listener *l, void *data) {
 
 static void surface_attach(struct wl_client *c, struct wl_resource *r,
                            struct wl_resource *buffer, int32_t x, int32_t y) {
-    (void)c; (void)x; (void)y;
-    set_buffer(wl_resource_get_user_data(r), buffer);
+    (void)c;
+    struct surface *s = wl_resource_get_user_data(r);
+    if (s->is_cursor && (x != 0 || y != 0)) {
+        host.cursor_hx -= x;
+        host.cursor_hy -= y;
+    }
+    set_buffer(s, buffer);
 }
 
 /* Scale is 1 and buffers are not transformed, so both damage requests use the same rows. */
@@ -176,19 +411,52 @@ static void surface_commit(struct wl_client *c, struct wl_resource *r) {
 
     if (s->buffer) {
         struct wl_shm_buffer *shm = wl_shm_buffer_get(s->buffer);
-        /* Cursor images and popups are not drawn. */
-        if (shm && s->toplevel) {
-            int64_t y0 = s->damage_y0, y1 = s->damage_y1;
-            if (host.shown != s) { y0 = 0; y1 = host.height; }
-            if (y0 < 0) y0 = 0;
-            if (y1 > host.height) y1 = host.height;
-            if (y0 < y1) publish(shm, (uint32_t)y0, (uint32_t)y1);
-            host.shown = s;
-            set_focus(s);
+        if (shm) {
+            if (s->is_cursor) {
+                int32_t old_y0 = host.drawn_cy0, old_y1 = host.drawn_cy1;
+                bool had_old = host.cursor_drawn;
+                if (retain_surface_rgba(s, shm)) {
+                    s->mapped = true;
+                    if (host.cursor_surface == s) {
+                        redraw_cursor_band(old_y0, old_y1, had_old);
+                    }
+                }
+            } else if (s->popup) {
+                int32_t old_x = 0, old_y = 0, old_h = s->height;
+                surface_abs_pos(s, &old_x, &old_y);
+                (void)old_x;
+                if (retain_surface_rgba(s, shm)) {
+                    s->mapped = true;
+                    if (!s->in_popup_list) {
+                        wl_list_insert(host.popups.prev, &s->popup_link);
+                        s->in_popup_list = true;
+                    }
+                    int32_t ry0 = old_y;
+                    int32_t ry1 = old_y + (s->height > old_h ? s->height : old_h);
+                    if (ry0 < 0) ry0 = 0;
+                    if (ry1 > (int32_t)host.height) ry1 = (int32_t)host.height;
+                    if (ry0 < ry1) publish_rect((uint32_t)ry0, (uint32_t)ry1);
+                }
+            } else if (s->toplevel) {
+                int64_t y0 = s->damage_y0, y1 = s->damage_y1;
+                if (host.shown != s || y0 >= y1) { y0 = 0; y1 = (int64_t)host.height; }
+                if (y0 < 0) y0 = 0;
+                if (y1 > (int64_t)host.height) y1 = (int64_t)host.height;
+                if (y0 < y1) copy_toplevel_and_publish(shm, (uint32_t)y0, (uint32_t)y1);
+                host.shown = s;
+                s->mapped = true;
+                set_focus(s);
+            }
         }
-        /* The pixels are copied, so the client can reuse the buffer at once. */
+        /* Pixels are copied out; let the client reuse the shm buffer immediately. */
         wl_buffer_send_release(s->buffer);
         set_buffer(s, NULL);
+    } else if (s->is_cursor && host.cursor_surface == s) {
+        int32_t old_y0 = host.drawn_cy0, old_y1 = host.drawn_cy1;
+        bool had_old = host.cursor_drawn;
+        s->width = s->height = 0;
+        s->mapped = false;
+        redraw_cursor_band(old_y0, old_y1, had_old);
     }
     s->damage_y0 = s->damage_y1 = 0;
 
@@ -219,20 +487,49 @@ static const struct wl_surface_interface surface_impl = {
     .damage_buffer = surface_damage,
 };
 
+static void unmap_popup(struct surface *s) {
+    if (!s->in_popup_list) return;
+    int32_t ox = 0, oy = 0, h = s->height;
+    bool was_mapped = s->mapped;
+    surface_abs_pos(s, &ox, &oy);
+    wl_list_remove(&s->popup_link);
+    s->in_popup_list = false;
+    s->mapped = false;
+    if (was_mapped && h > 0) {
+        int32_t y0 = oy < 0 ? 0 : oy;
+        int32_t y1 = oy + h > (int32_t)host.height ? (int32_t)host.height : oy + h;
+        if (y0 < y1) publish_rect((uint32_t)y0, (uint32_t)y1);
+    }
+}
+
 static void surface_gone(struct wl_resource *r) {
     struct surface *s = wl_resource_get_user_data(r);
     struct wl_resource *cb, *tmp;
     set_buffer(s, NULL);
     wl_resource_for_each_safe(cb, tmp, &s->frames) wl_resource_destroy(cb);
+    if (s->in_popup_list) unmap_popup(s);
+    /* Clear parent pointers on any surviving child popups. */
+    struct surface *pop;
+    wl_list_for_each(pop, &host.popups, popup_link) {
+        if (pop->parent == s) pop->parent = NULL;
+    }
+    if (host.cursor_surface == s) {
+        int32_t old_y0 = host.drawn_cy0, old_y1 = host.drawn_cy1;
+        bool had_old = host.cursor_drawn;
+        host.cursor_surface = NULL;
+        redraw_cursor_band(old_y0, old_y1, had_old);
+    }
     if (host.shown == s) host.shown = NULL;
-    if (host.focus == s) host.focus = NULL;  /* no leave: the surface no longer exists */
-    /* A disconnecting client can lose the surface before its role objects. */
+    if (host.focus == s) host.focus = NULL;
     if (s->xdg_surface) wl_resource_set_user_data(s->xdg_surface, NULL);
     if (s->toplevel) wl_resource_set_user_data(s->toplevel, NULL);
+    if (s->popup) wl_resource_set_user_data(s->popup, NULL);
+    if (s->subsurface) wl_resource_set_user_data(s->subsurface, NULL);
+    free(s->rgba);
     free(s);
 }
 
-/* ---- wl_region, wl_compositor ---- */
+/* ---- wl_region, wl_compositor, wl_subcompositor ---- */
 
 static void region_rect(struct wl_client *c, struct wl_resource *r,
                         int32_t x, int32_t y, int32_t w, int32_t h) {
@@ -247,6 +544,7 @@ static void create_surface(struct wl_client *c, struct wl_resource *r, uint32_t 
     if (s) s->resource = wl_resource_create(c, &wl_surface_interface, wl_resource_get_version(r), id);
     if (!s || !s->resource) { free(s); wl_client_post_no_memory(c); return; }
     wl_list_init(&s->frames);
+    wl_list_init(&s->popup_link);
     s->buffer_destroy.notify = on_buffer_destroy;
     wl_resource_set_implementation(s->resource, &surface_impl, s, surface_gone);
 }
@@ -262,22 +560,80 @@ static const struct wl_compositor_interface compositor_impl = {
     .create_surface = create_surface, .create_region = create_region,
 };
 
+static void sub_pos(struct wl_client *c, struct wl_resource *r, int32_t x, int32_t y) {
+    (void)c;
+    struct surface *s = wl_resource_get_user_data(r);
+    if (s) { s->x = x; s->y = y; }
+}
+static void sub_place(struct wl_client *c, struct wl_resource *r, struct wl_resource *sib) {
+    (void)c; (void)r; (void)sib;
+}
+static void sub_mode(struct wl_client *c, struct wl_resource *r) {
+    (void)c; (void)r;
+}
+static const struct wl_subsurface_interface subsurface_impl = {
+    .destroy = destroy_resource, .set_position = sub_pos,
+    .place_above = sub_place, .place_below = sub_place,
+    .set_sync = sub_mode, .set_desync = sub_mode,
+};
+static void sub_gone(struct wl_resource *r) {
+    struct surface *s = wl_resource_get_user_data(r);
+    if (s) s->subsurface = NULL;
+}
+static void get_subsurface(struct wl_client *c, struct wl_resource *r, uint32_t id,
+                           struct wl_resource *surface, struct wl_resource *parent) {
+    (void)r;
+    struct surface *s = wl_resource_get_user_data(surface);
+    struct surface *p = parent ? wl_resource_get_user_data(parent) : NULL;
+    struct wl_resource *sr = wl_resource_create(c, &wl_subsurface_interface, 1, id);
+    if (!sr) { wl_client_post_no_memory(c); return; }
+    wl_resource_set_implementation(sr, &subsurface_impl, s, sub_gone);
+    if (s) { s->subsurface = sr; s->parent = p; }
+}
+static const struct wl_subcompositor_interface subcompositor_impl = {
+    .destroy = destroy_resource, .get_subsurface = get_subsurface,
+};
+
 /* ---- xdg-shell ---- */
 
-static void pos_ii(struct wl_client *c, struct wl_resource *r, int32_t a, int32_t b) {
-    (void)c; (void)r; (void)a; (void)b;
+static void pos_destroy(struct wl_resource *r) {
+    free(wl_resource_get_user_data(r));
 }
-static void pos_rect(struct wl_client *c, struct wl_resource *r,
-                     int32_t x, int32_t y, int32_t w, int32_t h) {
-    region_rect(c, r, x, y, w, h);
+static void pos_size(struct wl_client *c, struct wl_resource *r, int32_t w, int32_t h) {
+    (void)c;
+    struct positioner_data *pd = wl_resource_get_user_data(r);
+    if (pd) { pd->width = w; pd->height = h; }
 }
-static void pos_u(struct wl_client *c, struct wl_resource *r, uint32_t v) {
-    (void)c; (void)r; (void)v;
+static void pos_anchor_rect(struct wl_client *c, struct wl_resource *r,
+                            int32_t x, int32_t y, int32_t w, int32_t h) {
+    (void)c;
+    struct positioner_data *pd = wl_resource_get_user_data(r);
+    if (pd) { pd->anchor_x = x; pd->anchor_y = y; pd->anchor_w = w; pd->anchor_h = h; }
+}
+static void pos_anchor(struct wl_client *c, struct wl_resource *r, uint32_t v) {
+    (void)c;
+    struct positioner_data *pd = wl_resource_get_user_data(r);
+    if (pd) pd->anchor = v;
+}
+static void pos_gravity(struct wl_client *c, struct wl_resource *r, uint32_t v) {
+    (void)c;
+    struct positioner_data *pd = wl_resource_get_user_data(r);
+    if (pd) pd->gravity = v;
+}
+static void pos_constraint(struct wl_client *c, struct wl_resource *r, uint32_t v) {
+    (void)c;
+    struct positioner_data *pd = wl_resource_get_user_data(r);
+    if (pd) pd->constraint = v;
+}
+static void pos_offset(struct wl_client *c, struct wl_resource *r, int32_t x, int32_t y) {
+    (void)c;
+    struct positioner_data *pd = wl_resource_get_user_data(r);
+    if (pd) { pd->offset_x = x; pd->offset_y = y; }
 }
 static const struct xdg_positioner_interface positioner_impl = {
-    .destroy = destroy_resource, .set_size = pos_ii, .set_anchor_rect = pos_rect,
-    .set_anchor = pos_u, .set_gravity = pos_u, .set_constraint_adjustment = pos_u,
-    .set_offset = pos_ii,
+    .destroy = destroy_resource, .set_size = pos_size, .set_anchor_rect = pos_anchor_rect,
+    .set_anchor = pos_anchor, .set_gravity = pos_gravity,
+    .set_constraint_adjustment = pos_constraint, .set_offset = pos_offset,
 };
 
 static void popup_grab(struct wl_client *c, struct wl_resource *r,
@@ -287,6 +643,14 @@ static void popup_grab(struct wl_client *c, struct wl_resource *r,
 static const struct xdg_popup_interface popup_impl = {
     .destroy = destroy_resource, .grab = popup_grab,
 };
+
+static void popup_gone(struct wl_resource *r) {
+    struct surface *s = wl_resource_get_user_data(r);
+    if (!s) return;
+    unmap_popup(s);
+    s->popup = NULL;
+    s->parent = NULL;
+}
 
 static void top_res(struct wl_client *c, struct wl_resource *r, struct wl_resource *o) {
     noop_region(c, r, o);
@@ -309,10 +673,13 @@ static void top_resize(struct wl_client *c, struct wl_resource *r, struct wl_res
 static void top_void(struct wl_client *c, struct wl_resource *r) {
     (void)c; (void)r;
 }
+static void top_ii(struct wl_client *c, struct wl_resource *r, int32_t a, int32_t b) {
+    (void)c; (void)r; (void)a; (void)b;
+}
 static const struct xdg_toplevel_interface toplevel_impl = {
     .destroy = destroy_resource, .set_parent = top_res, .set_title = top_str,
     .set_app_id = top_str, .show_window_menu = top_menu, .move = top_move,
-    .resize = top_resize, .set_max_size = pos_ii, .set_min_size = pos_ii,
+    .resize = top_resize, .set_max_size = top_ii, .set_min_size = top_ii,
     .set_maximized = top_void, .unset_maximized = top_void, .set_fullscreen = top_res,
     .unset_fullscreen = top_void, .set_minimized = top_void,
 };
@@ -335,23 +702,95 @@ static void get_toplevel(struct wl_client *c, struct wl_resource *r, uint32_t id
     if (s) s->toplevel = t;
 }
 
+static void compute_popup_pos(const struct positioner_data *pd, int32_t *ox, int32_t *oy,
+                              int32_t *ow, int32_t *oh) {
+    int32_t w = pd && pd->width > 0 ? pd->width : 120;
+    int32_t h = pd && pd->height > 0 ? pd->height : 80;
+    int32_t ax = pd ? pd->anchor_x : 0;
+    int32_t ay = pd ? pd->anchor_y : 0;
+    int32_t aw = pd ? pd->anchor_w : 0;
+    int32_t ah = pd ? pd->anchor_h : 0;
+    uint32_t anchor = pd ? pd->anchor : 0;
+    uint32_t gravity = pd ? pd->gravity : 0;
+    int32_t px = ax + aw / 2;
+    int32_t py = ay + ah / 2;
+
+    if (anchor == XDG_POSITIONER_ANCHOR_LEFT || anchor == XDG_POSITIONER_ANCHOR_TOP_LEFT
+            || anchor == XDG_POSITIONER_ANCHOR_BOTTOM_LEFT) px = ax;
+    else if (anchor == XDG_POSITIONER_ANCHOR_RIGHT || anchor == XDG_POSITIONER_ANCHOR_TOP_RIGHT
+            || anchor == XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT) px = ax + aw;
+
+    if (anchor == XDG_POSITIONER_ANCHOR_TOP || anchor == XDG_POSITIONER_ANCHOR_TOP_LEFT
+            || anchor == XDG_POSITIONER_ANCHOR_TOP_RIGHT) py = ay;
+    else if (anchor == XDG_POSITIONER_ANCHOR_BOTTOM || anchor == XDG_POSITIONER_ANCHOR_BOTTOM_LEFT
+            || anchor == XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT) py = ay + ah;
+
+    if (gravity == XDG_POSITIONER_GRAVITY_LEFT || gravity == XDG_POSITIONER_GRAVITY_TOP_LEFT
+            || gravity == XDG_POSITIONER_GRAVITY_BOTTOM_LEFT) px -= w;
+    else if (gravity == XDG_POSITIONER_GRAVITY_TOP || gravity == XDG_POSITIONER_GRAVITY_BOTTOM
+            || gravity == XDG_POSITIONER_GRAVITY_NONE) px -= w / 2;
+
+    if (gravity == XDG_POSITIONER_GRAVITY_TOP || gravity == XDG_POSITIONER_GRAVITY_TOP_LEFT
+            || gravity == XDG_POSITIONER_GRAVITY_TOP_RIGHT) py -= h;
+    else if (gravity == XDG_POSITIONER_GRAVITY_LEFT || gravity == XDG_POSITIONER_GRAVITY_RIGHT
+            || gravity == XDG_POSITIONER_GRAVITY_NONE) py -= h / 2;
+
+    if (pd) { px += pd->offset_x; py += pd->offset_y; }
+    *ox = px; *oy = py; *ow = w; *oh = h;
+}
+
 static void get_popup(struct wl_client *c, struct wl_resource *r, uint32_t id,
-                      struct wl_resource *parent, struct wl_resource *positioner) {
-    (void)parent; (void)positioner;
+                      struct wl_resource *parent_xdg, struct wl_resource *positioner) {
+    struct surface *s = wl_resource_get_user_data(r);
+    struct surface *parent = parent_xdg ? wl_resource_get_user_data(parent_xdg) : host.shown;
+    struct positioner_data *pd = positioner ? wl_resource_get_user_data(positioner) : NULL;
     struct wl_resource *p = wl_resource_create(c, &xdg_popup_interface,
                                                wl_resource_get_version(r), id);
     if (!p) { wl_client_post_no_memory(c); return; }
-    wl_resource_set_implementation(p, &popup_impl, NULL, NULL);
-    xdg_popup_send_popup_done(p);
+    wl_resource_set_implementation(p, &popup_impl, s, popup_gone);
+    if (s) {
+        int32_t x = 0, y = 0, w = 120, h = 80;
+        compute_popup_pos(pd, &x, &y, &w, &h);
+        s->popup = p;
+        s->parent = parent;
+        s->x = x;
+        s->y = y;
+        int32_t ax = 0, ay = 0;
+        surface_abs_pos(s, &ax, &ay);
+        if (ax + w > (int32_t)host.width) {
+            int32_t d = ax + w - (int32_t)host.width;
+            s->x -= d;
+            ax -= d;
+        }
+        if (ay + h > (int32_t)host.height) {
+            int32_t d = ay + h - (int32_t)host.height;
+            s->y -= d;
+            ay -= d;
+        }
+        if (ax < 0) s->x -= ax;
+        if (ay < 0) s->y -= ay;
+        xdg_popup_send_configure(p, s->x, s->y, w, h);
+        if (s->xdg_surface) {
+            xdg_surface_send_configure(s->xdg_surface, wl_display_next_serial(host.display));
+            s->configured = 1;
+        }
+    } else {
+        xdg_popup_send_popup_done(p);
+    }
 }
 
 static void ack_configure(struct wl_client *c, struct wl_resource *r, uint32_t serial) {
-    pos_u(c, r, serial);
+    (void)c; (void)r; (void)serial;
+}
+
+static void set_window_geometry(struct wl_client *c, struct wl_resource *r,
+                                int32_t x, int32_t y, int32_t w, int32_t h) {
+    (void)c; (void)r; (void)x; (void)y; (void)w; (void)h;
 }
 
 static const struct xdg_surface_interface xdg_surface_impl = {
     .destroy = destroy_resource, .get_toplevel = get_toplevel, .get_popup = get_popup,
-    .set_window_geometry = pos_rect, .ack_configure = ack_configure,
+    .set_window_geometry = set_window_geometry, .ack_configure = ack_configure,
 };
 
 static void xdg_surface_gone(struct wl_resource *r) {
@@ -360,10 +799,11 @@ static void xdg_surface_gone(struct wl_resource *r) {
 }
 
 static void create_positioner(struct wl_client *c, struct wl_resource *r, uint32_t id) {
+    struct positioner_data *pd = calloc(1, sizeof(*pd));
     struct wl_resource *p = wl_resource_create(c, &xdg_positioner_interface,
                                                wl_resource_get_version(r), id);
-    if (!p) { wl_client_post_no_memory(c); return; }
-    wl_resource_set_implementation(p, &positioner_impl, NULL, NULL);
+    if (!pd || !p) { free(pd); wl_client_post_no_memory(c); return; }
+    wl_resource_set_implementation(p, &positioner_impl, pd, pos_destroy);
 }
 
 static void get_xdg_surface(struct wl_client *c, struct wl_resource *r, uint32_t id,
@@ -373,23 +813,21 @@ static void get_xdg_surface(struct wl_client *c, struct wl_resource *r, uint32_t
                                                wl_resource_get_version(r), id);
     if (!x) { wl_client_post_no_memory(c); return; }
     wl_resource_set_implementation(x, &xdg_surface_impl, s, xdg_surface_gone);
-    s->xdg_surface = x;
+    if (s) s->xdg_surface = x;
+}
+
+static void wm_pong(struct wl_client *c, struct wl_resource *r, uint32_t serial) {
+    (void)c; (void)r; (void)serial;
 }
 
 static const struct xdg_wm_base_interface wm_impl = {
     .destroy = destroy_resource, .create_positioner = create_positioner,
-    .get_xdg_surface = get_xdg_surface, .pong = pos_u,
+    .get_xdg_surface = get_xdg_surface, .pong = wm_pong,
 };
 
 /* ---- wl_seat ---- */
 
 #define PAGE_UNICODE 0xFF10u  /* text from Android's soft keyboard, one code point per event */
-
-static uint32_t now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
-}
 
 #define FOR_FOCUSED(r, list) \
     wl_resource_for_each(r, list) \
@@ -437,12 +875,20 @@ static void set_focus(struct surface *s) {
 
 static void move_to(double x, double y) {
     struct wl_resource *r;
-    host.px = x < 0 ? 0 : x > host.width - 1 ? host.width - 1 : x;
-    host.py = y < 0 ? 0 : y > host.height - 1 ? host.height - 1 : y;
+    double nx = x < 0 ? 0 : x > host.width - 1 ? host.width - 1 : x;
+    double ny = y < 0 ? 0 : y > host.height - 1 ? host.height - 1 : y;
+    bool moved = (nx != host.px || ny != host.py);
+    int32_t old_y0 = host.drawn_cy0, old_y1 = host.drawn_cy1;
+    bool had_old = host.cursor_drawn;
+    host.px = nx;
+    host.py = ny;
     FOR_FOCUSED(r, &host.pointers) {
         wl_pointer_send_motion(r, now_ms(), wl_fixed_from_double(host.px),
                                wl_fixed_from_double(host.py));
         send_pointer_frame(r);
+    }
+    if (moved && host.cursor_surface && host.cursor_surface->rgba && host.cursor_surface->width > 0) {
+        redraw_cursor_band(old_y0, old_y1, had_old);
     }
 }
 
@@ -463,21 +909,45 @@ static void set_buttons(uint32_t mask) {
     host.buttons = mask;
 }
 
-/* wx/wy are in wheel notches; up and right are positive. Fractions keep scrolling smooth. */
+static int on_axis_stop(void *data) {
+    (void)data;
+    struct wl_resource *r;
+    uint32_t t = now_ms();
+    if (!host.scrolling_y && !host.scrolling_x) return 0;
+    FOR_FOCUSED(r, &host.pointers) {
+        if (wl_resource_get_version(r) >= WL_POINTER_AXIS_STOP_SINCE_VERSION) {
+            if (host.scrolling_y)
+                wl_pointer_send_axis_stop(r, t, WL_POINTER_AXIS_VERTICAL_SCROLL);
+            if (host.scrolling_x)
+                wl_pointer_send_axis_stop(r, t, WL_POINTER_AXIS_HORIZONTAL_SCROLL);
+            send_pointer_frame(r);
+        }
+    }
+    host.scrolling_y = false;
+    host.scrolling_x = false;
+    return 0;
+}
+
+/* wx/wy are continuous wheel units (matching LinuxTouchGestures.SCROLL_STEP_DP = 26f);
+ * up and right are positive. Emits continuous pixel-level Wayland axis events. */
 static void scroll(float wx, float wy) {
     struct wl_resource *r;
     if (wx == 0.0f && wy == 0.0f) return;
+    uint32_t t = now_ms();
     FOR_FOCUSED(r, &host.pointers) {
         if (wl_resource_get_version(r) >= WL_POINTER_AXIS_SOURCE_SINCE_VERSION)
             wl_pointer_send_axis_source(r, WL_POINTER_AXIS_SOURCE_CONTINUOUS);
         if (wy != 0.0f)
-            wl_pointer_send_axis(r, now_ms(), WL_POINTER_AXIS_VERTICAL_SCROLL,
-                                 wl_fixed_from_double(-wy * 10.0));
+            wl_pointer_send_axis(r, t, WL_POINTER_AXIS_VERTICAL_SCROLL,
+                                 wl_fixed_from_double((double)(-wy * 26.0f)));
         if (wx != 0.0f)
-            wl_pointer_send_axis(r, now_ms(), WL_POINTER_AXIS_HORIZONTAL_SCROLL,
-                                 wl_fixed_from_double(wx * 10.0));
+            wl_pointer_send_axis(r, t, WL_POINTER_AXIS_HORIZONTAL_SCROLL,
+                                 wl_fixed_from_double((double)(wx * 26.0f)));
         send_pointer_frame(r);
     }
+    if (wy != 0.0f) host.scrolling_y = true;
+    if (wx != 0.0f) host.scrolling_x = true;
+    if (host.axis_stop_timer) wl_event_source_timer_update(host.axis_stop_timer, 120);
 }
 
 static void send_key(uint32_t evdev, int down) {
@@ -515,10 +985,6 @@ static uint32_t hid_to_evdev(uint32_t page, uint32_t usage) {
     return 0;
 }
 
-/*
- * Types a code point that the US layout has, holding Shift if needed. Other characters are
- * not supported yet: they need a keymap with spare keys, sent again to the client.
- */
 static void send_unicode(uint32_t cp, int down) {
     xkb_keysym_t want = cp == '\n' ? XKB_KEY_Return : xkb_utf32_to_keysym(cp);
     for (xkb_keycode_t kc = xkb_keymap_min_keycode(host.keymap);
@@ -538,15 +1004,40 @@ static void send_unicode(uint32_t cp, int down) {
 
 static void handle_input(const struct IlInputEvent *ev) {
     if (ev->magic != ILIN_MAGIC) return;
-    if (ev->type == ILIN_TOUCH && ev->a == 0) {
-        /* The first finger is the left button. */
-        move_to(ev->x * host.width, ev->y * host.height);
-        if (ev->b == 0 && !host.touching) {
-            host.touching = 1;
-            set_buttons(host.buttons | 1u);
-        } else if ((ev->b == 2 || ev->b == 3) && host.touching) {
-            host.touching = 0;
-            set_buttons(host.buttons & ~1u);
+    if (ev->type == ILIN_TOUCH) {
+        int32_t id = (int32_t)ev->a;
+        double tx = (double)ev->x * host.width;
+        double ty = (double)ev->y * host.height;
+        struct wl_resource *r;
+        bool sent_touch = false;
+        if (host.focus && !wl_list_empty(&host.touches)) {
+            FOR_FOCUSED(r, &host.touches) {
+                if (ev->b == 0u) {
+                    wl_touch_send_down(r, wl_display_next_serial(host.display), now_ms(),
+                                       host.focus->resource, id,
+                                       wl_fixed_from_double(tx), wl_fixed_from_double(ty));
+                } else if (ev->b == 1u) {
+                    wl_touch_send_motion(r, now_ms(), id,
+                                         wl_fixed_from_double(tx), wl_fixed_from_double(ty));
+                } else if (ev->b == 2u) {
+                    wl_touch_send_up(r, wl_display_next_serial(host.display), now_ms(), id);
+                } else {
+                    wl_touch_send_cancel(r);
+                }
+                wl_touch_send_frame(r);
+                sent_touch = true;
+            }
+        }
+        /* Keep pointer fallback for clients that only listen to wl_pointer (e.g. Xwayland). */
+        if (!sent_touch && ev->a == 0) {
+            move_to(tx, ty);
+            if (ev->b == 0 && !host.touching) {
+                host.touching = 1;
+                set_buttons(host.buttons | 1u);
+            } else if ((ev->b == 2 || ev->b == 3) && host.touching) {
+                host.touching = 0;
+                set_buttons(host.buttons & ~1u);
+            }
         }
     } else if (ev->type == ILIN_POINTER) {
         if (ev->b & 1u) move_to(ev->x * host.width, ev->y * host.height);
@@ -613,9 +1104,25 @@ static int connect_input(void *data) {
 }
 
 static void set_cursor(struct wl_client *c, struct wl_resource *r, uint32_t serial,
-                       struct wl_resource *surface, int32_t x, int32_t y) {
-    (void)c; (void)r; (void)serial; (void)surface; (void)x; (void)y;
+                       struct wl_resource *surface_res, int32_t hotspot_x, int32_t hotspot_y) {
+    (void)c; (void)r; (void)serial;
+    int32_t old_y0 = host.drawn_cy0, old_y1 = host.drawn_cy1;
+    bool had_old = host.cursor_drawn;
+    if (!surface_res) {
+        host.cursor_surface = NULL;
+        host.cursor_hx = host.cursor_hy = 0;
+        redraw_cursor_band(old_y0, old_y1, had_old);
+        return;
+    }
+    struct surface *s = wl_resource_get_user_data(surface_res);
+    if (!s) return;
+    s->is_cursor = true;
+    host.cursor_surface = s;
+    host.cursor_hx = hotspot_x;
+    host.cursor_hy = hotspot_y;
+    redraw_cursor_band(old_y0, old_y1, had_old);
 }
+
 static const struct wl_pointer_interface pointer_impl = {
     .set_cursor = set_cursor, .release = destroy_resource,
 };
@@ -650,7 +1157,7 @@ static void get_keyboard(struct wl_client *c, struct wl_resource *seat, uint32_t
 }
 
 static void get_touch(struct wl_client *c, struct wl_resource *seat, uint32_t id) {
-    seat_child(c, seat, &wl_touch_interface, &touch_impl, NULL, id);
+    seat_child(c, seat, &wl_touch_interface, &touch_impl, &host.touches, id);
 }
 
 static const struct wl_seat_interface seat_impl = {
@@ -663,14 +1170,19 @@ static void bind_seat(struct wl_client *c, void *d, uint32_t version, uint32_t i
     struct wl_resource *r = wl_resource_create(c, &wl_seat_interface, (int)version, id);
     if (!r) { wl_client_post_no_memory(c); return; }
     wl_resource_set_implementation(r, &seat_impl, NULL, NULL);
-    wl_seat_send_capabilities(r, WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
+    wl_seat_send_capabilities(r, WL_SEAT_CAPABILITY_POINTER
+                               | WL_SEAT_CAPABILITY_KEYBOARD
+                               | WL_SEAT_CAPABILITY_TOUCH);
     if (version >= WL_SEAT_NAME_SINCE_VERSION) wl_seat_send_name(r, "rootspace");
 }
 
 static int init_keymap(void) {
     struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     struct xkb_rule_names names = { .layout = "us" };
-    if (ctx) host.keymap = xkb_keymap_new_from_names(ctx, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
+    if (ctx) {
+        host.keymap = xkb_keymap_new_from_names(ctx, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
+        xkb_context_unref(ctx);
+    }
     if (!host.keymap) return -1;
     host.xkb = xkb_state_new(host.keymap);
     char *text = xkb_keymap_get_as_string(host.keymap, XKB_KEYMAP_FORMAT_TEXT_V1);
@@ -694,6 +1206,13 @@ static void bind_compositor(struct wl_client *c, void *d, uint32_t version, uint
     wl_resource_set_implementation(r, &compositor_impl, NULL, NULL);
 }
 
+static void bind_subcompositor(struct wl_client *c, void *d, uint32_t version, uint32_t id) {
+    (void)d;
+    struct wl_resource *r = wl_resource_create(c, &wl_subcompositor_interface, (int)version, id);
+    if (!r) { wl_client_post_no_memory(c); return; }
+    wl_resource_set_implementation(r, &subcompositor_impl, NULL, NULL);
+}
+
 static void bind_wm(struct wl_client *c, void *d, uint32_t version, uint32_t id) {
     (void)d;
     struct wl_resource *r = wl_resource_create(c, &xdg_wm_base_interface, (int)version, id);
@@ -709,7 +1228,8 @@ static void bind_output(struct wl_client *c, void *d, uint32_t version, uint32_t
     wl_output_send_geometry(r, 0, 0, 0, 0, WL_OUTPUT_SUBPIXEL_UNKNOWN, "Rootspace", "Android",
                             WL_OUTPUT_TRANSFORM_NORMAL);
     wl_output_send_mode(r, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED,
-                        (int32_t)host.width, (int32_t)host.height, 1000000 / host.frame_ms);
+                        (int32_t)host.width, (int32_t)host.height,
+                        (int32_t)(host.refresh_hz * 1000u));
     if (version >= 2) {
         wl_output_send_scale(r, 1);
         wl_output_send_done(r);
@@ -748,6 +1268,13 @@ static int map_fb(const char *path) {
     host.pixels = m + ILFB_HEADER_SIZE;
     host.width = hdr->width;
     host.height = hdr->height;
+    host.top_pixels = calloc((size_t)host.width * (size_t)host.height, 4u);
+    if (!host.top_pixels) {
+        fprintf(stderr, "rootspace-wlhost: out of memory allocating backing buffer\n");
+        return -1;
+    }
+    /* Seed backing copy with current fb contents (dark slate background). */
+    memcpy(host.top_pixels, host.pixels, (size_t)host.width * (size_t)host.height * 4u);
     return 0;
 }
 
@@ -768,23 +1295,44 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--input-socket")) host.input_path = argv[i + 1];
         else if (!strcmp(argv[i], "--fps")) fps = atoi(argv[i + 1]);
     }
-    host.frame_ms = 1000 / (fps > 0 && fps <= 240 ? fps : 60);
+    host.refresh_hz = (uint32_t)(fps >= 10 && fps <= 240 ? fps : 60);
+    host.frame_ns = 1000000000ull / host.refresh_hz;
+    host.frame_ms = (int)(host.frame_ns / 1000000ull);
+    if (host.frame_ms < 4) host.frame_ms = 4;
+    host.px = 0;
+    host.py = 0;
+
     if (map_fb(fb) != 0) return 1;
+    host.px = (double)host.width * 0.5;
+    host.py = (double)host.height * 0.5;
 
     wl_list_init(&host.frames);
+    wl_list_init(&host.popups);
     wl_list_init(&host.pointers);
     wl_list_init(&host.keyboards);
+    wl_list_init(&host.touches);
     if (init_keymap() != 0) {
         fprintf(stderr, "rootspace-wlhost: cannot build the keymap (is xkeyboard-config installed?)\n");
+        free(host.top_pixels);
         return 1;
     }
     host.display = wl_display_create();
     if (!host.display || wl_display_add_socket(host.display, name) != 0) {
         fprintf(stderr, "rootspace-wlhost: cannot listen on %s (is XDG_RUNTIME_DIR set?)\n", name);
+        free(host.top_pixels);
         return 1;
     }
+    /* Allow non-root desktop user account to connect to the socket. */
+    const char *xdg = getenv("XDG_RUNTIME_DIR");
+    if (xdg && xdg[0] != '\0') {
+        char spath[512];
+        int sn = snprintf(spath, sizeof(spath), "%s/%s", xdg, name);
+        if (sn > 0 && (size_t)sn < sizeof(spath)) chmod(spath, 0666);
+    }
+
     struct wl_event_loop *loop = wl_display_get_event_loop(host.display);
     host.timer = wl_event_loop_add_timer(loop, on_frame_timer, NULL);
+    host.axis_stop_timer = wl_event_loop_add_timer(loop, on_axis_stop, NULL);
     wl_event_loop_add_signal(loop, SIGINT, on_signal, NULL);
     wl_event_loop_add_signal(loop, SIGTERM, on_signal, NULL);
 
@@ -794,13 +1342,16 @@ int main(int argc, char **argv) {
     wl_display_init_shm(host.display);
     wl_global_create(host.display, &wl_seat_interface, 5, NULL, bind_seat);
     wl_global_create(host.display, &wl_compositor_interface, 4, NULL, bind_compositor);
+    wl_global_create(host.display, &wl_subcompositor_interface, 1, NULL, bind_subcompositor);
     wl_global_create(host.display, &wl_output_interface, 3, NULL, bind_output);
-    wl_global_create(host.display, &xdg_wm_base_interface, 1, NULL, bind_wm);
+    wl_global_create(host.display, &xdg_wm_base_interface, 2, NULL, bind_wm);
 
     host.hdr->flags = 2u;
-    fprintf(stderr, "rootspace-wlhost: %ux%u on %s\n", host.width, host.height, name);
+    fprintf(stderr, "rootspace-wlhost: %ux%u@%uHz on %s (NEON+cursor+popups+touch+smooth-scroll)\n",
+            host.width, host.height, host.refresh_hz, name);
     wl_display_run(host.display);
     wl_display_destroy_clients(host.display);
     wl_display_destroy(host.display);
+    free(host.top_pixels);
     return 0;
 }

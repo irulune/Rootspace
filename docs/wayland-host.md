@@ -7,23 +7,35 @@
 ## Stages
 
 1. `linux/guest/rootspace-wlhost.c`: a small compositor in the guest (`wl_shm`, `xdg-shell`,
-   input) that publishes to the existing `fb0.raw`. No `/dev/dri`, no Java or NDK changes.
-2. Start desktops on it behind an opt-in marker: Sway nested, Xfce through rootful `Xwayland`.
-3. Drive frame callbacks from Android's vsync instead of a timer.
+   `wl_subcompositor`, input) that publishes atomically to the existing `fb0.raw` (consumed by
+   either `PanelLink` or zero-copy Direct `DisplayLink` `AHardwareBuffer`). No `/dev/dri` required.
+2. Start desktops on it behind **Settings → Wayland host (experimental)**: Sway nested, Xfce
+   through rootful `Xwayland`, running as the configured user account with hibernate restore.
+3. Drive frame callbacks from Android's vsync instead of a refresh-rate timer.
 4. Move the compositor to the Android side and accept GPU buffers (`AHardwareBuffer`).
 
 ## Status
 
-Stage 1 is written and tested on x86-64 Linux with `scripts/test-wlhost.sh` (rootful Xwayland),
-and by hand with nested Sway (`WLR_BACKENDS=wayland WLR_RENDERER=pixman`) and Weston's
-`simple-shm`. It has not run on a phone. **Settings → Wayland host (experimental)** starts Xfce (through rootful
-`Xwayland`) or Sway on it, off by default, and falls back to `Xvfb` if the host does not start.
-On this path the desktop runs as root, not as the account made in setup, and reopening apps after
-hibernation and the black-screen watchdog are not wired up.
+`rootspace-wlhost.c` builds in CI (`scripts/build-wlhost.sh`) with `libwayland-server` and
+`libxkbcommon`, and includes:
 
-Missing: a mouse cursor, clipboard (`wl_data_device_manager`), `wl_subcompositor`, soft-keyboard
-characters outside the US layout, and a real vsync (frames are paced by a 16 ms timer). Ordinary
-apps that need these cannot connect directly; run them inside Sway or Xwayland.
+- Atomic `wl_surface.commit()` with ARM64 NEON (`vqtbl1q_u8`) BGRX/BGRA → RGBA8888 conversion.
+- Software cursor compositing (`wl_pointer.set_cursor`) with hotspot and minimal dirty-row updates.
+- `xdg_popup` positioning (`xdg_positioner` anchor/gravity/offset + display-bounds clamping) and
+  premultiplied alpha blending over the fullscreen toplevel (right-click and desktop menus work).
+- `wl_subcompositor` (v1) for toolkits that bind it.
+- Continuous high-resolution scrolling (`WL_POINTER_AXIS_SOURCE_CONTINUOUS`, `axis_stop` timer,
+  26 px units matching `LinuxTouchGestures.SCROLL_STEP_DP`).
+- `wl_touch` forwarding (`WL_SEAT_CAPABILITY_TOUCH`) with pointer fallback for `Xwayland`.
+- Real display refresh rate timing via `--fps` (wired from Android's `ROOTSPACE_DISPLAY_HZ`).
+- Non-root user launch (world-accessible `wayland-rootspace` socket), live boot console until the
+  desktop starts, hibernate app restore (`/run/rootspace/hibernate.apps`), and exit diagnostics in
+  `/run/rootspace/wlhost.log` before falling back to `Xvfb`.
+
+It is off by default and can be paired with **Settings → Direct DisplayLink (experimental)**.
+Still missing: native clipboard on Sway (`wl_data_device_manager`), soft-keyboard characters outside
+the US layout, and Android vsync-driven frame callbacks (frames currently follow a timer set to
+the phone's refresh rate). The Xvfb black-screen watchdog only applies to the Xvfb fallback path.
 
 ## Hyprland is still blocked
 

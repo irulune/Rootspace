@@ -676,6 +676,20 @@ final class LinuxInstaller {
         Files.write(mirrorlist.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
     }
 
+    /** Shared shell block that creates/prepares the configured desktop user account. */
+    private static String ensureUserBlock() {
+        return "if [ -f /var/lib/rootspace/newuser ]; then\n"
+                + "  IFS=: read -r _U _P < /var/lib/rootspace/newuser\n"
+                + "  id \"$_U\" >/dev/null 2>&1 || useradd -m -s /bin/bash \"$_U\"\n"
+                + "  if printf '%s:%s\\n' \"$_U\" \"$_P\" | chpasswd; then\n"
+                + "    mkdir -p /etc/sudoers.d; echo \"$_U ALL=(ALL:ALL) ALL\" > /etc/sudoers.d/rootspace\n"
+                + "    printf %s \"$_U\" > /var/lib/rootspace/user; rm -f /var/lib/rootspace/newuser\n"
+                + "  fi\n"
+                + "  unset _P\n"
+                + "fi\n"
+                + "_U=$(cat /var/lib/rootspace/user 2>/dev/null)\n";
+    }
+
     /**
      * Experimental: runs the desktop on rootspace-wlhost instead of Xvfb (docs/wayland-host.md).
      * Falls through to the Xvfb path when the host is missing or does not start.
@@ -684,49 +698,99 @@ final class LinuxInstaller {
                                        int fps, int dpi) {
         boolean xfce = env == LinuxDesktop.Environment.XFCE;
         if (!xfce && env != LinuxDesktop.Environment.SWAY) return "";
+        String neededPkgs = xfce ? "xorg-xwayland wayland libxkbcommon xkeyboard-config"
+                : "wayland libxkbcommon xkeyboard-config";
+        String checkCmd = xfce ? "command -v Xwayland >/dev/null 2>&1"
+                : "[ -d /usr/share/X11/xkb ]";
         String start = xfce
                 ? "  rm -f /tmp/.X0-lock /tmp/.X11-unix/X0\n"
                 + "  WAYLAND_DISPLAY=wayland-rootspace Xwayland :0 -shm -geometry " + res.width + "x" + res.height
-                + " -dpi " + dpi + " -ac -nolisten tcp -noreset &\n"
+                + " -dpi " + dpi + " -ac -nolisten tcp -noreset 2>>/run/rootspace/wlhost.log &\n"
                 + "  X_PID=$!\n"
                 + "  for _ in $(seq 1 300); do [ -S /tmp/.X11-unix/X0 ] && break; kill -0 $X_PID 2>/dev/null || break; sleep 0.01; done\n"
                 + "  [ -S /tmp/.X11-unix/X0 ] && kill -0 $X_PID 2>/dev/null && WL_OK=1\n"
                 : "  WL_OK=1\n";
-        String run = xfce
-                ? "    (command -v xrdb >/dev/null 2>&1 && [ -f /root/.Xresources ] && xrdb -merge /root/.Xresources) &\n"
-                + "    [ -x /usr/local/bin/rootspace-clipboard ] && { /usr/local/bin/rootspace-clipboard & CLIP_PID=$!; }\n"
-                + "    dbus-run-session startxfce4\n"
+        String userEnv = xfce
+                ? "DISPLAY=:0 HOME=$_H XDG_RUNTIME_DIR=/tmp/runtime-user PULSE_SERVER=unix:/tmp/pulse-native"
+                : "WAYLAND_DISPLAY=/tmp/runtime-0/wayland-rootspace WLR_BACKENDS=wayland WLR_RENDERER=pixman "
+                + "XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway HOME=$_H XDG_RUNTIME_DIR=/tmp/runtime-user "
+                + "PULSE_SERVER=unix:/tmp/pulse-native";
+        String userCmd = xfce ? "dbus-run-session startxfce4" : "dbus-run-session sway";
+        String rootCmd = xfce
+                ? "    dbus-run-session startxfce4\n"
                 : "    unset DISPLAY\n"
                 + "    WAYLAND_DISPLAY=wayland-rootspace WLR_BACKENDS=wayland WLR_RENDERER=pixman "
                 + "XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway dbus-run-session sway\n";
+        String preDesktop = xfce
+                ? "    (command -v xrdb >/dev/null 2>&1 && [ -f /root/.Xresources ] && xrdb -merge /root/.Xresources) &\n"
+                + "    [ -x /usr/local/bin/rootspace-clipboard ] && { /usr/local/bin/rootspace-clipboard & CLIP_PID=$!; }\n"
+                : "";
+        String fpsArg = fps > 0 ? " --fps " + fps : " --fps \"${ROOTSPACE_DISPLAY_HZ:-60}\"";
         return "if [ -x /usr/local/bin/rootspace-wlhost ]; then\n"
-                + (xfce ? "  if ! command -v Xwayland >/dev/null 2>&1; then\n"
+                + "  if ! " + checkCmd + "; then\n"
                 + "    rm -f /var/lib/pacman/db.lck\n"
-                + "    pacman -S --noconfirm --needed xorg-xwayland wayland libxkbcommon || true\n"
-                + "  fi\n" : "")
-                + "  stop_console\n"
-                + "  rm -f \"$XDG_RUNTIME_DIR/wayland-rootspace\" \"$XDG_RUNTIME_DIR/wayland-rootspace.lock\"\n"
+                + "    pacman -S --noconfirm --needed " + neededPkgs + " || true\n"
+                + "  fi\n"
+                + "  mkdir -p \"$XDG_RUNTIME_DIR\"\n"
+                + "  chmod 0755 \"$XDG_RUNTIME_DIR\" 2>/dev/null || true\n"
+                + "  rm -f \"$XDG_RUNTIME_DIR/wayland-rootspace\" \"$XDG_RUNTIME_DIR/wayland-rootspace.lock\" /run/rootspace/wlhost.log\n"
                 + "  /usr/local/bin/rootspace-wlhost --fb /run/rootspace/fb0.raw --input-socket /run/rootspace/input.sock"
-                + (fps > 0 ? " --fps " + fps : "") + " &\n"
+                + fpsArg + " 2>/run/rootspace/wlhost.log &\n"
                 + "  WL_PID=$!\n"
                 + "  X_PID=\n"
                 + "  CLIP_PID=\n"
                 + "  WL_OK=\n"
                 + "  for _ in $(seq 1 300); do [ -S \"$XDG_RUNTIME_DIR/wayland-rootspace\" ] && break; kill -0 $WL_PID 2>/dev/null || break; sleep 0.01; done\n"
                 + "  if [ -S \"$XDG_RUNTIME_DIR/wayland-rootspace\" ] && kill -0 $WL_PID 2>/dev/null; then\n"
+                + "    chmod 0666 \"$XDG_RUNTIME_DIR/wayland-rootspace\" 2>/dev/null || true\n"
                 + start
                 + "  fi\n"
                 + "  if [ -n \"$WL_OK\" ]; then\n"
+                + "    echo \"TIMING: Wayland host ready after ${SECONDS}s\"\n"
                 + LinuxServices.script()
+                + "    wl_cleanup() {\n"
+                + "      [ -n \"${CLIP_PID:-}\" ] && kill \"$CLIP_PID\" 2>/dev/null || true\n"
+                + "      [ -n \"${X_PID:-}\" ] && kill \"$X_PID\" 2>/dev/null || true\n"
+                + "      [ -n \"${WL_PID:-}\" ] && kill \"$WL_PID\" 2>/dev/null || true\n"
+                + "      stop_console\n"
+                + "    }\n"
+                + "    trap wl_cleanup EXIT\n"
+                + "    stop_console\n"
+                + preDesktop
                 + "    echo \"TIMING: launching desktop on the Wayland host after ${SECONDS}s\"\n"
-                + run
+                + "    set +e\n"
+                + ensureUserBlock()
+                + "    if [ -n \"$_U\" ] && id \"$_U\" >/dev/null 2>&1; then\n"
+                + "      _H=/home/$_U; mkdir -p \"$_H/.config\" /tmp/runtime-user; chmod 700 /tmp/runtime-user\n"
+                + "      if [ ! -f \"$_H/.rootspace_seeded\" ]; then\n"
+                + "        cp -rn /root/.config/. \"$_H/.config/\" 2>/dev/null || true\n"
+                + "        chown -R \"$_U\" \"$_H/.config\" /tmp/runtime-user 2>/dev/null || true\n"
+                + "        touch \"$_H/.rootspace_seeded\"\n"
+                + "      fi\n"
+                + "      mkdir -p \"$_H/.config/pulse\"\n"
+                + "      printf 'default-server = unix:/tmp/pulse-native\\nautospawn = no\\n' > \"$_H/.config/pulse/client.conf\"\n"
+                + "      chown \"$_U\" /tmp/runtime-user \"$_H/.config/pulse/client.conf\" 2>/dev/null || true\n"
+                + "      if [ -s /run/rootspace/hibernate.apps ]; then\n"
+                + "        ( sleep 3; while IFS= read -r _APP; do [ -n \"$_APP\" ] && command -v \"$_APP\" >/dev/null 2>&1 && su \"$_U\" -c \"" + userEnv + " nohup '$_APP' >/dev/null 2>&1 &\"; done < /run/rootspace/hibernate.apps; rm -f /run/rootspace/hibernate.apps /run/rootspace/hibernate.flag ) &\n"
+                + "      fi\n"
+                + "      su \"$_U\" -c \"" + userEnv + " " + userCmd + "\" || {\n"
+                + rootCmd
+                + "      }\n"
+                + "    else\n"
+                + "      if [ -s /run/rootspace/hibernate.apps ]; then\n"
+                + "        ( sleep 3; while IFS= read -r _APP; do [ -n \"$_APP\" ] && command -v \"$_APP\" >/dev/null 2>&1 && " + (xfce ? "DISPLAY=:0" : "WAYLAND_DISPLAY=wayland-rootspace") + " nohup \"$_APP\" >/dev/null 2>&1 & done < /run/rootspace/hibernate.apps; rm -f /run/rootspace/hibernate.apps /run/rootspace/hibernate.flag ) &\n"
+                + "      fi\n"
+                + rootCmd
+                + "    fi\n"
                 + "    RC=$?\n"
-                + "    kill $CLIP_PID $X_PID $WL_PID 2>/dev/null\n"
+                + "    set -e\n"
+                + "    [ -f /run/rootspace/power ] && exit 0\n"
+                + "    if [ -s /run/rootspace/wlhost.log ]; then echo \"=== wlhost log ===\"; tail -n 20 /run/rootspace/wlhost.log; fi\n"
                 + "    exit $RC\n"
                 + "  fi\n"
                 + "  echo \"Wayland host did not start; using Xvfb\"\n"
-                + "  kill $X_PID $WL_PID 2>/dev/null\n"
-                + "  start_console \"ARCH LINUX ARM - " + env.label.toUpperCase() + "\"\n"
+                + "  [ -s /run/rootspace/wlhost.log ] && cat /run/rootspace/wlhost.log\n"
+                + "  [ -n \"${X_PID:-}\" ] && kill \"$X_PID\" 2>/dev/null || true; [ -n \"${WL_PID:-}\" ] && kill \"$WL_PID\" 2>/dev/null || true\n"
                 + "fi\n";
     }
 

@@ -1546,7 +1546,7 @@ public final class SettingsActivity extends Activity {
                                 .show();
                     });
             ui.switchRow(g, "Wayland host (experimental)",
-                    "Xfce 4 and Sway only. Replaces Xvfb to stop tearing; no mouse cursor yet",
+                    "Xfce 4 and Sway only. Replaces Xvfb with atomic frames, cursor, menus, touch, smooth scroll, and real display Hz",
                     LinuxDesktop.waylandHost(this),
                     (button, checked) -> {
                         LinuxDesktop.setWaylandHost(this, checked);
