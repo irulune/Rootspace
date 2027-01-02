@@ -146,10 +146,12 @@ final class LinuxRuntime {
         File shmDir = new File(tmpDir, "shm");
         shmDir.mkdirs();
 
+        boolean sysvipc = LinuxDesktop.sysvipc(c);
         List<String> cmd = new ArrayList<>();
         cmd.add(prootExe.getPath());
         cmd.add("--kill-on-exit");
         cmd.add("--link2symlink");
+        if (sysvipc) cmd.add("--sysvipc");
         cmd.add("-0");
         cmd.add("-r");
         cmd.add(root.getPath());
@@ -193,7 +195,8 @@ final class LinuxRuntime {
         try {
             guestProc = pb.start();
             watchPower(c.getApplicationContext(), guestProc, pb, power);
-            Log.i(TAG, "Started Arch Linux ARM (" + LinuxDesktop.environment(c).label + ")");
+            Log.i(TAG, "Started Arch Linux ARM (" + LinuxDesktop.environment(c).label
+                    + ", sysvipc=" + sysvipc + ")");
             return Kernel.State.RUNNING;
         } catch (IOException e) {
             Log.e(TAG, "Cannot start libproot.so", e);

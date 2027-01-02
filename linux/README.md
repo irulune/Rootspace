@@ -34,6 +34,14 @@ Configured by `app/src/dev/irulune/rootspace/LinuxDesktop.java` and launched by 
 - Software rendering (`LIBGL_ALWAYS_SOFTWARE=1`) is enabled by default for maximum compatibility across Adreno/Mali/PowerVR devices.
 - Optional **Vulkan / Zink** mode can be toggled in **Settings → Linux Desktop** (passes `MESA_LOADER_DRIVER_OVERRIDE=zink` and `GALLIUM_DRIVER=zink`).
 
+## System V IPC (`--sysvipc`)
+
+PRoot's built-in `sysvipc` extension is compiled directly into `libproot.so` (`termux/proot`) and
+enabled by default via `--sysvipc` in `LinuxRuntime.java`. It emulates `shm*`, `sem*`, and `msg*`
+syscalls in userspace (using `memfd_create` on Android 10+ with `/dev/ashmem` fallback and a
+socket under `PROOT_TMP_DIR`), which desktop apps and tools such as `fakeroot` rely on. You can
+disable it per next boot in **Settings → Linux → System V IPC (--sysvipc)**.
+
 ## Android storage mount
 
 `app/src/dev/irulune/rootspace/AndroidStorageMount.java` bind-mounts Android storage into the

@@ -157,6 +157,17 @@ final class LinuxDesktop {
         prefs(c).edit().putBoolean("wayland_host", enabled).apply();
     }
 
+    private static final String KEY_SYSVIPC = "sysvipc";
+
+    /** Whether PRoot's built-in System V IPC emulation (--sysvipc) is enabled. */
+    static boolean sysvipc(Context c) {
+        return prefs(c).getBoolean(KEY_SYSVIPC, true);
+    }
+
+    static void setSysvipc(Context c, boolean enabled) {
+        prefs(c).edit().putBoolean(KEY_SYSVIPC, enabled).apply();
+    }
+
     static boolean useVulkanZink(Context c) {
         // On for new setups; an install from before keeps software drawing.
         return prefs(c).getBoolean(KEY_GPU, !c.getSharedPreferences("setup", Context.MODE_PRIVATE).getBoolean("done", false));

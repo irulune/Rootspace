@@ -1576,6 +1576,13 @@ public final class SettingsActivity extends Activity {
                         LinuxGpuConfig.setVirglEnabled(this, checked);
                         button.post(this::render);
                     });
+            ui.switchRow(g, "System V IPC (--sysvipc)",
+                    "Emulate shm*, sem*, and msg* syscalls in PRoot (memfd/ashmem backed; disable if an app misbehaves)",
+                    LinuxDesktop.sysvipc(this),
+                    (button, checked) -> {
+                        LinuxDesktop.setSysvipc(this, checked);
+                        button.post(this::render);
+                    });
             boolean sharedA = AndroidStorageMount.isUsingSharedStorage(this);
             String bindA = AndroidStorageMount.currentBindPath(this);
             row(g, "Android storage (A:)",
@@ -1594,7 +1601,7 @@ public final class SettingsActivity extends Activity {
                             } catch (android.content.ActivityNotFoundException ignored) { }
                         }
                     });
-            ui.footer(g, "Boot animation is removed (boots straight to live logs/desktop). Desktop environment, resolution, FPS cap, Direct DisplayLink, and Zink/Vulkan apply on next boot.");
+            ui.footer(g, "Boot animation is removed (boots straight to live logs/desktop). Desktop environment, resolution, FPS cap, Direct DisplayLink, VirGL 3D, System V IPC, and Zink/Vulkan apply on next boot.");
 
             LinearLayout live = group("Instant controls");
             boolean hostGpu = LinuxGpuConfig.hostPresentationEnabled(this);
