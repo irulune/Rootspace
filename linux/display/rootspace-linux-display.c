@@ -463,6 +463,7 @@ struct DlState {
     uint64_t id[DL_SLOTS];
     uint32_t stride_px[DL_SLOTS];
     bool in_flight[DL_SLOTS];
+    int release_fence[DL_SLOTS];
     uint32_t sent_seq[DL_SLOTS];
     uint32_t last_fb_seq[DL_SLOTS];
     bool valid[DL_SLOTS];
@@ -477,6 +478,10 @@ static void dl_close(struct DlState *st) {
         st->fd = -1;
     }
     for (int i = 0; i < DL_SLOTS; ++i) {
+        if (st->release_fence[i] >= 0) {
+            close(st->release_fence[i]);
+            st->release_fence[i] = -1;
+        }
         if (st->buf[i]) {
             AHardwareBuffer_release(st->buf[i]);
             st->buf[i] = NULL;
@@ -498,10 +503,31 @@ static void dl_init(struct DlState *st, bool enabled) {
     st->showing = true;
     st->fd = -1;
     st->next_frame_seq = 1u;
+    for (int i = 0; i < DL_SLOTS; ++i) st->release_fence[i] = -1;
+}
+
+static void dl_poll_fences(struct DlState *st, int timeout_ms) {
+    for (int i = 0; i < DL_SLOTS; ++i) {
+        int fd = st->release_fence[i];
+        if (fd < 0) continue;
+        struct pollfd pfd = { .fd = fd, .events = POLLIN };
+        int r = poll(&pfd, 1, timeout_ms);
+        if (r > 0) {
+            close(fd);
+            st->release_fence[i] = -1;
+            st->in_flight[i] = false;
+        } else if (r < 0 && errno != EINTR) {
+            close(fd);
+            st->release_fence[i] = -1;
+            st->valid[i] = false;
+            st->in_flight[i] = false;
+        }
+    }
 }
 
 static void dl_drain(struct DlState *st) {
     if (st->fd < 0) return;
+    dl_poll_fences(st, 0);
     for (;;) {
         struct DisplayPacket p;
         _Alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(int) * 2)];
@@ -540,11 +566,18 @@ static void dl_drain(struct DlState *st) {
                     if (st->in_flight[i] && st->sent_seq[i] == p.a) {
                         if ((p.b & kDisplayReleaseFence) && fence >= 0) {
                             struct pollfd pfd = { .fd = fence, .events = POLLIN };
-                            poll(&pfd, 1, 8);
-                            close(fence);
+                            int pr = poll(&pfd, 1, 0);
+                            if (pr > 0) {
+                                close(fence);
+                                st->in_flight[i] = false;
+                            } else {
+                                if (st->release_fence[i] >= 0) close(st->release_fence[i]);
+                                st->release_fence[i] = fence;
+                            }
                             fence = -1;
+                        } else {
+                            st->in_flight[i] = false;
                         }
-                        st->in_flight[i] = false;
                         break;
                     }
                 }
@@ -649,8 +682,22 @@ static int dl_present(struct DlState *st, struct IlfbHeader *hdr, uint32_t seq1,
         if (!st->in_flight[i]) { slot = i; break; }
     }
     if (slot < 0) {
-        struct pollfd pfd = { .fd = st->fd, .events = POLLIN };
-        if (poll(&pfd, 1, 2) > 0) dl_drain(st);
+        dl_poll_fences(st, 0);
+        for (int i = 0; i < DL_SLOTS; ++i) {
+            if (!st->in_flight[i]) { slot = i; break; }
+        }
+    }
+    if (slot < 0) {
+        struct pollfd pfds[1 + DL_SLOTS];
+        int nfds = 0;
+        pfds[nfds++] = (struct pollfd){ .fd = st->fd, .events = POLLIN };
+        for (int i = 0; i < DL_SLOTS; ++i) {
+            if (st->release_fence[i] >= 0) {
+                pfds[nfds++] = (struct pollfd){ .fd = st->release_fence[i], .events = POLLIN };
+            }
+        }
+        int pr = poll(pfds, (nfds_t)nfds, 2);
+        if (pr > 0) dl_drain(st);
         if (st->fd < 0) return 0;
         for (int i = 0; i < DL_SLOTS; ++i) {
             if (!st->in_flight[i]) { slot = i; break; }
