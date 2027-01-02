@@ -70,6 +70,7 @@ static void futex_wait_seq(_Atomic uint32_t *seq, uint32_t expected, long timeou
 #define ID_PAD_TOUCH     0x54474449u /* 'IDGT' */
 #define ID_POINTER       0x54504449u /* 'IDPT' */
 #define ID_WHEEL         0x52434449u /* 'IDCR' */
+#define ID_VSYNC         0x53564449u /* 'IDVS' */
 #define ID_SENSOR        0x4E534449u /* 'IDSN' */
 #define ID_DEVICE_MOTION 0x4D444449u /* 'IDDM' */
 #define ID_COMPASS       0x4D434449u /* 'IDCM' */
@@ -430,6 +431,25 @@ static void *panel_reader_thread(void *arg) {
             ev.wx = dx;
             ev.wy = dy;
             forward_input(&ev);
+        } else if (magic == ID_VSYNC) {
+            uint32_t vs_lo, vs_hi, period;
+            memcpy(&vs_lo, buf + 0, 4);
+            memcpy(&vs_hi, buf + 4, 4);
+            memcpy(&period, buf + 8, 4);
+            if (g_fb_map) {
+                struct IlfbHeader *hdr = (struct IlfbHeader *)g_fb_map;
+                uint64_t vs_ns = ((uint64_t)vs_hi << 32) | (uint64_t)vs_lo;
+                hdr->vsync_ns = vs_ns;
+                hdr->vsync_period_ns = (uint64_t)period;
+                atomic_fetch_add_explicit((_Atomic uint32_t *)&hdr->vsync_seq, 1u, memory_order_release);
+                if (hdr->flags & 4u) {
+                    ev.type = ILIN_VSYNC;
+                    ev.a = vs_lo;
+                    ev.b = vs_hi;
+                    ev.c = period;
+                    forward_input(&ev);
+                }
+            }
         } else if (magic == ID_CLOCK_REPLY) {
             uint32_t reply[4];
             uint64_t now = monotonic_ns();

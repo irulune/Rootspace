@@ -93,7 +93,9 @@ static struct {
     uint32_t refresh_hz;
     uint64_t frame_ns;
     uint64_t last_frame_ns;
+    uint64_t last_vsync_ns;
     int frame_ms;
+    bool vsync_active;
     bool scrolling_y, scrolling_x;
 
     struct surface *focus;               /* gets pointer, keyboard, and touch events */
@@ -655,12 +657,20 @@ static void surface_commit(struct wl_client *c, struct wl_resource *r) {
     if (!wl_list_empty(&s->frames)) {
         if (wl_list_empty(&host.frames)) {
             uint64_t now_ns = now_monotonic_ns();
-            uint64_t next_ns = host.last_frame_ns + host.frame_ns;
-            int delay_ms = (next_ns > now_ns)
-                    ? (int)((next_ns - now_ns + 999999ull) / 1000000ull)
-                    : 1;
-            if (delay_ms < 1) delay_ms = 1;
-            if (delay_ms > host.frame_ms) delay_ms = host.frame_ms;
+            int delay_ms;
+            if (host.vsync_active && now_ns >= host.last_vsync_ns
+                    && (now_ns - host.last_vsync_ns) < host.frame_ns * 3ull) {
+                /* Android Choreographer vsync drives callbacks; keep timer only as a fallback. */
+                delay_ms = host.frame_ms * 2 + 2;
+            } else {
+                host.vsync_active = false;
+                uint64_t next_ns = host.last_frame_ns + host.frame_ns;
+                delay_ms = (next_ns > now_ns)
+                        ? (int)((next_ns - now_ns + 999999ull) / 1000000ull)
+                        : 1;
+                if (delay_ms < 1) delay_ms = 1;
+                if (delay_ms > host.frame_ms) delay_ms = host.frame_ms;
+            }
             wl_event_source_timer_update(host.timer, delay_ms);
         }
         wl_list_insert_list(host.frames.prev, &s->frames);
@@ -1207,9 +1217,37 @@ static void send_unicode(uint32_t cp, int down) {
     if (down) fprintf(stderr, "rootspace-wlhost: cannot type U+%04X yet\n", cp);
 }
 
+static void flush_frame_callbacks(uint64_t ts_ns) {
+    struct wl_resource *cb, *tmp;
+    host.last_frame_ns = ts_ns;
+    uint32_t ms = (uint32_t)(ts_ns / 1000000ull);
+    wl_resource_for_each_safe(cb, tmp, &host.frames) {
+        wl_callback_send_done(cb, ms);
+        wl_resource_destroy(cb);
+    }
+    if (host.timer) wl_event_source_timer_update(host.timer, 0);
+}
+
 static bool handle_input(const struct IlInputEvent *ev, bool defer_redraw) {
     if (ev->magic != ILIN_MAGIC) return false;
     bool moved = false;
+    if (ev->type == ILIN_VSYNC) {
+        uint64_t vs_ns = ((uint64_t)ev->b << 32) | (uint64_t)ev->a;
+        uint64_t now_ns = now_monotonic_ns();
+        if (vs_ns == 0 || (now_ns > vs_ns && now_ns - vs_ns > 100000000ull)
+                || (vs_ns > now_ns && vs_ns - now_ns > 100000000ull)) {
+            vs_ns = now_ns;
+        }
+        if (ev->c >= 4166666u && ev->c <= 100000000u) { /* 10..240 Hz */
+            host.frame_ns = (uint64_t)ev->c;
+            host.frame_ms = (int)(host.frame_ns / 1000000ull);
+            if (host.frame_ms < 1) host.frame_ms = 1;
+        }
+        host.last_vsync_ns = vs_ns;
+        host.vsync_active = true;
+        if (!wl_list_empty(&host.frames)) flush_frame_callbacks(vs_ns);
+        return false;
+    }
     if (ev->type == ILIN_TOUCH) {
         int32_t id = (int32_t)ev->a;
         double tx = (double)ev->x * host.width;
@@ -1273,6 +1311,7 @@ static void drop_input(void) {
     host.input_source = NULL;
     host.input_fd = -1;
     host.input_got = 0;
+    host.vsync_active = false;
     wl_event_source_timer_update(host.retry, 250);
 }
 
@@ -1488,14 +1527,8 @@ static void bind_output(struct wl_client *c, void *d, uint32_t version, uint32_t
 
 static int on_frame_timer(void *data) {
     (void)data;
-    struct wl_resource *cb, *tmp;
-    uint64_t now_ns = now_monotonic_ns();
-    host.last_frame_ns = now_ns;
-    uint32_t ms = (uint32_t)(now_ns / 1000000ull);
-    wl_resource_for_each_safe(cb, tmp, &host.frames) {
-        wl_callback_send_done(cb, ms);
-        wl_resource_destroy(cb);
-    }
+    host.vsync_active = false;
+    flush_frame_callbacks(now_monotonic_ns());
     return 0;
 }
 
@@ -1606,7 +1639,7 @@ int main(int argc, char **argv) {
     wl_global_create(host.display, &wl_output_interface, 3, NULL, bind_output);
     wl_global_create(host.display, &xdg_wm_base_interface, 2, NULL, bind_wm);
 
-    host.hdr->flags = 2u;
+    host.hdr->flags = 2u | 4u;
     fprintf(stderr, "rootspace-wlhost: %ux%u@%uHz on %s (NEON+hybrid-zero-copy+cursor+popups+touch+smooth-scroll)\n",
             host.width, host.height, host.refresh_hz, name);
     wl_display_run(host.display);

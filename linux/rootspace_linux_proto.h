@@ -33,13 +33,17 @@ struct IlfbHeader {
     uint32_t stride;     /* bytes per row (width * 4) */
     uint32_t seq;        /* even = complete frame, odd = write in progress */
     uint32_t format;     /* 0 = RGBA8888 */
-    uint32_t flags;      /* bit 0 = console active, bit 1 = X11/Wayland active */
+    uint32_t flags;      /* bit 0 = console, bit 1 = X11/Wayland, bit 2 = wants ILIN_VSYNC */
     uint32_t dirty_y0;   /* first modified row (inclusive) */
     uint32_t dirty_y1;   /* last modified row (exclusive; 0 = full frame) */
     uint32_t damage_idx; /* monotonic index of next damage ring slot (v2+) */
     uint32_t damage_pad;
     struct IlfbDamage damage[ILFB_DAMAGE_RING]; /* recent published row spans (v2+) */
-    uint8_t reserved[80];
+    uint32_t vsync_seq;  /* incremented on each Android Choreographer vsync tick (v2+) */
+    uint32_t vsync_pad;
+    uint64_t vsync_ns;   /* CLOCK_MONOTONIC timestamp of last Android vsync (v2+) */
+    uint64_t vsync_period_ns; /* active display refresh period in ns (v2+) */
+    uint8_t reserved[56];
 };
 
 _Static_assert(sizeof(struct IlfbHeader) == ILFB_HEADER_SIZE, "IlfbHeader must be 256 bytes");
@@ -102,6 +106,7 @@ enum IlInputType {
     ILIN_POINTER = 3,  /* buttons mask, flags (bit 0 = abs 0..1), x, y */
     ILIN_MOUSE = 4,    /* buttons mask, dx, dy, wheel_x, wheel_y */
     ILIN_WHEEL = 5,    /* dx, dy */
+    ILIN_VSYNC = 6,    /* a=vsync_ns lo, b=vsync_ns hi, c=period_ns (<= 2^32) */
 };
 
 struct IlInputEvent {
