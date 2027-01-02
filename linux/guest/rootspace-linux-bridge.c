@@ -378,8 +378,7 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
                 }
                 y += line_h;
             }
-            hdr->dirty_y0 = 0;
-            hdr->dirty_y1 = h;
+            ilfb_record_damage(hdr, odd + 1u, 0, h);
             first = false;
         } else {
             /* Update only the spinner glyph and elapsed clock inside the header bar. */
@@ -389,8 +388,7 @@ static int run_console(const char *fb_path, const char *log_path, const char *ti
             fill_rect(px, w, h, clk_x, 12, (int)w - pad_x - clk_x, 7 * scale, bar);
             draw_text(px, w, h, clk_x, 12, clk, dim, scale);
             uint32_t dy1 = (uint32_t)(12 + 7 * scale);
-            hdr->dirty_y0 = 12;
-            hdr->dirty_y1 = dy1 < h ? dy1 : h;
+            ilfb_record_damage(hdr, odd + 1u, 12, dy1 < h ? dy1 : h);
         }
         seq_end((_Atomic uint32_t *)&hdr->seq, odd);
         ++tick;
@@ -942,8 +940,7 @@ static int run_xvfb(const char *fb_path, const char *xvfb_path,
         }
 
         if (changed) {
-            hdr->dirty_y0 = dy0;
-            hdr->dirty_y1 = dy1;
+            ilfb_record_damage(hdr, odd + 1u, dy0, dy1);
             seq_end((_Atomic uint32_t *)&hdr->seq, odd);
             first_frame = false;
             last_active_ns = t0_ns;

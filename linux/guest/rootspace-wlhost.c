@@ -421,8 +421,7 @@ static void publish_two_bands(uint32_t ay0, uint32_t ay1, uint32_t by0, uint32_t
     if (have_b) sync_and_blend_band(fb_px, by0, by1);
     update_cursor_drawn_state();
 
-    host.hdr->dirty_y0 = dirty_y0;
-    host.hdr->dirty_y1 = dirty_y1;
+    ilfb_record_damage(host.hdr, odd + 1u, dirty_y0, dirty_y1);
     atomic_store_explicit(seq, odd + 1u, memory_order_release);
     syscall(SYS_futex, (int *)seq, FUTEX_WAKE, INT_MAX, NULL, NULL, 0);
 }
@@ -530,8 +529,7 @@ static void copy_toplevel_and_publish(struct wl_shm_buffer *shm, uint32_t y0, ui
         update_cursor_drawn_state();
     }
 
-    host.hdr->dirty_y0 = y0;
-    host.hdr->dirty_y1 = y1;
+    ilfb_record_damage(host.hdr, odd + 1u, y0, y1);
     atomic_store_explicit(seq, odd + 1u, memory_order_release);
     syscall(SYS_futex, (int *)seq, FUTEX_WAKE, INT_MAX, NULL, NULL, 0);
 }

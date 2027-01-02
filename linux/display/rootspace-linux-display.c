@@ -290,6 +290,7 @@ static bool init_fb(const char *path, uint32_t w, uint32_t h) {
         return false;
     }
     struct IlfbHeader *hdr = (struct IlfbHeader *)m;
+    memset(hdr, 0, sizeof(*hdr));
     hdr->magic = ILFB_MAGIC;
     hdr->version = ILFB_VERSION;
     hdr->width = w;
@@ -297,8 +298,7 @@ static bool init_fb(const char *path, uint32_t w, uint32_t h) {
     hdr->stride = w * 4u;
     hdr->format = 0u;
     hdr->flags = 0u;
-    hdr->dirty_y0 = 0u;
-    hdr->dirty_y1 = h;
+    ilfb_record_damage(hdr, 2u, 0u, h);
     /* Fill background with dark slate (#0F172A) RGBA8888 so screen is visibly alive on start */
     uint32_t *px = (uint32_t *)(m + ILFB_HEADER_SIZE);
     const uint32_t bg = 0xFF2A170Fu; /* little-endian R=0F G=17 B=2A A=FF */
@@ -638,8 +638,10 @@ static int dl_present(struct DlState *st, struct IlfbHeader *hdr, uint32_t seq1,
     dl_drain(st);
     if (st->fd < 0) return 0;
 
-    bool full = stuck_odd || (seq1 != last_seq + 2u) || (dy1 <= dy0) || (dy1 > g_height);
-    dl_record_dirty(st, seq1, full ? 0u : dy0, full ? g_height : dy1);
+    uint32_t my0 = 0u, my1 = g_height;
+    bool partial = !stuck_odd && ilfb_merge_damage(hdr, last_seq, seq1, g_height, &my0, &my1);
+    (void)dy0; (void)dy1;
+    dl_record_dirty(st, seq1, partial ? my0 : 0u, partial ? my1 : g_height);
     if (!st->showing) return 1;
 
     int slot = -1;
@@ -795,11 +797,11 @@ static void serve_panel_client(int fd) {
                 }
 #endif
                 if (!did_present) {
-                    /* Use producer's dirty row span when no frame was skipped; otherwise send full frame. */
-                    bool partial = sent && !stuck_odd && (seq1 == last_seq + 2u)
-                            && (dy1 > dy0) && (dy1 <= h);
-                    uint32_t y0 = partial ? dy0 : 0u;
-                    uint32_t y1 = partial ? dy1 : h;
+                    /* Merge dirty row spans across skipped publishes using v2 damage ring; otherwise full frame. */
+                    uint32_t y0 = 0u, y1 = h;
+                    bool partial = sent && !stuck_odd
+                            && ilfb_merge_damage(hdr, last_seq, seq1, h, &y0, &y1);
+                    if (!partial) { y0 = 0u; y1 = h; }
                     was_full = (y1 - y0 == h);
                     size_t row = (size_t)w * 4u;
                     size_t bytes = (size_t)(y1 - y0) * row;
